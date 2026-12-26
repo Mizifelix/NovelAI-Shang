@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,16 +26,24 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class ShangBridge(private val activity: Activity, private val webView: WebView, private val root: View) {
     private val client = OkHttpClient.Builder()
+        .connectionPool(ConnectionPool(5, 10, TimeUnit.MINUTES))
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .readTimeout(5, TimeUnit.MINUTES)
         .writeTimeout(2, TimeUnit.MINUTES)
         .build()
     private val calls = ConcurrentHashMap<String, Call>()
+    // Serialize large decodes and disk writes to bound peak memory.
+    private val media = Executors.newSingleThreadExecutor()
+
+    init {
+        media.execute { cleanShares() }
+    }
 
     private fun failure(error: Exception) = JSONObject().put("error", error.javaClass.simpleName)
 
@@ -107,21 +116,55 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
 
     fun close() {
         client.dispatcher.cancelAll()
+        media.shutdown()
     }
 
-    private fun imageOperation(filename: String, base64Data: String, write: (String, ByteArray) -> Unit): String {
-        return try {
-            val name = filename.substringBeforeLast('.').replace(Regex("""[^\p{L}\p{N}._ -]"""), "_").take(60)
+    @JavascriptInterface
+    fun saveToGalleryAsync(reqId: String, filename: String, base64Data: String) {
+        media.execute { imageOperation(reqId, filename, base64Data, share = false) }
+    }
+
+    @JavascriptInterface
+    fun shareImageAsync(reqId: String, filename: String, base64Data: String) {
+        media.execute { imageOperation(reqId, filename, base64Data, share = true) }
+    }
+
+    // Earlier web bundles expect an immediate JSON string instead of a callback.
+    @JavascriptInterface
+    fun saveToGallery(filename: String, base64Data: String): String =
+        imageOperation(null, filename, base64Data, share = false)
+
+    @JavascriptInterface
+    fun shareImage(filename: String, base64Data: String): String =
+        imageOperation(null, filename, base64Data, share = true)
+
+    private fun imageOperation(reqId: String?, filename: String, base64Data: String, share: Boolean): String {
+        var chooser: Intent? = null
+        val result = try {
+            val name = filename.substringBeforeLast('.').replace(Regex("""[^\p{L}\p{N}._ -]"""), "_").take(60) + ".png"
             val bytes = Base64.decode(base64Data.substringAfter("base64,"), Base64.DEFAULT)
-            write("$name.png", bytes)
+            if (share) chooser = prepareShare(name, bytes) else savePng(name, bytes)
             JSONObject().put("ok", true).toString()
         } catch (e: Exception) {
             failure(e).toString()
         }
+        if (chooser != null || reqId != null) activity.runOnUiThread {
+            if (!webView.isAttachedToWindow) return@runOnUiThread
+            val outcome = try {
+                chooser?.let { activity.startActivity(it) }
+                result
+            } catch (e: Exception) {
+                failure(e).toString()
+            }
+            if (reqId != null) {
+                val args = JSONObject.quote(reqId) + "," + JSONObject.quote(outcome)
+                webView.evaluateJavascript("window.__shangActionCallback($args)", null)
+            }
+        }
+        return result
     }
 
-    @JavascriptInterface
-    fun saveToGallery(filename: String, base64Data: String): String = imageOperation(filename, base64Data) { name, bytes ->
+    private fun savePng(name: String, bytes: ByteArray) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = activity.contentResolver
             val values = ContentValues().apply {
@@ -148,8 +191,17 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         }
     }
 
-    @JavascriptInterface
-    fun shareImage(filename: String, base64Data: String): String = imageOperation(filename, base64Data) { name, bytes ->
+    private fun cleanShares() {
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
+        File(activity.cacheDir, "shared").listFiles()?.forEach { file ->
+            if (file.name.startsWith("img-") && file.extension == "png" && file.lastModified() < cutoff) {
+                file.delete()
+            }
+        }
+    }
+
+    private fun prepareShare(name: String, bytes: ByteArray): Intent {
+        cleanShares()
         val dir = File(activity.cacheDir, "shared")
         dir.mkdirs()
         val file = File.createTempFile("img-" + name.removeSuffix(".png"), ".png", dir)
@@ -160,7 +212,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        webView.post { activity.startActivity(Intent.createChooser(share, null)) }
+        return Intent.createChooser(share, null)
     }
 
     @JavascriptInterface
@@ -179,6 +231,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         .put("standalone", true)
         .put("platform", "android")
         .put("version", BuildConfig.VERSION_NAME)
+        .put("versionCode", BuildConfig.VERSION_CODE)
         .put("sdk", Build.VERSION.SDK_INT)
         .toString()
 }

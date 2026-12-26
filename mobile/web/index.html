@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="has-run">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
@@ -15,9 +15,6 @@
       <strong class="brand"><b>N</b><span data-i="brand">NovelAI-Shang 工作台</span></strong>
       <button id="balance" title="Anlas"><i data-icon="gem"></i><span>—</span></button>
       <button class="icon" id="theme" data-tip="theme"><i data-icon="moon"></i></button>
-      <label class="icon lang" data-tip="language"><span>中</span><select id="language" aria-label="Language">
-        <option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option>
-      </select></label>
       <button class="icon" id="settings" data-tip="settings"><i data-icon="gear"></i></button>
     </div>
   </header>
@@ -30,43 +27,62 @@
         </div>
         <div id="cover">
           <small id="caption" data-i="sample"></small>
-          <button class="icon" id="expand" data-tip="expand"><i data-icon="expand"></i></button>
           <button data-import><i data-icon="plus"></i><span data-i="import"></span></button>
+          <button id="changeImage" hidden><i data-icon="image"></i><span data-i="change"></span></button>
         </div>
       </div>
-      <div class="row glass" id="mediaBar" hidden>
+      <div class="row" id="mediaBar">
+        <button id="expand" data-tip="expand"><i data-icon="expand"></i><span data-i="zoom"></span></button>
+        <button id="toEdit"><i data-icon="palette"></i><span data-i="goEdit"></span></button>
+        <button data-out="save" data-tip="save"><i data-icon="download"></i><span data-i="saveShort"></span></button>
+        <button data-out="share"><i data-icon="share"></i><span data-i="share"></span></button>
         <div class="row" id="backgrounds">
           <button data-bg="grid" data-tip="grid"><span></span></button>
           <button data-bg="white" data-tip="white"><span></span></button>
           <button data-bg="black" data-tip="black"><span></span></button>
           <button data-bg="gray" data-tip="gray"><span></span></button>
         </div>
-        <button class="icon" data-import data-tip="import"><i data-icon="image"></i></button>
-        <button class="icon" data-out="save" data-tip="save"><i data-icon="download"></i></button>
-        <button class="icon" data-out="share" data-tip="share"><i data-icon="share"></i></button>
       </div>
     </section>
     <section id="write">
       <article class="glass editor">
-        <div class="row spread">
-          <div class="tabs row" id="polarity">
-            <button data-for="positive" class="active" data-i="positive"></button>
-            <button data-for="negative" data-i="negative"></button>
+        <div class="seg row" id="polarity">
+          <button data-for="ai" class="active"><i data-icon="bot"></i><span data-i="ai"></span></button>
+          <button data-for="positive"><i data-icon="pen"></i><span data-i="positive"></span></button>
+          <button data-for="negative"><i data-icon="avoid"></i><span data-i="negative"></span></button>
+          <button data-for="cast"><i data-icon="person"></i><span data-i="cast"></span></button>
+        </div>
+        <div id="ai" class="pane">
+          <div class="row spread">
+            <label for="instruction" data-i="idea"></label>
+            <button id="chooseAI" data-tip="providers"><span id="aiModel"></span><i data-icon="chevron"></i></button>
           </div>
-          <div class="seg row" id="modes">
-            <button data-mode="text" class="active" data-i="text"></button>
-            <button data-mode="chips" data-i="chips"></button>
+          <textarea id="instruction" rows="2" data-p="describe"></textarea>
+          <div class="row" id="quick">
+            <button data-ai="optimize" data-i="optimize"></button>
+            <button data-ai="angle" data-i="angle"></button>
+            <button data-ai="style" data-i="style"></button>
+            <button id="reverse" data-i="reverse"></button>
+            <button id="nameMain" data-i="name"></button>
+          </div>
+          <div class="row compose">
+            <label class="row"><input type="checkbox" id="autoRun"><span data-i="autoRun"></span></label>
+            <button class="primary" data-ai="write"><i data-icon="spark"></i><span data-i="compose"></span></button>
           </div>
         </div>
-        <div id="positive" class="editor-area">
+        <div class="seg row" id="modes" hidden>
+          <button data-mode="text" class="active" data-i="text"></button>
+          <button data-mode="chips" data-i="chips"></button>
+        </div>
+        <div id="positive" class="editor-area pane" hidden>
           <textarea rows="4" id="prompt" data-p="prompt"></textarea>
           <div class="chip-box" hidden><div class="chips"></div><input data-p="addTag"></div>
         </div>
-        <div id="negative" class="editor-area" hidden>
+        <div id="negative" class="editor-area pane" hidden>
           <textarea rows="4" id="undesired" data-p="avoid"></textarea>
           <div class="chip-box" hidden><div class="chips"></div><input data-p="addTag"></div>
         </div>
-        <div id="cast">
+        <div id="cast" class="pane" hidden>
           <div class="row spread">
             <strong class="row"><i data-icon="person"></i><span data-i="characters"></span> <small id="count">0</small></strong>
             <button class="sub" id="addChar"><i data-icon="plus"></i><span data-i="add"></span></button>
@@ -76,14 +92,14 @@
           <div id="positions" hidden></div>
         </div>
       </article>
-      <article class="glass">
-        <div class="row spread">
-          <strong class="row"><i data-icon="sliders"></i><span data-i="params"></span></strong>
-          <select id="model" aria-label="Model"></select>
-        </div>
-        <div class="row sizes" id="sizes"></div>
-        <details id="advanced">
-          <summary data-i="advanced"></summary>
+      <details id="advanced">
+        <summary class="row"><i data-icon="sliders"></i><span id="summary"></span></summary>
+        <article>
+          <div class="row spread">
+            <strong data-i="params"></strong>
+            <select id="model" aria-label="Model"></select>
+          </div>
+          <div class="row sizes" id="sizes"></div>
           <div class="cols">
             <label><span data-i="width"></span><input id="width" type="number" min="64" max="2048" step="64" value="832"></label>
             <label><span data-i="height"></span><input id="height" type="number" min="64" max="2048" step="64" value="1216"></label>
@@ -92,15 +108,35 @@
             <label>Sampler<select id="sampler"></select></label>
             <label>Seed<input id="seed" type="number" min="0" max="4294967295" data-p="random"></label>
           </div>
-        </details>
-      </article>
+          <div id="reference">
+            <div class="row spread">
+              <strong data-i="reference"></strong>
+              <button id="addRef" class="sub" data-i="pickPhoto"></button>
+              <input id="refImage" type="file" accept="image/*" hidden>
+            </div>
+            <div id="refOptions" hidden>
+              <div class="row">
+                <img id="refThumb" alt="">
+                <select id="refType" data-tip="reference">
+                  <option value="character" data-i="characters"></option>
+                  <option value="style" data-i="artStyle"></option>
+                  <option value="character&style" data-i="both"></option>
+                </select>
+                <button id="removeRef" class="icon" data-tip="remove">×</button>
+              </div>
+              <label class="row range-label"><span data-i="strength"></span><input type="range" min="0" max="100" value="100" id="refStrength"><output></output></label>
+              <label class="row range-label"><span data-i="fidelity"></span><input type="range" min="0" max="100" value="100" id="fidelity"><output></output></label>
+            </div>
+          </div>
+        </article>
+      </details>
     </section>
     <section id="edit" hidden>
       <div class="seg row" id="tools">
-        <button data-tool="inpaint" class="active" data-i="inpaint"></button>
-        <button data-tool="image" data-i="img2img"></button>
-        <button data-tool="director" data-i="director"></button>
-        <button data-tool="upscale" data-i="upscale"></button>
+        <button data-tool="inpaint" class="active"><i data-icon="pen"></i><span data-i="inpaint"></span></button>
+        <button data-tool="image"><i data-icon="image"></i><span data-i="img2img"></span></button>
+        <button data-tool="director"><i data-icon="film"></i><span data-i="director"></span></button>
+        <button data-tool="upscale"><i data-icon="zoom"></i><span data-i="upscale"></span></button>
       </div>
       <article class="glass" id="painting">
         <div id="paintingTools">
@@ -111,10 +147,21 @@
             <button id="redo" data-tip="redo"><i data-icon="redo"></i></button>
             <button id="clear" data-tip="clear"><i data-icon="trash"></i></button>
           </div>
-          <label class="row"><span data-i="brushSize"></span><input type="range" min="2" max="100" value="28" id="brushSize"><output></output></label>
+          <label class="row range-label"><span data-i="brushSize"></span><input type="range" min="2" max="100" value="28" id="brushSize"><output></output></label>
         </div>
-        <label class="row"><span data-i="strength"></span><input type="range" min="1" max="99" value="60" id="strength"><output></output></label>
-        <textarea id="editPrompt" data-p="prompt" rows="3"></textarea>
+        <label class="row range-label"><span data-i="strength"></span><input type="range" min="1" max="100" value="65" id="strength"><output></output></label>
+        <label class="row range-label" id="noiseRow" hidden><span data-i="noise"></span><input type="range" min="0" max="100" value="0" id="noise"><output></output></label>
+        <div class="row presets" id="inpaintPresets">
+          <button data-strength="65"><span data-i="repair"></span>0.65</button>
+          <button data-strength="85"><span data-i="restyle"></span>0.85</button>
+          <button data-strength="100"><span data-i="redraw"></span>1.0</button>
+        </div>
+        <div class="row presets" id="imagePresets" hidden>
+          <button data-strength="30" data-noise="0"><span data-i="gentle"></span>0.30</button>
+          <button data-strength="55" data-noise="10"><span data-i="balanced"></span>0.55</button>
+          <button data-strength="80" data-noise="20"><span data-i="bold"></span>0.80</button>
+        </div>
+        <textarea id="editPrompt" data-p="prompt" rows="2"></textarea>
         <p data-i="editNote"></p>
       </article>
       <article class="glass stack" id="director" hidden>
@@ -128,7 +175,7 @@
         <label class="row" id="saveAllRow"><input type="checkbox" id="saveAll"><span data-i="saveAll"></span></label>
         <select hidden id="emotion" aria-label="Emotion"></select>
         <div hidden id="directorExtra">
-          <label class="row">Defry<input type="range" min="0" max="5" value="0" id="defry"><output></output></label>
+          <label class="row range-label">Defry<input type="range" min="0" max="5" value="0" id="defry"><output></output></label>
           <input id="directorPrompt" data-p="hint">
         </div>
       </article>
@@ -137,29 +184,6 @@
         <p data-i="upNote"></p>
       </article>
       <p id="quote"></p>
-    </section>
-    <section id="ai" hidden>
-      <div class="row spread">
-        <h1 data-i="assistant"></h1>
-        <button class="sub" id="chooseAI"><i data-icon="sliders"></i><span data-i="providers"></span></button>
-      </div>
-      <article class="glass stack">
-        <div class="row spread"><strong id="providerLabel"></strong><small id="aiModel"></small></div>
-        <textarea id="instruction" rows="5" data-p="describe"></textarea>
-        <div class="row wrap" id="quick">
-          <button data-ai="optimize" data-i="optimize"></button><button data-ai="angle" data-i="angle"></button><button data-ai="style" data-i="style"></button>
-        </div>
-        <button class="primary" data-ai="write"><i data-icon="spark"></i><span data-i="compose"></span></button>
-        <div class="cols">
-          <button id="reverse"><i data-icon="image"></i><span data-i="reverse"></span></button>
-          <button id="nameMain" data-i="name"></button>
-        </div>
-      </article>
-      <article id="answer" class="glass stack" hidden>
-        <strong data-i="result"></strong>
-        <div id="aiText"></div>
-        <button class="primary" data-i="apply" id="apply"></button>
-      </article>
     </section>
     <section id="gallery" hidden>
       <div class="row spread">
@@ -182,36 +206,60 @@
   <footer>
     <button id="run" class="primary"><i data-icon="spark"></i><span data-i="generate"></span><small id="price"></small></button>
     <nav class="glass bottom-nav">
-      <button class="active" data-page="write"><i data-icon="pen"></i><span data-i="write"></span></button>
-      <button data-page="ai"><i data-icon="bot"></i><span>AI</span></button>
+      <button class="active" data-page="write"><i data-icon="spark"></i><span data-i="write"></span></button>
       <button data-page="gallery"><i data-icon="image"></i><span data-i="gallery"></span></button>
       <button data-page="edit"><i data-icon="palette"></i><span data-i="edit"></span></button>
     </nav>
   </footer>
   <dialog id="config">
-    <div class="row spread"><h2 data-i="settings"></h2><button class="icon" data-close>×</button></div>
-    <form id="credentials" class="stack">
-      <label>NovelAI Token<input type="password" autocomplete="off" id="token" placeholder="Token"></label>
+    <div class="row spread"><h2 data-i="settings"></h2><button class="icon" data-close autofocus>×</button></div>
+    <form id="credentials">
+      <div class="row spread"><strong>NovelAI</strong><small id="status" role="status"></small></div>
+      <div class="row">
+        <input type="password" autocomplete="off" id="token" data-p="token" aria-label="NovelAI Token">
+        <button class="sub" data-i="connect"></button>
+      </div>
       <label class="row"><input type="checkbox" id="remember"><span data-i="remember"></span></label>
-      <p data-i="security"></p>
-      <button type="button" id="aiSettings" data-i="providers"></button>
-      <button class="primary" data-i="done"></button>
-      <small>https://github.com/Mizifelix/NovelAI-Shang</small>
     </form>
+    <form id="providerForm">
+      <div class="row spread">
+        <strong data-i="assistant"></strong>
+        <label class="more"><span data-i="providers"></span><select id="preset" data-tip="preset"></select></label>
+      </div>
+      <div id="providers"></div>
+      <input type="password" autocomplete="off" id="key" data-p="key" aria-label="API Key">
+      <details id="apiAdvanced">
+        <summary data-i="apiAdvanced"></summary>
+        <div class="stack">
+          <label>Base URL<input type="url" required id="endpoint" autocomplete="off"></label>
+          <label><span data-i="protocol"></span><select id="protocol"></select></label>
+          <label><span data-i="apiModel"></span><input id="modelName" required></label>
+          <label><span data-i="headers"></span><textarea id="headers" rows="2" placeholder="{}"></textarea></label>
+          <label class="row"><input type="checkbox" id="rememberAI"><span data-i="remember"></span></label>
+          <p data-i="security"></p>
+          <button type="button" id="forgetAI" class="danger" data-i="forget"></button>
+        </div>
+      </details>
+      <button class="primary" data-i="testAI"></button>
+      <small id="providerLabel" role="status"></small>
+    </form>
+    <article id="appearance">
+      <strong data-i="appearance"></strong>
+      <div class="seg row" id="themes">
+        <button data-theme="light" data-i="light"></button><button data-theme="dark" data-i="dark"></button>
+      </div>
+      <div class="seg row" id="language">
+        <button lang="zh-CN">中</button><button lang="en">EN</button><button lang="ja">日本語</button>
+      </div>
+      <label class="row spread"><span data-i="powerSave"></span><input type="checkbox" id="powerSave"></label>
+    </article>
   </dialog>
-  <dialog id="api">
-    <div class="row spread"><h2 data-i="providers"></h2><button class="icon" data-close>×</button></div>
-    <form id="providerForm" class="stack">
-      <label><span data-i="preset"></span><select id="preset"></select></label>
-      <label><span data-i="protocol"></span><select id="protocol"></select></label>
-      <label>Base URL<input type="url" required id="endpoint" autocomplete="off"></label>
-      <label><span data-i="apiModel"></span><input id="modelName" required></label>
-      <label>API Key<input type="password" autocomplete="off" id="key"></label>
-      <label><span data-i="headers"></span><textarea id="headers" rows="2" placeholder="{}"></textarea></label>
-      <label class="row"><input type="checkbox" id="rememberAI"><span data-i="remember"></span></label>
-      <p data-i="security"></p>
-      <button class="primary" data-i="done"></button>
-    </form>
+  <dialog id="picker">
+    <div class="row spread"><h2 data-i="change"></h2><button class="icon" data-close>×</button></div>
+    <div class="cols">
+      <button id="fromGallery"><i data-icon="image"></i><span data-i="library"></span></button>
+      <button data-import><i data-icon="plus"></i><span data-i="pickPhoto"></span></button>
+    </div>
   </dialog>
   <dialog id="detail">
     <div class="row spread"><h2 data-i="info"></h2><button class="icon" data-close>×</button></div>
@@ -223,10 +271,13 @@
       <datalist id="folders"></datalist>
       <div class="cols">
         <button data-i="done" id="update"></button><button id="rename" data-i="name"></button>
-        <button id="reuse" data-i="reuse"></button><button id="retouch" data-i="edit"></button>
+        <button id="reuse" data-i="reuse"></button><button id="retouch" class="sub" data-i="goEdit"></button>
         <button data-out="save" data-i="save"></button><button data-out="share" data-i="share"></button>
       </div>
-      <button class="danger" data-i="remove" id="delete"></button>
+      <div class="cols">
+        <button id="favorite"><i data-icon="star"></i><span data-i="favorite"></span></button>
+        <button class="danger" data-i="remove" id="delete"></button>
+      </div>
     </div>
   </dialog>
   <dialog id="lightbox">

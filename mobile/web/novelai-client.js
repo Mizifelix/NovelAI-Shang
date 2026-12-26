@@ -1,4 +1,4 @@
-import { request } from './http.js'
+import { base64, request } from './http.js'
 
 export const MODELS = {
   'nai-diffusion-4-5-full': 'V4.5 Full',
@@ -36,14 +36,15 @@ function basePrice(pixels, steps) {
   return Math.ceil(pixels * (2.951823174884865e-6 + 5.753298233447344e-7 * steps))
 }
 
-export function estimate({ width, height, steps, image, strength }, opus = false) {
-  if (!image && opus && width * height <= MP && steps <= 28) return 0
-  return Math.max(2, Math.ceil(basePrice(width * height, steps) * (image ? strength : 1)))
+export function estimate({ width, height, steps, image, strength, reference }, opus = false) {
+  const extra = !image && reference ? 5 : 0
+  if (!image && opus && width * height <= MP && steps <= 28) return extra
+  return extra + Math.max(2, Math.ceil(basePrice(width * height, steps) * (image ? strength : 1)))
 }
 
-// Here image and mask, if present, are PNGs already encoded without the data: prefix.
+// Image, mask and reference.image are PNGs already encoded without the data: prefix.
 export function generationPayload({ model, prompt, negative, characters, width, height,
-  steps, scale, sampler, seed, image, mask, strength }) {
+  steps, scale, sampler, seed, image, mask, strength, noise = 0, reference }) {
   if (!Object.hasOwn(MODELS, model) || !Object.hasOwn(SAMPLERS, sampler)) {
     throw new Error('Invalid model or sampler')
   }
@@ -82,13 +83,26 @@ export function generationPayload({ model, prompt, negative, characters, width, 
   if (image) {
     const max = mask ? 1 : 0.99
     if (!(strength >= 0.01 && strength <= max)) throw new RangeError('Strength: 0.01–' + max)
+    if (!mask && !(noise >= 0 && noise <= 1)) throw new RangeError('Noise: 0–1')
     payload.action = mask ? 'infill' : 'img2img'
-    Object.assign(parameters, { image, strength, noise: 0, extra_noise_seed: seed })
+    Object.assign(parameters, { image, strength, noise: mask ? 0 : noise, extra_noise_seed: seed })
     if (mask) {
       payload.model += '-inpainting'
       Object.assign(parameters, { mask, add_original_image: true, inpaintImg2ImgStrength: strength })
       if (strength < 1) parameters.img2img = { strength, color_correct: true }
     }
+  } else if (reference) {
+    const { type, strength, fidelity } = reference
+    if (!model.startsWith('nai-diffusion-4-5-')) throw new Error('Precise Reference requires V4.5')
+    if (!['character', 'style', 'character&style'].includes(type)) throw new Error('Invalid reference type')
+    if (!(strength >= 0 && strength <= 1 && fidelity >= 0 && fidelity <= 1)) {
+      throw new RangeError('Reference strength and fidelity: 0–1')
+    }
+    parameters.director_reference_images = [reference.image]
+    parameters.director_reference_descriptions = [{ caption: { base_caption: type, char_captions: [] }, legacy_uc: false }]
+    parameters.director_reference_information_extracted = [1]
+    parameters.director_reference_strength_values = [strength]
+    parameters.director_reference_secondary_strength_values = [1 - fidelity]
   }
   return payload
 }
@@ -102,11 +116,8 @@ function canvas2d(width, height) {
   return ctx
 }
 
-function encode(ctx) {
-  const data = ctx.canvas.toDataURL('image/png')
-  ctx.canvas.width = 0
-  if (data === 'data:,') throw new Error('PNG encoding failed')
-  return data.split(',')[1]
+async function encode(ctx) {
+  return base64(await pngBlob(ctx))
 }
 
 function pngBlob(ctx) {
@@ -142,13 +153,36 @@ function maskPng(mask, width, height) {
   return encode(ctx)
 }
 
+// V4.5 uses the nearest aspect bucket with a black matte, not a center crop.
+async function referencePng(image) {
+  const bitmap = await createImageBitmap(image)
+  const ratio = bitmap.width / bitmap.height
+  const distance = ([w, h]) => Math.abs(w / h - ratio)
+  const [width, height] = [[1024, 1536], [1536, 1024], [1472, 1472]]
+    .reduce((a, b) => distance(a) <= distance(b) ? a : b)
+  const fit = Math.min(width / bitmap.width, height / bitmap.height)
+  const w = Math.round(bitmap.width * fit), h = Math.round(bitmap.height * fit)
+  const ctx = canvas2d(width, height)
+  ctx.fillStyle = 'black'
+  ctx.fillRect(0, 0, width, height)
+  ctx.drawImage(bitmap, Math.round((width - w) / 2), Math.round((height - h) / 2), w, h)
+  bitmap.close()
+  return encode(ctx)
+}
+
 export async function prepareGeneration(draft) {
-  if (!draft.image) return generationPayload(draft)
+  if (!draft.image) {
+    const { reference } = draft
+    if (!reference) return generationPayload(draft)
+    return generationPayload({ ...draft, reference: { ...reference, image: await referencePng(reference.image) } })
+  }
   const { width, height, mask } = draft
+  // Snapshot the mask before yielding to the image decoder.
+  const maskData = mask && await maskPng(mask, width, height)
   return generationPayload({
     ...draft,
-    image: encode(render(await createImageBitmap(draft.image), width, height)),
-    mask: mask && maskPng(mask, width, height)
+    image: await encode(render(await createImageBitmap(draft.image), width, height)),
+    mask: maskData
   })
 }
 
@@ -178,7 +212,7 @@ export function directorQuote(width, height, tool, saver = true, opus = false) {
 export async function prepareDirector(blob, { tool, saver, prompt = '', emotion = 'happy', defry = 0 }) {
   const bitmap = await createImageBitmap(blob)
   const { width, height } = directorQuote(bitmap.width, bitmap.height, tool, saver)
-  const image = encode(render(bitmap, width, height))
+  const image = await encode(render(bitmap, width, height))
   const payload = { width, height, image, req_type: tool === 'line-art' ? 'lineart' : tool }
   if (tool === 'emotion' || tool === 'colorize') {
     payload.defry = defry
@@ -248,8 +282,8 @@ export function upscaleQuote(width, height, scale) {
 export async function upscale(token, blob, scale, signal) {
   const source = await createImageBitmap(blob)
   const { width, height } = upscaleQuote(source.width, source.height, scale)
-  const twice = ctx => postImages('upscale', token, {
-    image: encode(ctx), model: 'nai-diffusion-5-curated', declared_blur_sigma: 0
+  const twice = async ctx => postImages('upscale', token, {
+    image: await encode(ctx), model: 'nai-diffusion-5-curated', declared_blur_sigma: 0
   }, signal)
   // Reject an oversized final canvas before billing for the first tile.
   if (width * height > 64 * MP || Math.max(width,height) > 16384) {
@@ -288,6 +322,7 @@ async function postImages(endpoint, token, payload, signal) {
     headers: { Authorization: auth(token), 'Content-Type': 'application/json', Accept: 'application/zip' },
     body: JSON.stringify(payload), responseType: 'base64', signal
   })
+  if (Uint8Array.fromBase64) return unzipImages(Uint8Array.fromBase64(encoded))
   const binary = atob(encoded)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)

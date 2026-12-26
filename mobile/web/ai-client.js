@@ -122,6 +122,10 @@ async function complete(config, input, signal) {
   return parseAIResponse(protocol, JSON.parse(output));
 }
 
+export function testProvider(config, signal) {
+  return complete(config, { system: 'Reply only OK.', text: 'Ping', compact: true }, signal);
+}
+
 // Re-encode pixels only: neither EXIF nor the PNG's prompt history goes to the AI provider.
 async function preview(image, maxSide, quality) {
   const bitmap = new Image();

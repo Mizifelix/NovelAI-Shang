@@ -6,10 +6,12 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -67,7 +69,11 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             WindowInsetsCompat.CONSUMED
         }
-        webView = WebView(this)
+        webView = WebView(this).apply {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+        }
         root.addView(webView)
         setContentView(root)
 
@@ -75,6 +81,8 @@ class MainActivity : AppCompatActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         webView.settings.apply {
+            cacheMode = WebSettings.LOAD_DEFAULT
+            setSupportZoom(false)
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = false

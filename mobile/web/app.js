@@ -4,8 +4,11 @@ import { mountTags } from './tag-chips.js'
 import { installBrush } from './paint.js'
 import { base64 } from './http.js'
 import { readPngMeta } from './png-meta.js'
-import { addImage, deleteImage, listImages, saveImage } from './gallery-store.js'
-import { askAI, nameImage, PRESETS, PROTOCOLS, buildAIRequest } from './ai-client.js'
+import {
+  addImage, deleteImage, listFolders, listImages, saveImage,
+  getImageBlob, originalUrl, releaseOriginal
+} from './gallery-store.js'
+import { askAI, nameImage, PRESETS, PROTOCOLS, testProvider } from './ai-client.js'
 import {
   MODELS, SAMPLERS, EMOTIONS, subscription, generate, estimate,
   director, directorQuote, upscale, upscaleQuote
@@ -19,7 +22,14 @@ const el = (tag, text) => {
   return node
 }
 const active = (selector, target) => {
-  for (const item of all(selector)) item.classList.toggle('active', item === target)
+  const buttons = all(selector)
+  for (const item of buttons) {
+    item.classList.toggle('active', item === target)
+    item.setAttribute('aria-pressed', item === target)
+  }
+  if (target.parentElement.matches('.seg,nav')) {
+    target.parentElement.style.setProperty('--slot', buttons.indexOf(target))
+  }
 }
 const options = (id, items) => {
   for (const [value, label] of Object.entries(items)) $(id).add(new Option(label, value))
@@ -61,12 +71,14 @@ let token = localStorage.getItem('nai') || ''
 let provider = JSON.parse(localStorage.getItem('provider'))
 let opus = false
 let page = 'write'
+let choosingImage = false
 let tool = 'inpaint'
 let characters = []
 let current = null
 let detail
-let answer
 let chips = false
+let localPrompt = false
+let studioPage
 const editors = all('.editor-area').map(node => mountTags(node, t))
 const resetMask = installBrush($('mask'))
 const sample = { width:1200, height:620 }
@@ -76,24 +88,41 @@ function setTheme(theme) {
   document.documentElement.dataset.theme = theme
   localStorage.setItem('theme', theme)
   const dark = theme === 'dark'
+  active('#themes button', document.querySelector('#themes [data-theme="' + theme + '"]'))
   icon($('theme').firstElementChild, dark ? 'sun' : 'moon')
-  document.querySelector('meta[name=theme-color]').content = dark ? '#12141d' : '#f8f6f1'
+  document.querySelector('meta[name=theme-color]').content = dark ? '#151310' : '#f8f6f1'
   window.ShangAndroid?.setSystemBars(dark)
 }
 $('theme').onclick = () => setTheme(localStorage.theme === 'dark' ? 'light' : 'dark')
+for (const button of all('#themes button')) button.onclick = () => setTheme(button.dataset.theme)
+function powerSave(enabled) {
+  $('powerSave').checked = enabled
+  document.documentElement.classList.toggle('power-save', enabled)
+}
+$('powerSave').onchange = e => {
+  powerSave(e.target.checked)
+  localStorage.setItem('powerSave', e.target.checked)
+}
+for (const type of ['focusin','focusout']) document.addEventListener(type, e => {
+  if (e.target.matches('input,textarea')) document.documentElement.classList.toggle('typing', type === 'focusin')
+})
 function setLanguage(lang) {
   localStorage.setItem('language', lang)
-  document.documentElement.lang = $('language').value = lang
-  document.querySelector('.lang span').textContent = { 'zh-CN':'中', en:'EN', ja:'日' }[lang]
+  document.documentElement.lang = lang
+  active('#language button', document.querySelector('#language [lang="' + lang + '"]'))
   translate()
   showProvider()
+  if ($('config').open) presetLabel()
+  if (choosingImage) $('gallery').querySelector('h1').textContent = t('change')
   for (const opt of $('emotion').options) opt.textContent = t('emotion_' + opt.value)
   renderCast()
   editors.forEach(show => show(chips))
-  refreshPrice()
-  if (page === 'gallery' && $('folder').options.length) renderGallery()
+  updateCounts()
+  refreshTool()
+  if ($('folder').options.length) $('folder').options[0].textContent = t('all')
+  for (const star of all('.tile button:last-child')) star.title = t('favorites')
 }
-$('language').onchange = e => setLanguage(e.target.value)
+for (const button of all('#language button')) button.onclick = () => setLanguage(button.lang)
 
 function background(bg) {
   $('preview').dataset.bg = bg
@@ -111,62 +140,85 @@ window.__shangHandleBack = () => {
 }
 
 function showPage(name) {
+  if (page === name) return window.scrollTo(0,0)
+  if (page === 'gallery') {
+    choosingImage = false
+    $('gallery').removeAttribute('data-choosing')
+    $('gallery').querySelector('h1').textContent = t('library')
+  }
+  $(page).hidden = true
   page = document.body.dataset.page = name
+  $(page).hidden = false
   active('nav button', document.querySelector('nav [data-page="' + name + '"]'))
-  for (const section of all('main>section:not(#studio)')) section.hidden = section.id !== page
-  $('run').hidden = $('studio').hidden = !['write','edit'].includes(name)
-  if (name === 'edit') $('editPrompt').value = $('prompt').value
-  if (name === 'gallery') refreshGallery().catch(error => notify(error.message))
-  else { clearTiles(); records = [] }
-  refreshTool()
+  const visible = name === 'write' || name === 'edit'
+  $('run').hidden = $('studio').hidden = !visible
+  document.documentElement.classList.toggle('has-run', visible)
+  if (name === 'edit' && !localPrompt) $('editPrompt').value = $('prompt').value
+  if (name === 'gallery' && galleryDirty) refreshGallery().catch(error => notify(error.message))
+  if (visible) {
+    if (page !== studioPage) refreshStudio()
+    if (previewPending) loadPhoto().catch(error => notify(error.message))
+  }
   window.scrollTo(0,0)
 }
 for (const tab of all('nav button')) tab.onclick = () => showPage(tab.dataset.page)
+$('toEdit').onclick = () => showPage('edit')
+$('changeImage').onclick = () => $('picker').showModal()
+$('fromGallery').onclick = () => {
+  $('picker').close()
+  if (compare) $('compare').click()
+  choosingImage = true
+  $('gallery').dataset.choosing = ''
+  $('gallery').querySelector('h1').textContent = t('change')
+  showPage('gallery')
+}
 
 function openSettings() {
   $('token').value = token
+  $('status').hidden = false
   $('remember').checked = !!localStorage.nai
+  showFields(provider || PRESETS.find(p => p.id === 'deepseek'))
   $('config').showModal()
+  $('config').scrollTop = 0
 }
-$('settings').onclick = openSettings
+$('settings').onclick = $('balance').onclick = openSettings
+$('token').oninput = () => { $('status').hidden = $('token').value.trim() !== token }
+function showBalance(status) {
+  opus = !!status?.opus
+  $('balance').lastElementChild.textContent = status
+    ? Intl.NumberFormat('en', { notation:'compact' }).format(status.anlas) : '—'
+  $('status').textContent = status ? status.anlas + ' Anlas' + (opus ? ' · Opus' : '') : ''
+  $('status').hidden = false
+  $('balance').title = $('status').textContent || 'Anlas'
+  refreshPrice()
+}
 async function balance(signal) {
-  const status = await subscription(token, signal)
-  opus = status.opus
-  $('balance').lastElementChild.textContent = Intl.NumberFormat('en', { notation:'compact' }).format(status.anlas)
-  $('balance').title = status.anlas + ' Anlas' + (opus ? ' · Opus' : '')
-  refreshPrice()
-}
-$('balance').onclick = () => token ? work(balance) : openSettings()
-function saveToken() {
-  token = $('token').value.trim()
-  if ($('remember').checked && token) localStorage.setItem('nai', token)
-  else localStorage.removeItem('nai')
-  $('config').close()
-  opus = false
-  $('balance').lastElementChild.textContent = '—'
-  $('balance').title = 'Anlas'
-  refreshPrice()
+  showBalance(await subscription(token, signal))
 }
 $('credentials').onsubmit = e => {
   e.preventDefault()
-  saveToken()
-  if (token) work(balance)
+  const candidate = $('token').value.trim()
+  const remember = $('remember').checked
+  work(async signal => {
+    const status = candidate ? await subscription(candidate, signal) : null
+    token = candidate
+    if (remember && token) localStorage.setItem('nai', token)
+    else localStorage.removeItem('nai')
+    showBalance(status)
+  })
 }
-$('aiSettings').onclick = () => { saveToken(); openAPI() }
 
 for (const button of all('#polarity button')) button.onclick = () => {
   active('#polarity button', button)
-  for (const area of all('.editor-area')) area.hidden = area.id !== button.dataset.for
+  for (const area of all('.pane')) area.hidden = area.id !== button.dataset.for
+  $('modes').hidden = $('positive').hidden && $('negative').hidden
 }
 for (const button of all('#modes button')) button.onclick = () => {
   active('#modes button', button)
   chips = button.dataset.mode === 'chips'
   editors.forEach(show => show(chips))
 }
-$('editPrompt').oninput = () => {
-  $('prompt').value = $('editPrompt').value
-  editors[0](chips)
-}
+$('editPrompt').oninput = () => { localPrompt = true }
 
 function layout() {
   const w = Number($('width').value), h = Number($('height').value)
@@ -186,13 +238,22 @@ for (const [width,height] of sizes) {
     $('width').value = width
     $('height').value = height
     layout()
+    scheduleDraft()
   }
   $('sizes').append(button)
 }
 options('model', MODELS)
 options('sampler', SAMPLERS)
 for (const id of EMOTIONS) $('emotion').add(new Option(id,id))
-$('advanced').oninput = layout
+$('write').oninput = e => {
+  const field = e.target
+  if (field.matches('[type=range]')) field.nextElementSibling.value = field.value
+  if (field.closest('#advanced')) refreshPrice()
+  if (!field.closest('#ai,#reference')) scheduleDraft(e)
+}
+$('write').onchange = e => {
+  if (e.target.matches('textarea[hidden]')) scheduleDraft()
+}
 
 function renderCast() {
   const board = $('positions')
@@ -212,7 +273,7 @@ function renderCast() {
     }
     const remove = el('button', '×')
     remove.title = t('remove')
-    remove.onclick = () => { characters.splice(i,1); renderCast() }
+    remove.onclick = () => { characters.splice(i,1); renderCast(); scheduleDraft() }
     row.append(remove)
     $('people').append(row)
 
@@ -222,10 +283,14 @@ function renderCast() {
       pin.style.top = character.y * 100 + '%'
       pin.title = character.x.toFixed(2) + ', ' + character.y.toFixed(2)
     }
-    pin.onpointerdown = e => pin.setPointerCapture(e.pointerId)
+    let rect
+    pin.onpointerdown = e => {
+      rect = board.getBoundingClientRect()
+      pin.setPointerCapture(e.pointerId)
+    }
+    pin.onlostpointercapture = scheduleDraft
     pin.onpointermove = e => {
       if (!pin.hasPointerCapture(e.pointerId)) return
-      const rect = board.getBoundingClientRect()
       const pos = n => Math.max(.03, Math.min(.97, Math.round(n * 100) / 100))
       character.x = pos((e.clientX - rect.left) / rect.width)
       character.y = pos((e.clientY - rect.top) / rect.height)
@@ -241,9 +306,10 @@ $('addChar').onclick = () => {
   const [x,y] = slots.find(([x,y]) => !characters.some(c => c.x === x && c.y === y))
   characters.push({ prompt:'', negative:'', x, y })
   renderCast()
+  scheduleDraft()
 }
 
-function restore(params) {
+function restore(params, showPrompt = true) {
   $('prompt').value = params.prompt ?? ''
   $('undesired').value = params.negative ?? ''
   characters = (params.characters ?? []).map((c,i,rows) => ({
@@ -254,66 +320,156 @@ function restore(params) {
   }
   if (Object.hasOwn(MODELS,params.model)) $('model').value = params.model
   if (Object.hasOwn(SAMPLERS,params.sampler)) $('sampler').value = params.sampler
-  document.querySelector('[data-for=positive]').click()
+  if (showPrompt) document.querySelector('[data-for=positive]').click()
   editors.forEach(show => show(chips))
+  localPrompt = false
   renderCast()
   layout()
   showPage('write')
+  scheduleDraft()
 }
 
-function draft() {
-  const params = {
-    model:$('model').value, sampler:$('sampler').value, seed:$('seed').value,
-    prompt:$('prompt').value.trim(), negative:$('undesired').value.trim(),
-    characters:structuredClone(characters),
-    steps:Number($('steps').value), scale:Number($('scale').value),
-    width:Number($('width').value), height:Number($('height').value)
-  }
-  if (page === 'edit') {
+function dimensions(edit) {
+  if (edit) {
     const {width,height} = current || sample
     const scale = Math.min(1, Math.sqrt(1048576 / (width * height)))
     const fit = n => Math.min(2048, Math.max(64, Math.round(n * scale / 64) * 64))
-    params.width = fit(width)
-    params.height = fit(height)
-    params.strength = $('strength').value / 100
+    return { width:fit(width), height:fit(height), strength:$('strength').value / 100,
+      noise:tool === 'image' ? $('noise').value / 100 : 0 }
   }
-  return params
+  return { width:Number($('width').value), height:Number($('height').value) }
 }
+function draft(edit = page === 'edit') {
+  return {
+    model:$('model').value, sampler:$('sampler').value, seed:$('seed').value,
+    prompt:$(edit ? 'editPrompt' : 'prompt').value.trim(), negative:$('undesired').value.trim(),
+    characters:structuredClone(characters),
+    steps:Number($('steps').value), scale:Number($('scale').value),
+    ...dimensions(edit)
+  }
+}
+let draftTimer
+let sizeDirty = false
+function scheduleDraft(event) {
+  if (event?.target === $('width') || event?.target === $('height')) sizeDirty = true
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(flushDraft, 180)
+}
+function flushDraft() {
+  if (!draftTimer) return
+  clearTimeout(draftTimer)
+  draftTimer = null
+  const params = draft(false)
+  params.prompt = $('prompt').value
+  params.negative = $('undesired').value
+  localStorage.setItem('draft', JSON.stringify(params))
+  updateCounts()
+  if (sizeDirty) layout()
+  else refreshPrice()
+  sizeDirty = false
+}
+function updateCounts() {
+  for (const id of ['positive','negative']) {
+    const text = $(id).querySelector('textarea').value
+    const length = [...text].length
+    const ascii = text.replace(/[^\x00-\x7f]/g, '').length
+    $(id).title = length + ' ' + t('chars') + ' · ≈ ' + Math.ceil(length - ascii * .75) + ' tokens'
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushDraft() })
+window.addEventListener('pagehide', flushDraft)
 function directorOptions() {
   return {
     tool:$('directorType').value, emotion:$('emotion').value, saver:$('saver').checked,
     saveAll:$('saveAll').checked, defry:Number($('defry').value), prompt:$('directorPrompt').value
   }
 }
+$('addRef').onclick = () => $('refImage').click()
+function updateReference() {
+  const [image] = $('refImage').files
+  const thumb = $('refThumb')
+  if (thumb.src) URL.revokeObjectURL(thumb.src)
+  if (image) thumb.src = URL.createObjectURL(image)
+  else thumb.removeAttribute('src')
+  $('refOptions').hidden = !image
+  refreshPrice()
+}
+$('refImage').onchange = updateReference
+$('removeRef').onclick = () => {
+  $('refImage').value = ''
+  updateReference()
+}
+function reference() {
+  const [image] = $('refImage').files
+  if (!image || $('reference').hidden) return
+  return { image, type:$('refType').value, strength:$('refStrength').value / 100, fidelity:$('fidelity').value / 100 }
+}
 function refreshPrice() {
+  $('reference').hidden = !$('model').value.startsWith('nai-diffusion-4-5-')
+  if ($('studio').hidden) {
+    studioPage = null
+    return
+  }
   const {width,height} = current || sample
-  const d = draft()
-  let q = { ...d, cost:estimate({ ...d, image:page === 'edit' },opus) }
   const edit = page === 'edit'
+  let q = dimensions(edit)
+  q.cost = estimate({ ...q, steps:Number($('steps').value), image:edit, reference:!edit && reference() },opus)
   if (edit && tool === 'director') q = directorQuote(width,height,$('directorType').value,$('saver').checked,opus)
   if (edit && tool === 'upscale') q = upscaleQuote(width,height,Number($('factor').value))
-  $('quote').textContent = q.width + ' × ' + q.height + ' px' + (tool === 'upscale' ? ' · ' + q.cost + ' ' + t('calls') : '')
-  $('price').textContent = '≈ ' + q.cost + ' Anlas'
-  $('run').querySelector('span').textContent = edit && tool === 'director'
+  const quote = q.width + ' × ' + q.height + ' px' + (tool === 'upscale' ? ' · ' + q.cost + ' ' + t('calls') : '')
+  const price = '· ' + q.cost + t('points')
+  if (!edit) {
+    const summary = MODELS[$('model').value] + ' · ' + q.width + '×' + q.height + ' · ' +
+      $('steps').value + t('stepUnit') + ' ' + price
+    if ($('summary').textContent !== summary) $('summary').textContent = summary
+  }
+  const label = edit && tool === 'director'
     ? $('directorType').selectedOptions[0].textContent : t(edit ? tool : 'generate')
+  const action = $('run').querySelector('span')
+  if ($('quote').textContent !== quote) $('quote').textContent = quote
+  if ($('price').textContent !== price) $('price').textContent = price
+  if (action.textContent !== label) action.textContent = label
+}
+const strengths = { inpaint:65, image:55 }
+function selectStrength() {
+  for (const button of all('[data-strength]')) {
+    const match = button.dataset.strength === $('strength').value &&
+      (!button.hasAttribute('data-noise') || button.dataset.noise === $('noise').value)
+    button.classList.toggle('active', match)
+  }
+}
+for (const button of all('[data-strength]')) button.onclick = () => {
+  if (tool === 'image') $('noise').value = button.dataset.noise
+  strengths[tool] = button.dataset.strength
+  refreshTool()
 }
 function refreshTool() {
   const brush = tool === 'inpaint'
   $('strength').max = brush ? 100 : 99
+  if (brush || tool === 'image') $('strength').value = strengths[tool]
+  $('noiseRow').hidden = $('imagePresets').hidden = tool !== 'image'
+  $('inpaintPresets').hidden = !brush
+  $('editPrompt').placeholder = t(brush ? 'localPrompt' : 'prompt')
+  selectStrength()
   $('painting').hidden = !(brush || tool === 'image')
   $('paintingTools').hidden = !brush
   $('painting').querySelector('p').hidden = !brush
   $('director').hidden = tool !== 'director'
   $('upscale').hidden = tool !== 'upscale'
-  $('mask').hidden = page !== 'edit' || !brush
-  $('cover').hidden = page === 'edit'
-  $('mediaBar').hidden = page !== 'edit' && !current
-  $('cover').querySelector('[data-import]').hidden = !!current
-  $('caption').hidden = !!current
   $('saveAllRow').hidden = $('directorType').value !== 'bg-removal'
   $('emotion').hidden = $('directorType').value !== 'emotion'
   $('directorExtra').hidden = !['colorize','emotion'].includes($('directorType').value)
   for (const range of all('[type=range]')) range.nextElementSibling.value = range.value
+  refreshStudio()
+}
+function refreshStudio() {
+  studioPage = page
+  $('mask').hidden = page !== 'edit' || tool !== 'inpaint'
+  const edit = page === 'edit'
+  $('changeImage').hidden = !edit
+  $('toEdit').hidden = edit
+  $('cover').querySelector('[data-import]').hidden = $('caption').hidden = !!current || edit
+  for (const button of all('#mediaBar [data-out]')) button.disabled = !current
   refreshPrice()
 }
 for (const button of all('[data-tool]')) button.onclick = () => {
@@ -321,16 +477,33 @@ for (const button of all('[data-tool]')) button.onclick = () => {
   active('[data-tool]',button)
   refreshTool()
 }
-$('edit').oninput = refreshTool
+$('edit').oninput = e => {
+  if (e.target.type === 'range') {
+    e.target.nextElementSibling.value = e.target.value
+    if (e.target.id === 'strength') {
+      strengths[tool] = e.target.value
+      refreshPrice()
+    }
+    selectStrength()
+  } else if (e.target.matches('select,[type=checkbox]')) refreshTool()
+}
 
+let previewPending = false
+function loadPhoto() {
+  previewPending = false
+  return showOriginal($('photo'),current)
+}
 function setImage(record) {
-  URL.revokeObjectURL($('photo').src)
   current = record
-  $('photo').src = record ? URL.createObjectURL(record.blob) : 'twilight.svg'
+  localPrompt = false
   const {width,height} = record || sample
   $('surface').style.setProperty('--ratio',width / height)
+  $('photo').style.aspectRatio = width + '/' + height
   resetMask(width,height)
-  refreshTool()
+  refreshStudio()
+  if (!record || !$('studio').hidden) return loadPhoto()
+  clearOriginal($('photo'))
+  previewPending = true
 }
 function rasterPNG(source, width, height) {
   const canvas = el('canvas')
@@ -341,7 +514,8 @@ function rasterPNG(source, width, height) {
     blob => blob ? resolve(blob) : reject(new Error('PNG encoding failed')), 'image/png'))
 }
 
-$('run').onclick = () => {
+$('run').onclick = () => work(runGeneration)
+async function runGeneration(signal) {
   if (!token) return openSettings()
   const edit = page === 'edit'
   const params = draft()
@@ -354,74 +528,111 @@ $('run').onclick = () => {
     const {cost} = upscaleQuote(width,height,Number($('factor').value))
     if (cost > 1 && !confirm(t('upConfirm') + '\n' + $('quote').textContent + ' · ' + $('price').textContent)) return
   }
-  work(async signal => {
-    const image = edit ? (current ? current.blob : await rasterPNG($('photo'),sample.width,sample.height)) : undefined
-    let results
-    if (action === 'director') {
-      params.director = directorOptions()
-      results = await director(token, image, params.director, signal)
-    } else if (action === 'upscale') {
-      params.upscale = Number($('factor').value)
-      results = await upscale(token, image, params.upscale, signal)
-    } else {
-      if (params.seed === '') params.seed = crypto.getRandomValues(new Uint32Array(1))[0]
-      const mask = action === 'inpaint' ? $('mask') : undefined
-      results = await generate(token, { ...params, image, mask }, signal)
-    }
-    let first
-    for (const blob of results) {
-      const meta = await readPngMeta(blob)
-      const snapshot = action === 'director' || action === 'upscale'
-        ? { ...current?.params, [action]:params[action] }
-        : { ...params, action }
-      const record = await addImage(blob, t(action) + ' · ' + new Date().toLocaleTimeString(), { ...snapshot, ...meta })
-      first ??= record
-    }
-    setImage(first)
-    showPage(edit ? 'edit' : 'write')
-    notify(t('saved'))
-    await balance(signal)
-  })
+  const image = edit ? (current ? await getImageBlob(current.id) : await rasterPNG($('photo'),sample.width,sample.height)) : undefined
+  let results
+  if (action === 'director') {
+    params.director = directorOptions()
+    results = await director(token, image, params.director, signal)
+  } else if (action === 'upscale') {
+    params.upscale = Number($('factor').value)
+    results = await upscale(token, image, params.upscale, signal)
+  } else {
+    if (params.seed === '') params.seed = crypto.getRandomValues(new Uint32Array(1))[0]
+    const mask = action === 'inpaint' ? $('mask') : undefined
+    results = await generate(token, { ...params, image, mask, reference:edit ? undefined : reference() }, signal)
+  }
+  let first
+  for (const blob of results) {
+    const meta = await readPngMeta(blob)
+    const snapshot = action === 'director' || action === 'upscale'
+      ? { ...current?.params, [action]:params[action] }
+      : { ...params, action }
+    const record = await addImage(blob, t(action) + ' · ' + new Date().toLocaleTimeString(), { ...snapshot, ...meta })
+    galleryDirty = true
+    first ??= record
+  }
+  await setImage(first)
+  showPage(edit ? 'edit' : 'write')
+  notify(t('saved'))
+  await balance(signal)
 }
 
-// AI requests use only the chosen provider's credentials, never the NovelAI token.
+// Probe only the selected provider, with no draft, images or NovelAI credentials.
 options('preset', Object.fromEntries(PRESETS.map(p => [p.id,p.label])))
 options('protocol', Object.fromEntries(PROTOCOLS.map(id => [id,id.toUpperCase()])))
+const popular = {
+  deepseek:'DeepSeek', gemini:'Gemini', openai:'OpenAI', claude:'Claude', grok:'Grok',
+  siliconflow:'', dashscope:'', ark:'', glm:'', kimi:'Kimi', openrouter:'OpenRouter', auto:''
+}
+for (const [id,label] of Object.entries(popular)) {
+  const button = el('button',label)
+  button.type = 'button'
+  button.dataset.provider = id
+  if (!label) button.dataset.i = id === 'auto' ? 'relay' : id
+  button.onclick = () => {
+    if ($('preset').value !== id) selectProvider(id)
+  }
+  $('providers').append(button)
+}
 function showProvider() {
-  $('providerLabel').textContent = provider?.label || PRESETS[0].label
   $('aiModel').textContent = provider?.model || t('keyFirst')
+  $('providerLabel').textContent = (provider ? '✓ ' + provider.model + ' · ' : '') + t('testNote')
+  $('forgetAI').hidden = !provider
+}
+function presetLabel() {
+  const preset = PRESETS[$('preset').selectedIndex]
+  document.querySelector('.more span').textContent = Object.hasOwn(popular,preset.id)
+    ? t('providers') : preset.label + ' ▾'
 }
 function showFields(p) {
   $('preset').value = p.id
+  presetLabel()
+  for (const button of all('[data-provider]')) {
+    const match = button.dataset.provider === p.id
+    button.classList.toggle('active', match)
+    button.setAttribute('aria-pressed', match)
+  }
   $('protocol').value = p.protocol
   $('modelName').value = p.model
   $('endpoint').value = p.baseUrl
   $('key').value = p.key || ''
+  $('key').required = !!PRESETS[$('preset').selectedIndex].baseUrl
   $('headers').value = p.headers || ''
+  $('rememberAI').checked = p === provider && !!localStorage.provider
+  $('apiAdvanced').open = !p.baseUrl || !p.model
+}
+function selectProvider(id) {
+  showFields(provider?.id === id ? provider : PRESETS.find(p => p.id === id))
 }
 function openAPI() {
-  showFields(provider || PRESETS[0])
-  $('rememberAI').checked = !!localStorage.provider
-  $('api').showModal()
+  openSettings()
+  $('providerForm').scrollIntoView({block:'nearest'})
 }
-$('preset').onchange = () => showFields(PRESETS[$('preset').selectedIndex])
+$('preset').onchange = e => selectProvider(e.target.value)
+$('apiAdvanced').addEventListener('invalid', () => { $('apiAdvanced').open = true }, true)
 $('chooseAI').onclick = openAPI
+$('forgetAI').onclick = () => {
+  localStorage.removeItem('provider')
+  provider = null
+  showProvider()
+  selectProvider($('preset').value)
+}
 $('providerForm').onsubmit = e => {
   e.preventDefault()
   const config = {
     ...PRESETS[$('preset').selectedIndex], protocol:$('protocol').value, model:$('modelName').value.trim(),
     baseUrl:$('endpoint').value.trim(), key:$('key').value.trim(), headers:$('headers').value.trim()
   }
-  try {
-    buildAIRequest(config,{system:'', text:''})
-  } catch (error) {
-    return notify(error.message)
-  }
-  provider = config
-  if ($('rememberAI').checked) localStorage.setItem('provider', JSON.stringify(config))
-  else localStorage.removeItem('provider')
-  $('api').close()
-  showProvider()
+  const remember = $('rememberAI').checked
+  work(async signal => {
+    await testProvider(config,signal)
+    provider = config
+    if (remember) localStorage.setItem('provider', JSON.stringify(config))
+    else localStorage.removeItem('provider')
+    showProvider()
+    $('config').close()
+    notify('✓ ' + config.model)
+  })
 }
 
 function ask(action,image) {
@@ -432,16 +643,15 @@ function ask(action,image) {
     if (prompt || characters.length) text += '\n' + JSON.stringify({ prompt, negative, characters })
   }
   if (!image && !text) return notify(t('nothing'))
+  const auto = action === 'write' && $('autoRun').checked
+  if (auto && !token) return openSettings()
   work(async signal => {
-    answer = await askAI(provider,{action,text,image,signal})
-    $('aiText').textContent = [answer.prompt,answer.negative,
-      ...answer.characters.map((c,i) => (i + 1) + ' · ' + c.prompt + '\n' + c.negative)].filter(Boolean).join('\n\n')
-    $('answer').hidden = false
-    $('answer').scrollIntoView({block:'center'})
+    const answer = await askAI(provider,{action,text,image,signal})
+    restore(answer)
+    if (auto) await runGeneration(signal)
   })
 }
 for (const button of all('[data-ai]')) button.onclick = () => ask(button.dataset.ai)
-$('apply').onclick = () => restore(answer)
 $('reverse').onclick = () => provider ? $('vision').click() : openAPI()
 $('vision').onchange = e => {
   const [image] = e.target.files
@@ -457,7 +667,7 @@ function autoName(record) {
   }
   work(async signal => {
     const title = await nameImage(provider, {
-      image:record.blob, prompt:record.params.prompt || '', lang:document.documentElement.lang, signal
+      image:await getImageBlob(record.id), prompt:record.params.prompt || '', lang:document.documentElement.lang, signal
     })
     record.title = title
     await updateRecord(record)
@@ -468,20 +678,75 @@ function autoName(record) {
 $('nameMain').onclick = () => autoName(current)
 $('rename').onclick = () => autoName(detail)
 
-// Gallery blobs stay in IndexedDB; object URLs live only while their view needs them.
-let records = []
+// Only mounted views own original URLs. A late decode must never replace a newer selection.
+const thumbUrlCache = new Map()
+const previews = new WeakMap()
+function thumbUrl(record) {
+  if (!thumbUrlCache.has(record.id)) thumbUrlCache.set(record.id, URL.createObjectURL(record.thumb))
+  return thumbUrlCache.get(record.id)
+}
+window.addEventListener('pagehide', e => {
+  if (e.persisted) return
+  for (const url of thumbUrlCache.values()) URL.revokeObjectURL(url)
+  thumbUrlCache.clear()
+  for (const img of all('#photo,#full,#pictures img')) clearOriginal(img)
+})
+function clearOriginal(img) {
+  const old = previews.get(img)
+  if (old?.url) releaseOriginal(old.id, old.url)
+  if (old?.thumb) URL.revokeObjectURL(old.thumb)
+  previews.delete(img)
+  img.removeAttribute('src')
+}
+async function showOriginal(img, record) {
+  clearOriginal(img)
+  if (!record) {
+    img.src = 'twilight.svg'
+    return
+  }
+  const view = { id:record.id }
+  // Newly generated photos need no permanent entry in the tile cache.
+  if (!thumbUrlCache.has(record.id)) view.thumb = URL.createObjectURL(record.thumb)
+  img.src = view.thumb || thumbUrlCache.get(record.id)
+  previews.set(img, view)
+  const url = await originalUrl(record.id)
+  if (previews.get(img) !== view) return releaseOriginal(record.id, url)
+  view.url = url
+  const decoded = new Image()
+  decoded.src = url
+  try {
+    await decoded.decode()
+    if (previews.get(img) === view) img.src = url
+  } catch (error) {
+    if (previews.get(img) !== view) return // closed during decode
+    releaseOriginal(record.id, url)
+    previews.delete(img)
+    throw error
+  } finally {
+    if (view.thumb) {
+      URL.revokeObjectURL(view.thumb)
+      delete view.thumb
+    }
+  }
+}
+
 let compare = false
 let picked = []
-const thumbs = []
-function clearTiles() {
-  $('tiles').replaceChildren()
-  thumbs.splice(0).forEach(url => URL.revokeObjectURL(url))
-}
-async function refreshGallery() {
-  const items = await listImages()
-  if (page !== 'gallery') return
-  records = items
-  const folders = [...new Set(records.map(r => r.folder).filter(Boolean))]
+let galleryDirty = true
+let generation = 0
+let before, matches, searchTimer
+const batch = 24
+const tiles = $('tiles')
+const tail = el('div')
+tiles.after(tail)
+const more = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.isIntersecting) && page === 'gallery' && !galleryDirty && !tiles.hasAttribute('aria-busy')) {
+    renderGallery(true).catch(error => notify(error.message))
+  }
+}, { rootMargin:'240px 0px' })
+
+async function updateFolders() {
+  const folders = await listFolders()
   const folder = $('folder').value
   $('folder').replaceChildren(new Option(t('all'),''))
   $('folders').replaceChildren()
@@ -490,91 +755,172 @@ async function refreshGallery() {
     $('folders').append(new Option(name,name))
   }
   if (folders.includes(folder)) $('folder').value = folder
-  renderGallery()
+  return folder !== $('folder').value
 }
-function renderGallery() {
-  clearTiles()
-  $('folder').options[0].textContent = t('all')
+async function refreshGallery() {
+  galleryDirty = false
+  try {
+    await updateFolders()
+    await renderGallery()
+  } catch (error) {
+    galleryDirty = true
+    throw error
+  }
+}
+function filterImages() {
   const query = $('query').value.toLowerCase()
   const group = $('folder').value
-  for (const record of records) {
-    if ($('favorites').classList.contains('active') && !record.favorite) continue
-    if (group && record.folder !== group) continue
+  const favorites = $('favorites').classList.contains('active')
+  return record => {
+    if (favorites && !record.favorite || group && record.folder !== group) return false
+    if (!query) return true
     const words = [record.title,record.params.prompt,record.params.negative,
       ...(record.params.characters || []).map(c => c.prompt)].join(' ')
-    if (!words.toLowerCase().includes(query)) continue
-    const tile = el('div')
-    tile.className = 'tile glass'
-    tile.classList.toggle('selected',picked.includes(record.id))
-    const open = el('button')
-    const thumb = el('img')
-    thumb.loading = 'lazy'
-    thumb.alt = ''
-    thumb.src = URL.createObjectURL(record.thumb)
-    thumbs.push(thumb.src)
-    open.append(thumb,el('span',record.title))
-    open.onclick = () => {
-      if (!compare) return inspect(record)
-      if (picked.includes(record.id)) picked = picked.filter(id => id !== record.id)
-      else picked.push(record.id)
-      tile.classList.toggle('selected',picked.includes(record.id))
-      if (picked.length === 2) {
-        lightbox('A / B',picked.map(id => URL.createObjectURL(records.find(r => r.id === id).blob)))
-        picked = []
-        renderGallery()
+    return words.toLowerCase().includes(query)
+  }
+}
+function resetPicked() {
+  picked = []
+  for (const tile of tiles.querySelectorAll('.selected')) tile.classList.remove('selected')
+}
+function createTile(record) {
+  if (current?.id === record.id) current = record
+  const tile = el('div')
+  tile.className = 'tile glass'
+  tile.dataset.id = record.id
+  tile.classList.toggle('selected',picked.some(item => item.id === record.id))
+  const open = el('button')
+  const thumb = el('img')
+  thumb.loading = 'lazy'
+  thumb.decoding = 'async'
+  thumb.alt = ''
+  thumb.src = thumbUrl(record)
+  open.append(thumb,el('span',record.title))
+  open.onclick = () => {
+    if (choosingImage) return retouch(record)
+    if (!compare) return inspect(record)
+    const index = picked.findIndex(item => item.id === record.id)
+    if (index >= 0) picked.splice(index,1)
+    else picked.push(record)
+    tile.classList.toggle('selected',index < 0)
+    if (picked.length === 2) {
+      lightbox('A / B',picked)
+      resetPicked()
+    }
+  }
+  const star = el('button')
+  star.title = t('favorites')
+  icon(star,'star')
+  star.classList.toggle('starred',record.favorite)
+  star.onclick = () => work(async () => {
+    record.favorite = !record.favorite
+    await updateRecord(record)
+  })
+  tile.append(open,star)
+  return tile
+}
+async function renderGallery(append = false) {
+  const version = ++generation
+  more.disconnect()
+  tiles.setAttribute('aria-busy','true')
+  if (!append) {
+    matches = filterImages()
+    before = undefined
+  }
+  try {
+    const rows = await listImages({ before, limit:batch, matches })
+    if (version !== generation) return
+    const fragment = document.createDocumentFragment()
+    for (const row of rows) fragment.append(createTile(row))
+    if (append) tiles.append(fragment)
+    else {
+      // Keep one page warm when filtering; release all other unmounted tiles.
+      const keep = new Set(rows.map(row => row.id))
+      for (let i = 0; i < Math.min(batch,tiles.childElementCount); i++) keep.add(Number(tiles.children[i].dataset.id))
+      tiles.replaceChildren(fragment)
+      for (const [id,url] of thumbUrlCache) {
+        if (keep.has(id)) continue
+        URL.revokeObjectURL(url)
+        thumbUrlCache.delete(id)
       }
     }
-    const star = el('button')
-    star.title = t('favorites')
-    icon(star,'star')
-    star.classList.toggle('starred',record.favorite)
-    star.onclick = () => work(async () => {
-      record.favorite = !record.favorite
-      await updateRecord(record)
-    })
-    tile.append(open,star)
-    $('tiles').append(tile)
+    $('empty').hidden = !!tiles.childElementCount
+    if (rows.length === batch) {
+      before = rows.at(-1).id
+      more.observe(tail)
+    }
+  } finally {
+    if (version === generation) tiles.removeAttribute('aria-busy')
   }
-  $('empty').hidden = !!$('tiles').childElementCount
 }
-$('query').oninput = $('folder').onchange = renderGallery
-$('favorites').onclick = () => { $('favorites').classList.toggle('active'); renderGallery() }
+function filterGallery() {
+  clearTimeout(searchTimer)
+  renderGallery().catch(error => notify(error.message))
+}
+$('query').oninput = () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(filterGallery,180)
+}
+$('folder').onchange = filterGallery
+$('favorites').onclick = () => { $('favorites').classList.toggle('active'); filterGallery() }
 $('compare').onclick = () => {
   compare = $('compare').classList.toggle('active')
-  picked = []
+  resetPicked()
   $('pickTwo').hidden = !compare
-  renderGallery()
 }
-function lightbox(title,urls) {
+function lightbox(title,records) {
   $('lightTitle').textContent = title
-  $('pictures').replaceChildren(...urls.map(url => {
+  const images = records.map(record => {
     const img = el('img')
-    img.src = url
+    showOriginal(img,record).catch(error => notify(error.message))
     return img
-  }))
+  })
+  $('pictures').replaceChildren(...images)
   $('lightbox').showModal()
-  $('lightbox').onclose = () => urls.forEach(url => URL.revokeObjectURL(url))
+  $('lightbox').onclose = () => {
+    images.forEach(clearOriginal)
+    if (!$('lightbox').open) $('pictures').replaceChildren()
+  }
 }
-$('expand').onclick = () => lightbox(current?.title || t('sample'),[current ? URL.createObjectURL(current.blob) : 'twilight.svg'])
+$('expand').onclick = () => lightbox(current?.title || t('sample'),[current])
 function inspect(record) {
   detail = record
-  $('full').src = URL.createObjectURL(record.blob)
+  $('favorite').classList.toggle('starred',record.favorite)
+  $('favorite').setAttribute('aria-pressed',record.favorite)
+  showOriginal($('full'),record).catch(error => notify(error.message))
   $('title').value = record.title
   $('group').value = record.folder
   $('time').textContent = record.width + ' × ' + record.height + ' · ' + new Date(record.created).toLocaleString(document.documentElement.lang)
   $('detail').showModal()
   $('detail').scrollTop = 0
 }
-$('detail').onclose = () => URL.revokeObjectURL($('full').src)
+$('favorite').onclick = () => work(async () => {
+  detail.favorite = !detail.favorite
+  await updateRecord(detail)
+  $('favorite').classList.toggle('starred',detail.favorite)
+  $('favorite').setAttribute('aria-pressed',detail.favorite)
+})
+$('detail').onclose = () => {
+  if (!$('detail').open) clearOriginal($('full'))
+}
 async function updateRecord(record) {
   await saveImage(record)
   if (current?.id === record.id) current = record
-  if (page === 'gallery') await refreshGallery()
+  const tile = tiles.querySelector('[data-id="' + record.id + '"]')
+  if (!tile) return
+  if (!matches(record)) tile.remove()
+  else {
+    tile.querySelector('span').textContent = record.title
+    tile.lastElementChild.classList.toggle('starred',record.favorite)
+  }
+  $('empty').hidden = !!tiles.childElementCount
 }
 $('update').onclick = () => work(async () => {
+  const previous = detail.folder
   detail.title = $('title').value.trim()
   detail.folder = $('group').value.trim()
   await updateRecord(detail)
+  if (previous !== detail.folder && await updateFolders()) await renderGallery()
   $('detail').close()
 })
 $('reuse').onclick = () => {
@@ -583,27 +929,39 @@ $('reuse').onclick = () => {
   setImage(detail)
   restore(detail.params)
 }
+function retouch(record) {
+  setImage(record)
+  if (record.params.prompt !== undefined) restore(record.params)
+  showPage('edit')
+}
 $('retouch').onclick = () => {
   $('detail').close()
-  setImage(detail)
-  if (detail.params.prompt !== undefined) restore(detail.params)
-  showPage('edit')
+  retouch(detail)
 }
 $('delete').onclick = () => {
   if (!confirm(t('removeConfirm'))) return
   work(async () => {
-    await deleteImage(detail.id)
-    if (current?.id === detail.id) setImage(null)
+    const { id, folder } = detail
+    await deleteImage(id)
+    if (current?.id === id) await setImage(null)
     $('detail').close()
-    picked = []
-    await refreshGallery()
+    resetPicked()
+    URL.revokeObjectURL(thumbUrlCache.get(id))
+    thumbUrlCache.delete(id)
+    tiles.querySelector('[data-id="' + id + '"]')?.remove()
+    $('empty').hidden = !!tiles.childElementCount
+    if (folder && await updateFolders()) await renderGallery()
   })
 }
-for (const button of all('[data-import]')) button.onclick = () => $('upload').click()
+for (const button of all('[data-import]')) button.onclick = () => {
+  if ($('picker').open) $('picker').close()
+  $('upload').click()
+}
 $('upload').onchange = e => {
   const files = [...e.target.files]
   e.target.value = ''
   work(async signal => {
+    let last
     for (const file of files) {
       signal.throwIfAborted()
       let blob = file
@@ -613,26 +971,44 @@ $('upload').onchange = e => {
         image.close()
       }
       const params = await readPngMeta(blob)
-      setImage(await addImage(blob,file.name.replace(/\.[^.]+$/, ''),params))
+      last = await addImage(blob,file.name.replace(/\.[^.]+$/, ''),params)
+      galleryDirty = true
     }
+    if (last) await setImage(last)
+    if (last && page === 'edit') $('editPrompt').value = last.params.prompt || $('prompt').value
     if (page === 'gallery') await refreshGallery()
     notify(t('imported') + ' · ' + files.length)
   })
 }
+const actions = new Map()
+let actionId = 0
+window.__shangActionCallback = (id, json) => actions.get(id)(json)
+async function nativeExport(method,filename,blob) {
+  const bridge = window.ShangAndroid
+  const data = await base64(blob)
+  const asyncMethod = method + 'Async'
+  if (!bridge[asyncMethod]) return bridge[method](filename,data)
+  const id = String(++actionId)
+  return new Promise(resolve => {
+    actions.set(id,resolve)
+    bridge[asyncMethod](id,filename,data)
+  }).finally(() => actions.delete(id))
+}
 async function exportImage(record,share) {
   if (!record) return notify(t('noPhoto'))
   const filename = record.title + '.png'
+  const blob = await getImageBlob(record.id)
   if (window.ShangAndroid) {
-    const result = JSON.parse(window.ShangAndroid[share ? 'shareImage' : 'saveToGallery'](filename,await base64(record.blob)))
+    const result = JSON.parse(await nativeExport(share ? 'shareImage' : 'saveToGallery',filename,blob))
     if (!result.ok) throw new Error(result.error)
   } else if (share) {
-    const files = [new File([record.blob],filename,{type:'image/png'})]
+    const files = [new File([blob],filename,{type:'image/png'})]
     if (!navigator.canShare?.({files})) return notify(t('unsupported'))
     await navigator.share({files})
   } else {
     const link = el('a')
     link.download = filename
-    link.href = URL.createObjectURL(record.blob)
+    link.href = URL.createObjectURL(blob)
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href),1000)
   }
@@ -641,11 +1017,12 @@ async function exportImage(record,share) {
 for (const button of all('[data-out]')) button.onclick = () =>
   work(() => exportImage($('detail').open ? detail : current,button.dataset.out === 'share'))
 
+powerSave(localStorage.powerSave === 'true')
 setTheme(localStorage.theme || 'light')
 setLanguage(localStorage.language || 'zh-CN')
 background(localStorage.background || 'grid')
 resetMask(sample.width,sample.height)
-layout()
-refreshTool()
+if (localStorage.draft) restore(JSON.parse(localStorage.draft), false)
+else layout()
 if (token) work(balance)
 document.body.dataset.ready = 'true'

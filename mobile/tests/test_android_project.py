@@ -32,7 +32,7 @@ class AndroidProject(unittest.TestCase):
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
         # Android's versionName is independent of the desktop release suffix.
-        version = "2.0.138"
+        version = "2.0.139"
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
             self.assertRegex(root, rf'id\("{re.escape(plugin)}"\) version "\d+\.\d+\.\d+" apply false')
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200138", "versionName": f'"{version}"',
+            "versionCode": "200139", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -80,6 +80,8 @@ class AndroidProject(unittest.TestCase):
                          ["android.permission.INTERNET"])
         app = manifest.find("application")
         self.assertEqual(app.get(A + "allowBackup"), "false")
+        self.assertEqual(app.get(A + "hardwareAccelerated"), "true")
+        self.assertEqual(app.get(A + "largeHeap"), "true")
         self.assertEqual(app.get(A + "label"), "@string/app_name")
         for locale, label in (("", "NovelAI-Shang Studio"), ("-zh-rCN", "NovelAI-Shang 工作台"),
                               ("-ja", "NovelAI-Shang スタジオ")):
@@ -125,6 +127,8 @@ class AndroidProject(unittest.TestCase):
         for entry in ("https://appassets.androidplatform.net/assets/web/index.html",
                       'addPathHandler("/assets/"', "WebViewAssetLoader.AssetsPathHandler",
                       "application/javascript", "javaScriptEnabled = true", "domStorageEnabled = true",
+                      "setLayerType(View.LAYER_TYPE_HARDWARE, null)", "overScrollMode = View.OVER_SCROLL_NEVER",
+                      "isVerticalScrollBarEnabled = false", "cacheMode = WebSettings.LOAD_DEFAULT", "setSupportZoom(false)",
                       "allowFileAccess = false", "allowContentAccess = false", 'addJavascriptInterface(bridge, "ShangAndroid")',
                       "shouldOverrideUrlLoading", "shouldInterceptRequest", "Content-Security-Policy",
                       "script-src 'self'", "onShowFileChooser", "ActivityResultContracts.StartActivityForResult()",
@@ -139,10 +143,12 @@ class AndroidProject(unittest.TestCase):
         self.assertCountEqual(methods, [
             "httpRequest(reqId: String, payloadJson: String)", "cancelRequest(reqId: String)",
             "saveToGallery(filename: String, base64Data: String)", "shareImage(filename: String, base64Data: String)",
+            "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
+            "shareImageAsync(reqId: String, filename: String, base64Data: String)",
             "setSystemBars(isDark: Boolean)", "getAppInfo()",
         ])
         for entry in ("OkHttpClient.Builder()", 'startsWith("https://"', 'startsWith("http://"',
-                      ".toHttpUrl()", ".followRedirects(false)",
+                      ".toHttpUrl()", ".followRedirects(false)", ".connectionPool(ConnectionPool(",
                       '"GET", "POST", "PUT", "DELETE"', "request.header(", '"bodyBase64"', "Charsets.UTF_8",
                       '"responseType"', '"base64"', 'put("body", data)', 'put("status", it.code)',
                       "call.enqueue(", "calls[reqId]?.cancel()", "webView.post", "JSONObject.quote(result.toString())",
@@ -152,7 +158,18 @@ class AndroidProject(unittest.TestCase):
                       "Intent.FLAG_GRANT_READ_URI_PERMISSION", "Intent.createChooser", "isAppearanceLightStatusBars",
                       "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#151310" else "#f8f6f1")',
                       'put("standalone", true)', 'put("platform", "android")',
-                      'put("version", BuildConfig.VERSION_NAME)', 'put("sdk", Build.VERSION.SDK_INT)'):
+                      'put("version", BuildConfig.VERSION_NAME)', 'put("versionCode", BuildConfig.VERSION_CODE)',
+                      'put("sdk", Build.VERSION.SDK_INT)'):
+            self.assertIn(entry, source)
+
+    def test_async_image_actions(self):
+        source = read(KOTLIN / "ShangBridge.kt")
+        for name, share in (("saveToGalleryAsync", "false"), ("shareImageAsync", "true")):
+            method = source.split(f"fun {name}(", 1)[1].split("\n    }", 1)[0]
+            self.assertIn(f"media.execute {{ imageOperation(reqId, filename, base64Data, share = {share}) }}", method)
+        for entry in ("Executors.newSingleThreadExecutor()", "media.shutdown()", "activity.runOnUiThread",
+                      "window.__shangActionCallback($args)", "JSONObject.quote(reqId)", "JSONObject.quote(outcome)",
+                      "media.execute { cleanShares() }", "file.lastModified() < cutoff", "file.delete()"):
             self.assertIn(entry, source)
 
     def test_launcher_icons(self):
@@ -250,6 +267,10 @@ class AndroidProject(unittest.TestCase):
         gate = ("    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || "
                 "startsWith(github.event.head_commit.message, 'Release '))\n")
         self.assertIn("  windows-build:\n" + gate + "    runs-on: windows-latest\n", windows)
+        self.assertNotIn("unittest discover", windows)
+        self.assertIn("working-directory: source", windows)
+        self.assertIn("python -B -m unittest test_app.py test_ai_providers.py test_workflow.py "
+                      "test_character_coords.py test_locale.py", windows)
         self.assertIn("python -B source/build.py", windows)
         self.assertIn("python -B tools/package_release.py", windows)
         self.assertEqual(android.rstrip(), gate + read(WORKFLOW).split("\n  apk:\n")[1].rstrip())

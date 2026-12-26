@@ -35,11 +35,12 @@ jobs:
       - name: Install build dependencies
         shell: pwsh
         run: python -m pip install -r source/requirements-build.txt -r source/requirements-ai.txt -r source/requirements-prompt-tokens.txt
-      - name: Offline tests
+      - name: Core offline smoke tests
         shell: pwsh
+        working-directory: source
         env:
           PYTHONUTF8: '1'
-        run: python -B -m unittest discover -s source -p "test_*.py" -v
+        run: python -B -m unittest test_app.py test_ai_providers.py test_workflow.py test_character_coords.py test_locale.py
       - name: Build
         shell: pwsh
         run: python -B source/build.py

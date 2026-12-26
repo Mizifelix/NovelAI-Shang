@@ -1,6 +1,6 @@
 // Store vector strokes, not 30 full-screen RGBA copies. Older strokes are baked once.
 export function installBrush(canvas) {
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { desynchronized:true }) || canvas.getContext('2d')
   const base = document.createElement('canvas')
   const under = base.getContext('2d')
   const brush = document.querySelector('#brush')
@@ -10,7 +10,7 @@ export function installBrush(canvas) {
   const clear = document.querySelector('#clear')
   const size = document.querySelector('#brushSize')
   const past = [], future = []
-  let drawing
+  let drawing, rect, frame, drawn
   const mode = erase => {
     brush.classList.toggle('active', !erase)
     eraser.classList.toggle('active', erase)
@@ -30,9 +30,12 @@ export function installBrush(canvas) {
     for (let i = from; i < points.length; i++) context.lineTo(...points[i])
     context.stroke()
   }
-  function refresh() {
+  function historyButtons() {
     undo.disabled = !past.length
     redo.disabled = !future.length
+  }
+  function refresh() {
+    historyButtons()
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.globalCompositeOperation = 'source-over'
     ctx.drawImage(base, 0, 0)
@@ -42,37 +45,60 @@ export function installBrush(canvas) {
     past.push(step)
     if (past.length > 30) line(under, past.shift())
     future.length = 0
-    refresh()
+    historyButtons()
   }
   undo.onclick = () => { future.push(past.pop()); refresh() }
   redo.onclick = () => { past.push(future.pop()); refresh() }
-  clear.onclick = () => record({ clear:true })
+  clear.onclick = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    record({ clear:true })
+  }
 
-  const point = e => {
-    const r = canvas.getBoundingClientRect()
-    return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height]
+  function measure() {
+    rect = canvas.getBoundingClientRect()
+  }
+  window.addEventListener('resize', () => { if (drawing) measure() })
+  const point = e => [
+    (e.clientX - rect.left) * canvas.width / rect.width,
+    (e.clientY - rect.top) * canvas.height / rect.height
+  ]
+  function drawFrame() {
+    frame = null
+    line(ctx, drawing, drawn)
+    drawn = drawing.points.length - 1
   }
   canvas.onpointerdown = e => {
     if (!e.isPrimary) return
     canvas.setPointerCapture(e.pointerId)
+    measure()
     drawing = {
       points: [point(e)], erase: eraser.classList.contains('active'),
-      width: size.value * canvas.width / canvas.getBoundingClientRect().width
+      width: size.value * canvas.width / rect.width
     }
-    line(ctx, drawing)
+    drawn = 0
+    frame = requestAnimationFrame(drawFrame)
   }
   canvas.onpointermove = e => {
     if (!drawing || !e.isPrimary) return
-    drawing.points.push(point(e))
-    line(ctx, drawing, drawing.points.length - 2)
+    const samples = e.getCoalescedEvents?.()
+    if (samples?.length) {
+      for (const sample of samples) drawing.points.push(point(sample))
+    } else drawing.points.push(point(e))
+    if (!frame) frame = requestAnimationFrame(drawFrame)
   }
   canvas.onlostpointercapture = e => {
     if (!drawing || !e.isPrimary) return
+    if (frame) {
+      cancelAnimationFrame(frame)
+      drawFrame()
+    }
     record(drawing)
     drawing = null
   }
   return (width, height) => {
-    const scale = Math.min(1, 2048 / Math.max(width, height))
+    cancelAnimationFrame(frame)
+    drawing = frame = null
+    const scale = Math.min(1, 1024 / Math.max(width, height))
     canvas.width = base.width = Math.max(1, Math.round(width * scale))
     canvas.height = base.height = Math.max(1, Math.round(height * scale))
     past.length = future.length = 0

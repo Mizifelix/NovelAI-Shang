@@ -26,50 +26,67 @@ export function mountTags(root, t) {
   const negative = root.id === 'negative'
   let tags = []
   let editing = -1
+  let prefix, suffix
 
-  function sync() {
-    const words = [...tags]
-    if (editing < 0) words.push(input.value)
-    else words.splice(editing, 0, input.value)
-    area.value = words.filter(Boolean).join(', ')
-    area.dispatchEvent(new Event('change', { bubbles: true }))
+  function sync(changed) {
+    if (changed) {
+      const pos = editing < 0 ? tags.length : editing
+      prefix = tags.slice(0, pos).join(', ')
+      suffix = tags.slice(pos).join(', ')
+    }
+    area.value = [prefix, input.value, suffix].filter(Boolean).join(', ')
+    if (changed) area.dispatchEvent(new Event('change', { bubbles:true }))
   }
-  function render() {
-    list.replaceChildren()
-    tags.forEach((tag, i) => {
+  function insert(pos, words) {
+    const fragment = document.createDocumentFragment()
+    for (const tag of words) {
       const chip = document.createElement('span')
       chip.className = 'chip ' + kind(tag, negative)
-      function button(label, hint, action) {
+      for (const [label,hint] of [['−','less'],[tag,'editTag'],['+','more'],['×','remove']]) {
         const el = document.createElement('button')
         el.textContent = label
         el.title = t(hint)
-        el.onclick = () => { action(); sync(); render() }
+        el.dataset.action = hint
         chip.append(el)
       }
-      button('−', 'less', () => tags[i] = adjust(tag, -1))
-      button(tag, 'editTag', () => {
-        const value = tags.splice(i, 1)[0]
-        if (editing >= 0 && editing <= i) i += split(input.value).length
-        commit()
+      fragment.append(chip)
+    }
+    list.insertBefore(fragment, list.children.item(pos))
+  }
+  function commitInput() {
+    const pos = editing < 0 ? tags.length : editing
+    const words = split(input.value)
+    tags.splice(pos, 0, ...words)
+    insert(pos, words)
+    editing = -1
+    input.value = ''
+  }
+  function commit() {
+    commitInput()
+    sync(true)
+  }
+  list.onclick = e => {
+    const action = e.target.dataset.action
+    if (!action) return
+    const chip = e.target.parentElement
+    if (action === 'editTag') commitInput()
+    const i = Array.prototype.indexOf.call(list.children, chip)
+    if (action === 'more' || action === 'less') {
+      const tag = tags[i] = adjust(tags[i], action === 'more' ? 1 : -1)
+      chip.className = 'chip ' + kind(tag, negative)
+      chip.children[1].textContent = tag
+    } else {
+      const [value] = tags.splice(i, 1)
+      chip.remove()
+      if (editing > i) editing--
+      if (action === 'editTag') {
         editing = i
         input.value = value
         input.focus()
         input.select()
-      })
-      button('+', 'more', () => tags[i] = adjust(tag, 1))
-      button('×', 'remove', () => {
-        tags.splice(i, 1)
-        if (editing > i) editing--
-      })
-      list.append(chip)
-    })
-  }
-  function commit() {
-    tags.splice(editing < 0 ? tags.length : editing, 0, ...split(input.value))
-    editing = -1
-    input.value = ''
-    sync()
-    render()
+      }
+    }
+    sync(true)
   }
   input.addEventListener('keydown', e => {
     if (!e.isComposing && ['Enter', ',', '，'].includes(e.key)) {
@@ -86,9 +103,13 @@ export function mountTags(root, t) {
   return chips => {
     area.hidden = chips
     box.hidden = !chips
+    if (!chips) return
     tags = split(area.value)
+    prefix = tags.join(', ')
+    suffix = ''
     editing = -1
     input.value = ''
-    render()
+    list.replaceChildren()
+    insert(0, tags)
   }
 }

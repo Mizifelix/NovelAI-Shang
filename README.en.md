@@ -6,11 +6,11 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT License](LICENSE.md)　|　[Check
 
 Edit prompts beside a preview, plan shots and organize a gallery on Windows. On Android, write prompts, generate images and retouch them **without a PC or a pairing code**. The APK has its own gallery. The optional LAN browser mode is for accessing your PC’s gallery instead.
 
-**[Windows portable ZIP](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-win-x64.zip)** · **[Standalone Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-android.apk)** · [Checksums](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/SHA256SUMS.txt) · [Release v2.0.138-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1)
+**[Windows portable ZIP](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-win-x64.zip)** · **[Standalone Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-android.apk)** · [Checksums](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/SHA256SUMS.txt) · [Release v2.0.139-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1)
 
 [Release notes](docs/RELEASE_NOTES.md#english) · [Getting started](docs/GETTING_STARTED.md#english) · [Feature guide](docs/FEATURE_GUIDE.md#english) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
 
-## Windows highlights · 2.0.138-public.1
+## Windows highlights · 2.0.139-public.1
 
 - **💬 Add bubbles.** Drag a bubble on the main preview and double-click to edit its text. Save a new gallery image at the original resolution without overwriting the source. The first page template preserves the aspect ratio. Insert any of 12 sound effects in Japanese, Chinese or Japanese with a Chinese gloss.
 - **Leave room for dialogue.** Pick a balloon area and request text-free art, empty V5 balloons or a multi-panel layout. **✨ AI dialogue** sends a thumbnail of the image or current panel (up to 448 px on the long edge) to your vision model and places editable balloons. AI charges may apply.
@@ -20,13 +20,26 @@ Edit prompts beside a preview, plan shots and organize a gallery on Windows. On 
 
 ## Standalone Android app · Preview
 
-On your phone, download `NovelAI-Shang-2.0.138-public.1-android.apk` from [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1) and sideload it. **No PC or pairing code is needed.** The app connects directly to your providers. Image generation and cloud AI still require internet access.
+On your phone, download `NovelAI-Shang-2.0.139-public.1-android.apk` from [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1) and sideload it. **No PC or pairing code is needed.** The app connects directly to your providers. Image generation and cloud AI still require internet access.
+
+**2.0.139 · Three bottom tabs**
+
+- **✨ Create.** Describe a scene and let AI fill in the prompts. You can have generation start automatically. Switch between AI, positive and negative prompts, and character placement below the preview. Adjust tag weights or drag characters into position. Expand the cost estimate to add one V4.5 Precise Reference image (+5 Anlas per generation).
+- **🖼 Gallery.** Search, filter by folder or favorites, pick two images for an A/B comparison or import a PNG to reuse its prompts. The gallery loads 24 thumbnails at a time and fetches originals on demand. In-place updates migrate the gallery automatically. Drafts stay on the device.
+- **🎨 Edit.** Paint directly on the current preview to inpaint a region, or switch to Img2img, six Director Tools or 2× / 4× upscaling.
+
+The iOS-style segmented controls and bottom sheets animate only transforms and opacity and respect reduced motion. You can disable blur on both bars in Settings. The app remembers your choice.
 
 ![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
 
-[View the full-size preview online · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.138-public.1/mobile/docs/previews/showcase-sheet.png)
+[View the full-size preview online · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.139-public.1/mobile/docs/previews/showcase-sheet.png) · [Local screenshot gallery](mobile/preview.html)
 
-Open **Settings** to connect NovelAI. Use **API settings** if you want an assistant. Credentials stay in memory unless you opt to save them in plain text. This APK is debug-signed. A different signature prevents an in-place update, so export images before uninstalling.
+**First connection.** Tap ⚙, the balance or the AI model to open the same settings sheet.
+
+1. **NovelAI:** Paste your token, then save and test to see your Anlas balance.
+2. **AI assistant (optional):** Select one of 21 presets, paste your API key and test the connection to activate it. This sends one short request that your provider may bill. For a custom relay, enter the URL and model under advanced settings. You can also change the protocol and headers there.
+
+Credentials stay in memory unless you opt to save them in plain text. This APK is debug-signed. A different signature prevents an in-place update, so export images before uninstalling.
 
 ## Windows interface language
 
@@ -34,7 +47,7 @@ Choose **English**, **日本語** or **简体中文** in the top bar next to the
 
 ## First session on Windows
 
-1. Extract [`NovelAI-Shang-2.0.138-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-win-x64.zip) to a new folder and run `NovelAI-Shang.exe`. Microsoft Edge WebView2 is required. Before upgrading, close the app and back up the [active data folder](docs/PRIVACY.md#english). New installs use `%LOCALAPPDATA%\NovelAI-Shang Public`; if only the previous folder exists, the app keeps using it.
+1. Extract [`NovelAI-Shang-2.0.139-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-win-x64.zip) to a new folder and run `NovelAI-Shang.exe`. Microsoft Edge WebView2 is required. Before upgrading, close the app and back up the [active data folder](docs/PRIVACY.md#english). New installs use `%LOCALAPPDATA%\NovelAI-Shang Public`; if only the previous folder exists, the app keeps using it.
 2. Choose **English** from the **简体中文** menu beside the account button. Open **? Tour → First steps** to preview a sample prompt without generating an image. Or drop a PNG or WebP into the assistant to inspect available prompts and parameters.
 3. Connect your own NovelAI account for image generation. Configure a separate assistant connection for AI edits. These services meter usage separately. Review the outgoing data and costs before enabling automatic generation. [Data and privacy](docs/PRIVACY.md#english)
 
@@ -140,7 +153,7 @@ The five presets cover black-and-white screentones, full-color manga and webtoon
 ## Run
 
 1. Install Microsoft Edge WebView2.
-2. Download and extract [`NovelAI-Shang-2.0.138-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1).
+2. Download and extract [`NovelAI-Shang-2.0.139-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1).
 3. Run `NovelAI-Shang.exe` and configure your own service connections.
 
 New installs store data under `%LOCALAPPDATA%\NovelAI-Shang Public`. AI and generation requests use the connected services' quotas. Visual tasks use models that accept image input.

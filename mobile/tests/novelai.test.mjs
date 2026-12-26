@@ -54,9 +54,13 @@ test('NovelAI: img2img, full & partial inpaint and cost boundaries', () => {
   assert.equal(img.action, 'img2img')
   assert.equal(img.parameters.extra_noise_seed, 0)
   assert.equal(img.parameters.strength, 0.5)
+  assert.equal(img.parameters.noise, 0)
+  for (const noise of [0, 0.25, 1]) assert.equal(generationPayload({ ...edit, noise }).parameters.noise, noise)
+  for (const noise of [-0.01, 1.01]) assert.throws(() => generationPayload({ ...edit, noise }), RangeError)
   assert.ok(!('mask' in img.parameters))
-  const painted = generationPayload({ ...edit, mask: 'Ag==' })
+  const painted = generationPayload({ ...edit, mask: 'Ag==', noise: 0.25 })
   assert.equal(painted.action, 'infill')
+  assert.equal(painted.parameters.noise, 0)
   assert.equal(painted.model, draft.model + '-inpainting')
   assert.equal(painted.parameters.mask, 'Ag==')
   assert.equal(painted.parameters.inpaintImg2ImgStrength, 0.5)
@@ -69,6 +73,35 @@ test('NovelAI: img2img, full & partial inpaint and cost boundaries', () => {
   assert.equal(estimate({ ...draft, steps: 50 }, true), 33)
   assert.equal(estimate({ ...draft, width: 1024, height: 1536 }, true), 30)
   assert.equal(estimate(edit, true), 10)
+})
+
+test('NovelAI: V4.5 Precise Reference and +5 Anlas only for generation', () => {
+  const reference = { image: 'AQ==', type: 'character&style', strength: 0.75, fidelity: 0.875 }
+  const params = { ...draft, reference }
+  for (const model of ['nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated']) {
+    for (const type of ['character', 'style', 'character&style']) {
+      const { parameters: p } = generationPayload({ ...params, model, reference: { ...reference, type } })
+      assert.deepEqual(p.director_reference_images, ['AQ=='])
+      assert.deepEqual(p.director_reference_descriptions, [{ caption: { base_caption: type, char_captions: [] }, legacy_uc: false }])
+      assert.deepEqual(p.director_reference_information_extracted, [1])
+      assert.deepEqual(p.director_reference_strength_values, [0.75])
+      assert.deepEqual(p.director_reference_secondary_strength_values, [0.125])
+    }
+  }
+  assert.equal(estimate(params, true), 5)
+  assert.equal(estimate(params), 25)
+  assert.equal(estimate({ ...params, steps: 50 }, true), 38)
+  for (const mask of [undefined, 'Aw==']) {
+    const edit = { ...params, image: 'Ag==', strength: 0.5, mask }
+    assert.equal(estimate(edit, true), 10)
+    assert.ok(!('director_reference_images' in generationPayload(edit).parameters))
+  }
+  for (const model of ['nai-diffusion-3', 'nai-diffusion-4-full']) {
+    assert.throws(() => generationPayload({ ...params, model }), /V4\.5/)
+  }
+  for (const invalid of [{ type: 'outfit' }, { strength: 1.01 }, { fidelity: -0.01 }]) {
+    assert.throws(() => generationPayload({ ...draft, reference: { ...reference, ...invalid } }), /[Rr]eference/)
+  }
 })
 
 test('NovelAI: subscription sums fixed and purchased Anlas, checks Opus without network', async t => {
@@ -252,6 +285,26 @@ export async function checkImagePipeline() {
   mask.close()
   const pixel = x => Array.from(ctx.getImageData(x, 100, 1, 1).data).join(',')
   check(pixel(100) === '0,0,0,255' && pixel(700) === '255,255,255,255', 'Binary mask')
+
+  for (const [w, h, width, height] of [[80, 40, 1536, 1024], [40, 80, 1024, 1536], [40, 40, 1472, 1472]]) {
+    canvas.width = w
+    canvas.height = h
+    ctx.fillStyle = 'red'
+    ctx.fillRect(w / 4, 0, w * 3 / 4, h)
+    const reference = { image: await take(), type: 'style', strength: 1, fidelity: 1 }
+    const payload = await prepareGeneration({
+      ...edit, model: 'nai-diffusion-4-5-full', image: undefined, mask: undefined, reference
+    })
+    const ref = await decode(payload.parameters.director_reference_images[0])
+    check(ref.width === width && ref.height === height, 'Reference bucket')
+    canvas.width = width
+    canvas.height = height
+    ctx.drawImage(ref, 0, 0)
+    ref.close()
+    const at = (x, y) => ctx.getImageData(x, y, 1, 1).data.join(',')
+    check(at(0, height / 2) === '0,0,0,255' && at(width / 2, height / 2) === '255,0,0,255', 'Opaque matte')
+    check(at(width - 1, 0) === (w === h ? '255,0,0,255' : '0,0,0,255'), 'Keep aspect ratio')
+  }
 
   // Feed the native HTTP callback STORE archives with actual Chrome-generated PNGs.
   async function storeZip(images) {

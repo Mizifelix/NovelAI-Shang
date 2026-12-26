@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NovelAI-Shang · 独立安卓端预览</title>
+  <title>NovelAI-Shang 2.0.139 · 创作、图库、改图</title>
   <link rel="icon" href="data:,">
   <style>
     :root {
+      --spring:cubic-bezier(0.32, 0.72, 0, 1);
       --paper:#faf7f1; --ink:#30251b; --muted:#706255; --accent:#8e5413;
       --line:#8355232b; --glow:#f6d3979c; --glass:#ffffff82;
       --active:#834b10; --on-active:#fffaf1;
@@ -46,7 +47,9 @@
     button,a {
       font:inherit; color:inherit; background:none; cursor:pointer; gap:7px; justify-content:center;
       border-radius:30px; min-height:44px; border:0; text-decoration:none; white-space:nowrap;
+      transition:transform 180ms var(--spring);
     }
+    button:active,a:active {transform:scale(.96)}
     svg {width:1.25em; height:1.25em; stroke:currentColor; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round}
     .overview {padding:0 16px; border:1px solid var(--line); background:var(--glass); font-size:14px}
     :focus-visible {outline:3px solid var(--accent); outline-offset:4px}
@@ -58,12 +61,18 @@
     h1 {font-size:clamp(34px,4.2vw,56px); letter-spacing:-.02em; line-height:1.25; margin:18px 0 16px}
     p {margin:0; font-size:clamp(16px,1.25vw,18px); line-height:1.85; min-height:5.55em; color:var(--muted); text-wrap:balance}
     nav {
-      gap:4px; padding:5px; background:var(--glass); border:1px solid var(--line);
+      position:relative; padding:5px; background:var(--glass); border:1px solid var(--line);
       border-radius:40px; box-shadow:inset 0 1px 0 #ffffff30,0 8px 26px #6e451109;
     }
-    nav button {font-weight:600; min-height:48px; flex:1; padding:0}
-    nav [aria-pressed=true] {color:var(--on-active); background:var(--active); box-shadow:0 3px 10px #7c450d26}
+    nav::before {
+      content:""; position:absolute; inset:5px auto 5px 5px; width:calc((100% - 10px)/3);
+      border-radius:inherit; background:var(--active); box-shadow:0 3px 10px #7c450d26;
+      transform:translate3d(var(--offset),0,0); transition:transform 240ms var(--spring);
+    }
+    nav button {position:relative; font-weight:600; min-height:48px; flex:1; padding:0}
+    nav [aria-pressed=true] {color:var(--on-active)}
     .actions {margin-top:12px; font-size:14px; color:var(--muted)}
+    .views {flex-wrap:wrap}
     .views button {padding:0 11px}
     .views [aria-pressed=true] {color:var(--accent); background:var(--line); font-weight:600}
     .original {padding:0 10px; color:var(--accent)}
@@ -94,16 +103,20 @@
       .actions {font-size:13px; margin:2px 0 0}
       .views button,.original {padding:0 7px}
       .orbit {width:115vw; left:50%; top:70%}
-      .phone {width:min(90%,clamp(234px,calc((100vh - 336px) * .4621),340px)); margin:0}
+      .phone {width:min(90%,clamp(206px,calc((100svh - 336px) * .4621),340px)); margin:0}
       footer {justify-content:center}
       .keys {display:none}
+    }
+    @media (prefers-reduced-motion:reduce) {
+      button,a,nav::before {transition:none}
+      button:active,a:active {transform:none}
     }
   </style>
 </head>
 <body>
   <div class="sky" aria-hidden="true"><div class="orbit"></div></div>
   <header>
-    <div class="brand"><b aria-hidden="true">N</b><div>NovelAI-Shang <span class="version">独立安卓端 · 2.0.138</span></div></div>
+    <div class="brand"><b aria-hidden="true">N</b><div>NovelAI-Shang <span class="version">独立安卓端 · 2.0.139</span></div></div>
     <a class="overview" href="docs/previews/showcase-sheet.png" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
       四屏总览
@@ -117,8 +130,7 @@
         <p></p>
       </div>
       <nav aria-label="切换界面">
-        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15-1 6 6-1L21 8a3.54 3.54 0 0 0-5-5ZM13 6l5 5"/></svg>写词</button>
-        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9Zm9-2v6m-3-3h6"/></svg>AI</button>
+        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9Zm9-2v6m-3-3h6"/></svg>创作</button>
         <button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m7 21 9-10 5 5"/></svg>图库</button>
         <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c4 0-2-6 4-6h1c6 0 5-12-5-12Z"/><path d="M7 12v.3M9 8v.3M14 7v.3M17 10v.3" stroke-width="2.6"/></svg>改图</button>
       </nav>
@@ -130,25 +142,24 @@
     <a class="phone" target="_blank" rel="noopener"><img width="780" height="1688" alt=""></a>
   </main>
   <footer>
-    <span>界面预览 · 离线模拟数据</span>
+    <span>Headless Chrome 实拍 · 离线示例数据</span>
     <span class="keys"><kbd>←</kbd> <kbd>→</kbd>　切换界面</span>
   </footer>
   <script>
     const pages = [
       [
-        ['写词', '01-home-light', '提示词与角色站位', '用逗号把提示词分成标签，点按加减号调整权重。拖动编号，安排角色在画面中的位置。']
+        ['AI 写词', '01-home-light', '从一句话到一幅画', '用中文描述画面，AI 写好提示词后直接填入。开启「写完自动出图」，在原地看结果。'],
+        ['分块', '02-ai-light', '把提示词拆开调', '正负面词都能用逗号或回车分块，点按加减号调权重。切到角色站位，拖动编号安排位置。'],
+        ['连接设置', '08-api-light', '选平台，贴密钥', '粘贴 NovelAI Token 查看余额。AI 助手有 21 个预设，常用平台只需粘贴 API Key。']
       ],
       [
-        ['AI', '02-ai-light', '万能 AI 助手', '可选 21 个平台预设和 6 种协议。用中文描述画面，确认 AI 草稿后，一键填入提示词和角色。']
+        ['图库', '03-gallery-light', '找到喜欢的那一张', '按标题或提示词搜索，选两张图做 A/B 对比。从详情载入原词，接着创作。']
       ],
       [
-        ['图库', '03-gallery-light', '本地图库', '按标题或提示词搜索作品，收藏喜欢的画面。选两张图并排对比，或从详情载入生成参数。'],
-        ['棋盘格', '05-checker-light', '检查透明边缘', '从图库打开图片，点「改图」进入画布。切换到棋盘格，查看透明区域和轮廓边缘。'],
-        ['纯白底', '06-white-light', '预览白底效果', '在改图画布下方选择白色，检查图片在浅色背景上的效果。切换底色不会改动原图。']
-      ],
-      [
-        ['局部重绘', '04-edit-dark', '涂抹与局部重绘', '用手指涂出要修改的区域，用橡皮擦修整边缘。调整笔刷大小和重绘强度，再补上提示词。'],
-        ['导演工具', '07-director-dark', '省点导演工具', '选择抠图、去杂物或提取线稿等操作。开启省点选项后，查看底部的点数估算。抠图另计费。']
+        ['重绘', '04-edit-dark', '用指尖修改局部', '从预览图点「去改图」，涂出要修改的区域。也能切到图生图，或把整张图放大 2×、4×。'],
+        ['导演工具', '07-director-dark', '六种导演工具', '去背景、换表情、上色、提线稿、转草图、去杂物。去背景默认只保存一张透明图。'],
+        ['棋盘格', '05-checker-light', '检查透明边缘', '把画布切到棋盘格，放大查看抠图后的轮廓。留意背景与主体交界处的细线和半透明区域。'],
+        ['白底', '06-white-light', '看看白底效果', '再切到纯白，看看同一张透明图在浅色背景上的样子。四种底色只影响预览，不会改动原图。']
       ]
     ]
     const $ = selector => document.querySelector(selector)
@@ -158,6 +169,9 @@
 
     function showView(index) {
       const [label, file, title, description] = pages[page][index]
+      const dark = file.endsWith('-dark')
+      document.documentElement.toggleAttribute('data-dark', dark)
+      $('#theme').textContent = dark ? '深色 · 暖黑曜' : '浅色 · 暖瓷白'
       for (const [i, button] of [...views.children].entries()) {
         button.setAttribute('aria-pressed', i === index)
       }
@@ -169,10 +183,8 @@
 
     function showPage(index) {
       page = index
-      const dark = page === 3
-      document.documentElement.toggleAttribute('data-dark', dark)
-      $('#index').textContent = '0' + (page + 1) + ' / 04'
-      $('#theme').textContent = dark ? '深色 · 暖黑曜' : '浅色 · 暖瓷白'
+      $('#index').textContent = '0' + (page + 1) + ' / 03'
+      $('nav').style.setProperty('--offset', page * 100 + '%')
       tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', i === page))
       views.replaceChildren()
       if (pages[page].length > 1) {
