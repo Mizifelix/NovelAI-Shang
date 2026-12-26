@@ -1,5 +1,7 @@
 // Only read the generation fields we use. Imported PNGs can contain unrelated
 // application data, old image bytes, free-form comments, or no NovelAI data at all.
+import { MODELS, generationPayload } from './novelai-client.js'
+
 const utf8 = new TextDecoder()
 const signature = [137, 80, 78, 71, 13, 10, 26, 10]
 const textLimit = 4 * 1024 * 1024
@@ -35,9 +37,9 @@ async function internationalText(bytes) {
   return new Blob(chunks).text()
 }
 
-export async function readPngMeta(blob) {
+async function pngFields(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer())
-  if (!signature.every((v, i) => bytes[i] === v)) return {}
+  if (!signature.every((v, i) => bytes[i] === v)) return null
   const view = new DataView(bytes.buffer)
   const fields = new Map()
   for (let cursor = 8; cursor + 12 <= bytes.length;) {
@@ -57,6 +59,20 @@ export async function readPngMeta(blob) {
     const data = chunk.subarray(split + 1)
     fields.set(key, kind === 'tEXt' ? plainText(data) : await internationalText(data))
   }
+  return fields
+}
+
+function modelId(name) {
+  const id = name.replace(/-inpainting$/i, '')
+  if (Object.hasOwn(MODELS, id)) return id
+  const suffix = /curated/i.test(name) ? 'curated' : 'full'
+  if (/\bV5\b/i.test(name)) return 'nai-diffusion-5-' + suffix
+  if (/V4\.5/i.test(name)) return 'nai-diffusion-4-5-' + suffix
+  if (/V4\b/i.test(name)) return 'nai-diffusion-4-full'
+  if (/V3\b/i.test(name)) return 'nai-diffusion-3'
+}
+
+function toDraft(fields) {
   const comment = fields.get('Comment')?.trim()
   const meta = comment?.startsWith('{') ? JSON.parse(comment) : {}
   const pos = meta.v4_prompt?.caption, neg = meta.v4_negative_prompt?.caption
@@ -69,14 +85,9 @@ export async function readPngMeta(blob) {
     if (Number.isFinite(meta[key])) draft[key] = meta[key]
   }
   if (typeof meta.sampler === 'string') draft.sampler = meta.sampler
-  const model = meta.model ?? meta.model_name
-  if (typeof model === 'string') draft.model = model.replace(/-inpainting$/, '')
-  else {
-    const source = fields.get('Source') ?? ''
-    if (/V4\.5/i.test(source)) draft.model = 'nai-diffusion-4-5-' + (/curated/i.test(source) ? 'curated' : 'full')
-    else if (/V4\b/i.test(source)) draft.model = 'nai-diffusion-4-full'
-    else if (/V3\b/i.test(source)) draft.model = 'nai-diffusion-3'
-  }
+  const model = [meta.model, meta.model_name, fields.get('Source')]
+    .filter(value => typeof value === 'string').map(modelId).find(Boolean)
+  if (model) draft.model = model
   if (pos || neg) {
     const positive = pos?.char_captions ?? [], negative = neg?.char_captions ?? []
     if (!Array.isArray(positive) || !Array.isArray(negative)) throw new Error('Invalid PNG captions')
@@ -93,4 +104,51 @@ export async function readPngMeta(blob) {
     })
   }
   return draft
+}
+
+export async function readPngMeta(blob) {
+  const fields = await pngFields(blob)
+  return fields ? toDraft(fields) : {}
+}
+
+function textChunk(kind, data) {
+  const body = new TextEncoder().encode(kind + data)
+  const chunk = new Uint8Array(body.length + 8)
+  const view = new DataView(chunk.buffer)
+  view.setUint32(0, body.length - 4)
+  chunk.set(body, 4)
+  let crc = -1
+  for (const byte of body) {
+    crc ^= byte
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0)
+  }
+  view.setUint32(chunk.length - 4, ~crc)
+  return chunk
+}
+
+// Only fill absent fields on newly generated PNGs. Never re-encode pixels or
+// copy images, reference data, credentials or unrelated settings into Comment.
+export async function writePngMeta(blob, draft) {
+  const fields = await pngFields(blob)
+  if (!fields) throw new Error('Invalid generated PNG')
+  const chunks = []
+  if (!fields.has('Source')) {
+    const source = 'NovelAI Diffusion ' + MODELS[draft.model]
+    fields.set('Source', source)
+    chunks.push(textChunk('tEXt', 'Source\0' + source))
+  }
+  if (!fields.has('Comment')) {
+    const { model, prompt, negative, seed, width, height, scale, sampler, steps, characters } = draft
+    const { v4_prompt, v4_negative_prompt, seed:usedSeed } = generationPayload({
+      model, prompt, negative, seed, width, height, scale, sampler, steps, characters
+    }).parameters
+    const comment = JSON.stringify({
+      model, prompt, uc:negative, seed:usedSeed, width, height, scale, sampler, steps, v4_prompt, v4_negative_prompt
+    })
+    fields.set('Comment', comment)
+    chunks.push(textChunk('iTXt', 'Comment\0\0\0\0\0' + comment))
+  }
+  // Insert immediately after the fixed-size IHDR, before any image data.
+  if (chunks.length) blob = new Blob([blob.slice(0,33), ...chunks, blob.slice(33)], { type:'image/png' })
+  return { blob, meta:toDraft(fields) }
 }

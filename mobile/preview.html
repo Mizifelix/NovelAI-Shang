@@ -3,21 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NovelAI-Shang 2.0.140 · Atelier · 创作、灵感、图库、改图</title>
+  <title>NovelAI-Shang 2.0.141 · SHANG · 创作、灵感、图库、改图</title>
   <link rel="icon" href="data:,">
   <style>
     :root {
       --spring:cubic-bezier(0.22, 1, 0.36, 1);
-      --paper:#FAF8F5; --ink:#1C1917; --muted:#78716C; --accent:#BD4535;
-      --line:#1C19171D; --glow:#FFCFC77A; --glass:#ffffff82;
-      --active:#DC5F4A; --on-active:#fff;
+      --paper:#F6F6F7; --ink:#111113; --muted:#5C5C66; --accent:#9A7448;
+      --line:rgba(17,17,19,.08); --glass:#FFF; --active:#141416; --on-active:#fff;
       font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     }
     :root[data-dark] {
       color-scheme:dark;
-      --paper:#0B0C13; --ink:#F7F5FB; --muted:#ACAFC2; --accent:#F0856E;
-      --line:#FFFFFF23; --glow:#6C589961; --glass:#141622;
-      --active:#F0856E; --on-active:#271118;
+      --paper:#09090B; --ink:#F5F5F7; --muted:#9898A3; --accent:#C9A472;
+      --line:rgba(255,255,255,.08); --glass:#121216; --active:#F5F5F7; --on-active:#09090B;
     }
     * {box-sizing:border-box}
     body {
@@ -25,48 +23,35 @@
       display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto;
       color:var(--ink); background:var(--paper);
     }
-    .sky {position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none}
-    .orbit {
-      position:absolute; top:50%; left:min(72.5%,calc(50% + 290px)); translate:-50% -50%;
-      width:min(40vw,614px); aspect-ratio:1; border-radius:50%; border:1px solid var(--line);
-      background:radial-gradient(circle,var(--glow) 0 24%,transparent 70%);
-    }
-    .orbit:before {content:""; position:absolute; inset:8%; border:1px solid var(--line); border-radius:50%}
-    .orbit:after {content:"✦"; position:absolute; top:20%; left:10%; translate:-50% -50%; color:var(--accent); font-size:24px}
     header,footer,.brand,nav,.actions,.views,.meta,a,button {display:flex; align-items:center}
     header,footer,.actions {justify-content:space-between}
     header {padding-block:20px; border-bottom:1px solid var(--line)}
-    .brand {gap:12px; font-weight:650; font-size:19px; letter-spacing:-.5px; line-height:1.2}
-    .brand b {
-      position:relative; display:grid; place-items:center; width:40px; height:40px;
-      border-radius:13px; color:#FFF; font:italic bold 27px Georgia,serif;
-      background:linear-gradient(135deg,#EE856B,#DC5F4A); box-shadow:inset 0 1px 1px #fff8,0 4px 10px #8d53121c;
-    }
-    .brand b:after {content:"✦"; position:absolute; right:3px; top:2px; font:10px sans-serif}
+    .brand {gap:12px; font-weight:650; font-size:19px; letter-spacing:.14em; line-height:1.2}
+    .brand svg {width:30px; height:30px}
     .version {font-size:13px; color:var(--muted); font-weight:500; letter-spacing:0; border-left:1px solid var(--line); padding-left:12px}
     button,a {
       font:inherit; color:inherit; background:none; cursor:pointer; gap:7px; justify-content:center;
-      border-radius:30px; min-height:44px; border:0; text-decoration:none; white-space:nowrap;
+      border-radius:10px; min-height:44px; border:0; text-decoration:none; white-space:nowrap;
       transition:transform 180ms var(--spring);
     }
     button:active,a:active {transform:scale(.96)}
-    svg {width:1.25em; height:1.25em; stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round}
+    svg {width:1.25em; height:1.25em; stroke:currentColor; stroke-width:1.5; fill:none; stroke-linecap:round; stroke-linejoin:round}
     .overview {padding:0 16px; border:1px solid var(--line); background:var(--glass); font-size:14px}
     :focus-visible {outline:3px solid var(--accent); outline-offset:4px}
     main {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; padding:22px 0}
     section {width:min(95%,466px); margin:auto}
     .meta {gap:14px; color:var(--accent); font-weight:600; font-size:14px; letter-spacing:1px}
-    .meta span {font:italic 22px Georgia,serif}
+    .meta span {font:16px monospace}
     .meta:before {content:""; height:1px; width:42px; background:currentColor}
-    h1 {font-family:"Songti SC","Noto Serif CJK SC","Hiragino Mincho ProN",Georgia,serif; font-size:clamp(34px,4.2vw,56px); letter-spacing:-.02em; line-height:1.25; margin:18px 0 16px}
+    h1 {font-size:clamp(34px,4.2vw,56px); letter-spacing:-.02em; line-height:1.25; margin:18px 0 16px}
     p {margin:0; font-size:clamp(16px,1.25vw,18px); line-height:1.85; min-height:5.55em; color:var(--muted); text-wrap:balance}
     nav {
       position:relative; padding:5px; background:var(--glass); border:1px solid var(--line);
-      border-radius:40px; box-shadow:inset 0 1px 0 #ffffff30,0 8px 26px #6e451109;
+      border-radius:14px; box-shadow:0 1px 2px #0001;
     }
     nav::before {
       content:""; position:absolute; inset:5px auto 5px 5px; width:calc((100% - 10px)/4);
-      border-radius:inherit; background:var(--active); box-shadow:0 3px 10px #7c450d26;
+      border-radius:10px; background:var(--active);
       transform:translate3d(var(--offset),0,0); transition:transform 220ms var(--spring);
     }
     nav button {position:relative; font-weight:600; min-height:48px; flex:1; padding:0}
@@ -80,8 +65,8 @@
     .phone {
       display:block; margin:auto; padding:8px; cursor:zoom-in; touch-action:pan-y pinch-zoom;
       width:min(92%,386px,max(218px,calc((100vh - 210px) * .4621 + 16px)));
-      background:#141622; border-radius:32px; border:2px solid #D8CBD2;
-      box-shadow:inset 0 0 0 2px #444255,0 0 0 1px #78716C,0 28px 52px -14px #41203644,0 8px 14px -8px #2c170a66;
+      background:#141416; border-radius:32px; border:1px solid #5C5C66;
+      box-shadow:0 20px 48px -16px #11111333;
     }
     .phone img {display:block; -webkit-user-drag:none; width:100%; height:auto; aspect-ratio:390/844; object-fit:contain; border-radius:22px}
     footer {padding:16px 0; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
@@ -102,7 +87,6 @@
       p {font-size:14px; min-height:3.5em; line-height:1.75}
       .actions {font-size:13px; margin:2px 0 0}
       .views button,.original {padding:0 7px}
-      .orbit {width:115vw; left:50%; top:70%}
       .phone {width:min(90%,clamp(206px,calc((100svh - 336px) * .4621),340px)); margin:0}
       footer {justify-content:center}
       .keys {display:none}
@@ -114,9 +98,8 @@
   </style>
 </head>
 <body>
-  <div class="sky" aria-hidden="true"><div class="orbit"></div></div>
   <header>
-    <div class="brand"><b aria-hidden="true">A</b><div>Atelier <span class="version">独立安卓端 · 2.0.140</span></div></div>
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z"/></svg><div>SHANG <span class="version">独立安卓端 · 2.0.141</span></div></div>
     <a class="overview" href="docs/previews/showcase-sheet.png" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
       四屏总览
@@ -150,15 +133,18 @@
     const pages = [
       [
         ['AI 写词', '01-home-light', '从一句话到一幅画', '用中文描述画面，AI 写好提示词后直接填入。开启「写完自动出图」，在原地看结果。'],
+        ['暗房', '15-home-dark', '让画作留在光里', '曜石暗房使用深色画布与瓷白操作键。点顶栏的太阳或月亮，随时切换明暗。'],
+        ['V5 参数', '16-v5-light', '选择模型和画幅', '默认 V5 Full，也可切换 V5 Curated。两者最多支持 22 个角色；标准画幅、28 步以内且有 Opus V5 额度时，基础费用为 0 点。'],
         ['词库', '13-tags-light', '打「银」，选银发或银瞳', '正负面词和角色共用 623 条离线中英词库。点词块调权、换词或排序。暂时禁用的词留在画稿里，不会发给模型。'],
         ['模型快切', '14-model-switcher-dark', '从常用模型接着画', '点模型名，跨平台搜索、置顶常用模型或切回最近 5 套选择。在支持的模型上，直接切换思考模式和推理强度。'],
         ['分块', '02-ai-light', '接着改 AI 写好的词', '逗号或回车即可分块。点词块打开微操条，也可以切回文本模式继续编辑。切到角色站位，拖动编号安排位置。'],
         ['接入', '08-api-light', '选平台，贴密钥', '点设置或从模型快切面板进入「接入平台」。粘贴 NovelAI Token 查看余额。AI 助手有 21 个预设，常用平台只需粘贴 API Key。']
       ],
       [
-        ['画师串', '09-artists-light', '从十种笔触出发', '试试透明水彩、薄暮逆光或浮世水墨。把喜欢的画风放进收藏，填入画稿或交给 AI 写词。通过 JSON 导入、导出画师串。'],
+        ['画师串', '09-artists-light', '从十种笔触出发', '试试透明感水彩、电影感黄昏或和风浮世水墨。把喜欢的画风放进收藏，填入画稿或交给 AI 写词。通过 JSON 导入、导出画师串。'],
+        ['法典图鉴', '17-quicktag-light', '从例图收藏画师串', 'Android 内点选法典例图或词条，即可收藏或填入 AI。这里展示浏览器回退面板：打开官网，粘贴例图链接或复制的词条即可。'],
         ['随机混搭', '11-mixer-dark', '调出自己的画风', '选 2 至 5 个画师串，逐槽调整权重。锁定喜欢的组合，重抽其余画风或权重，再把配方存入收藏。'],
-        ['参考收藏', '10-references-light', '留住光线与轮廓', '从参考收藏、图库星标、最近记录或手机相册选图。V4.5 可同时挂载四张，分别设置类型、强度与保真度。每张启用的参考图预计加 5 点。']
+        ['参考收藏', '10-references-light', '留住光线与轮廓', '从参考收藏、图库星标、最近记录或手机相册选图。V5 和 V4.5 可同时挂载四张，分别设置类型、强度与保真度。每张启用的参考图预计加 5 点。']
       ],
       [
         ['图库', '03-gallery-light', '找到喜欢的那一张', '按标题或提示词搜索，选两张图做 A/B 对比。从详情载入原词，接着创作。'],
@@ -180,7 +166,7 @@
       const [label, file, title, description] = pages[page][index]
       const dark = file.endsWith('-dark')
       document.documentElement.toggleAttribute('data-dark', dark)
-      $('#theme').textContent = dark ? '深色 · 星夜浮世' : '浅色 · 和纸晨樱'
+      $('#theme').textContent = dark ? '曜石暗房 · Obsidian Darkroom' : '纯白画廊 · Studio White'
       for (const [i, button] of [...views.children].entries()) {
         button.setAttribute('aria-pressed', i === index)
       }

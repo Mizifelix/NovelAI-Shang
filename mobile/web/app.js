@@ -6,7 +6,7 @@ import { icon } from './icons.js'
 import { mountTags } from './tag-chips.js'
 import { installBrush } from './paint.js'
 import { base64 } from './http.js'
-import { readPngMeta } from './png-meta.js'
+import { readPngMeta, writePngMeta } from './png-meta.js'
 import {
   addImage, deleteImage, listFolders, listImages, saveImage,
   getImageBlob, originalUrl, releaseOriginal
@@ -14,7 +14,7 @@ import {
 import { askAI, nameImage, PRESETS, PROTOCOLS, testProvider } from './ai-client.js'
 import { initModelSwitcher } from './model-switcher.js'
 import {
-  MODELS, SAMPLERS, EMOTIONS, subscription, generate, estimate,
+  MODELS, SAMPLERS, EMOTIONS, subscription, generate, generationQuote, isV5, characterLimit,
   director, directorQuote, upscale, upscaleQuote
 } from './novelai-client.js'
 
@@ -71,6 +71,7 @@ $('cancel').onclick = () => task.abort()
 let token = localStorage.getItem('nai') || ''
 let provider = JSON.parse(localStorage.getItem('provider'))
 let opus = false
+let usage
 let page = 'write'
 let choosingImage = false
 let tool = 'inpaint'
@@ -92,7 +93,7 @@ function setTheme(theme) {
   const dark = theme === 'dark'
   active('#themes button', document.querySelector('#themes [data-theme="' + theme + '"]'))
   icon($('theme').firstElementChild, dark ? 'sun' : 'moon')
-  document.querySelector('meta[name=theme-color]').content = dark ? '#0B0C13' : '#FAF8F5'
+  document.querySelector('meta[name=theme-color]').content = dark ? '#09090B' : '#F6F6F7'
   window.ShangAndroid?.setSystemBars(dark)
 }
 $('theme').onclick = () => setTheme(localStorage.theme === 'dark' ? 'light' : 'dark')
@@ -144,9 +145,8 @@ window.__shangHandleBack = () => {
   return true
 }
 
-const folios = {write:'01 · ATELIER', palette:'02 · PALETTE', gallery:'03 · GALLERY', edit:'04 · RETOUCH'}
+const pages = all('nav button').map(tab => tab.dataset.page)
 function turnPage(step) {
-  const pages = Object.keys(folios)
   const target = pages[pages.indexOf(page) + step]
   if (!target) return false
   showPage(target)
@@ -162,7 +162,6 @@ function showPage(name) {
   $(page).hidden = true
   page = document.body.dataset.page = name
   $(page).hidden = false
-  $('folioIndex').textContent = folios[page]
   if (page === 'palette' && !$('references').hidden) refs.refreshGallery().catch(e => notify(e.message))
   active('nav button', document.querySelector('nav [data-page="' + name + '"]'))
   const visible = name === 'write' || name === 'edit'
@@ -178,7 +177,20 @@ function showPage(name) {
 }
 for (const tab of all('nav button')) tab.onclick = () => showPage(tab.dataset.page)
 $('toEdit').onclick = () => showPage('edit')
-$('changeImage').onclick = () => $('picker').showModal()
+$('chooseBase').onclick = $('changeImage').onclick = () => {
+  const create = page === 'write'
+  const picker = $('picker')
+  picker.querySelector('h2').textContent = t(create ? 'importBase' : 'change')
+  picker.querySelector('[data-import] span').textContent = t(create ? 'baseImage' : 'pickPhoto')
+  $('pickReference').hidden = !create
+  $('fromGallery').hidden = create
+  picker.showModal()
+}
+$('pickReference').onclick = () => {
+  $('picker').close()
+  $('refBadge').click()
+  $('addRef').click()
+}
 $('fromGallery').onclick = () => {
   $('picker').close()
   if (compare) $('compare').click()
@@ -200,6 +212,7 @@ $('settings').onclick = $('balance').onclick = openSettings
 $('token').oninput = () => { $('status').hidden = $('token').value.trim() !== token }
 function showBalance(status) {
   opus = !!status?.opus
+  usage = status?.usage
   $('balance').lastElementChild.textContent = status
     ? Intl.NumberFormat('en', { notation:'compact' }).format(status.anlas) : '—'
   $('status').textContent = status ? status.anlas + ' Anlas' + (opus ? ' · Opus' : '') : ''
@@ -290,6 +303,7 @@ function renderCast() {
   board.replaceChildren()
   $('people').replaceChildren()
   $('count').textContent = characters.length
+  for (const option of $('model').options) option.disabled = characters.length > characterLimit(option.value)
   board.hidden = $('dragHint').hidden = !characters.length
   characters.forEach((character, i) => {
     const row = el('div')
@@ -332,9 +346,12 @@ function renderCast() {
     board.append(pin)
   })
 }
+const slots = Array.from({length:25}, (_,i) => [(i % 5 + .5) / 5, (Math.floor(i / 5) + .5) / 5])
+const distance = ([x,y]) => (x - .5) ** 2 + (y - .5) ** 2
+slots.sort((a,b) => distance(a) - distance(b))
 $('addChar').onclick = () => {
-  if (characters.length >= 6) return notify(t('limit'))
-  const slots = [[.5,.5],[.75,.5],[.25,.5],[.5,.25],[.75,.75],[.25,.75]]
+  const limit = characterLimit($('model').value)
+  if (characters.length >= limit) return notify(t('limit').replace('{n}',limit))
   const [x,y] = slots.find(([x,y]) => !characters.some(c => c.x === x && c.y === y))
   characters.push({ prompt:'', negative:'', x, y })
   renderCast()
@@ -342,15 +359,21 @@ $('addChar').onclick = () => {
 }
 
 function restore(params, showPrompt = true) {
+  if (params.characters?.length > 22) return notify(t('limit').replace('{n}',22))
   $('prompt').value = params.prompt ?? ''
   $('undesired').value = params.negative ?? ''
-  characters = (params.characters ?? []).map((c,i,rows) => ({
-    x:(i + 1) / (rows.length + 1), y:.5, ...c
-  }))
+  characters = (params.characters ?? []).map((c,i,rows) => {
+    const [x,y] = rows.length > 6 ? slots[i] : [(i + 1) / (rows.length + 1), .5]
+    return {x,y,...c}
+  })
   for (const id of ['steps','scale','width','height','seed']) {
     if (id in params) $(id).value = params[id]
   }
   if (Object.hasOwn(MODELS,params.model)) $('model').value = params.model
+  if (characters.length > characterLimit($('model').value)) {
+    $('model').value = 'nai-diffusion-5-full'
+    notify(t('castV5'))
+  }
   if (Object.hasOwn(SAMPLERS,params.sampler)) $('sampler').value = params.sampler
   if (showPrompt) document.querySelector('[data-for=positive]').click()
   editors.forEach(show => show(chips,true))
@@ -359,6 +382,7 @@ function restore(params, showPrompt = true) {
   layout()
   showPage('write')
   scheduleDraft()
+  return true
 }
 
 function dimensions(edit) {
@@ -472,6 +496,12 @@ $('artistBadge').onclick = () => document.querySelector('[data-source=artists]')
 $('refBadge').onclick = () => document.querySelector('[data-source=references]').click()
 
 function refreshPrice() {
+  const model = $('model').value
+  const name = MODELS[model]
+  const badge = name.split(' ')[0]
+  if ($('modelBadge').textContent !== badge) $('modelBadge').textContent = badge
+  const spec = $('width').value + ' × ' + $('height').value + ' · ' + name
+  if ($('caption').textContent !== spec) $('caption').textContent = spec
   refs.syncModel()
   updateBadges()
   if ($('studio').hidden) {
@@ -480,16 +510,24 @@ function refreshPrice() {
   }
   const {width,height} = current || sample
   const edit = page === 'edit'
-  let q = dimensions(edit)
-  q.cost = estimate({ ...q, steps:Number($('steps').value), image:edit, referenceCount:edit ? 0 : refs.count() },opus)
+  let q
   if (edit && tool === 'director') q = directorQuote(width,height,$('directorType').value,$('saver').checked,opus)
-  if (edit && tool === 'upscale') q = upscaleQuote(width,height,Number($('factor').value))
-  const quote = q.width + ' × ' + q.height + ' px' + (tool === 'upscale' ? ' · ' + q.cost + ' ' + t('calls') : '')
-  const price = '· ' + q.cost + t('points')
+  else if (edit && tool === 'upscale') q = upscaleQuote(width,height,Number($('factor').value))
+  else {
+    const size = dimensions(edit)
+    q = { ...size, ...generationQuote({
+      ...size, model, steps:Number($('steps').value), image:edit, referenceCount:refs.count(), usage
+    },opus) }
+  }
+  let quote = q.width + ' × ' + q.height + ' px'
+  if (edit && tool === 'upscale') quote += ' · ' + q.cost + ' ' + t('calls')
+  if (edit && tool === 'inpaint' && isV5(model) && refs.count()) quote += ' · ' + t('inpaintRef')
+  let price = '· ' + q.cost + t('points')
   if (!edit) {
-    const summary = MODELS[$('model').value] + ' · ' + q.width + '×' + q.height + ' · ' +
+    const summary = name + ' · ' + q.width + '×' + q.height + ' · ' +
       $('steps').value + t('stepUnit') + ' ' + price
     if ($('summary').textContent !== summary) $('summary').textContent = summary
+    if (q.note) price += ' · ' + t(q.note)
   }
   const label = edit && tool === 'director'
     ? $('directorType').selectedOptions[0].textContent : t(edit ? tool : 'generate')
@@ -536,7 +574,8 @@ function refreshStudio() {
   const edit = page === 'edit'
   $('changeImage').hidden = !edit
   $('toEdit').hidden = edit
-  $('cover').querySelector('[data-import]').hidden = $('caption').hidden = !!current || edit
+  $('cover').hidden = !!current || edit
+  $('preview').classList.toggle('empty', !current)
   for (const button of all('#mediaBar [data-out]')) button.disabled = !current
   refreshPrice()
 }
@@ -607,11 +646,14 @@ async function runGeneration(signal) {
   } else {
     if (params.seed === '') params.seed = crypto.getRandomValues(new Uint32Array(1))[0]
     const mask = action === 'inpaint' ? $('mask') : undefined
-    results = await generate(token, { ...params, image, mask, reference:edit ? undefined : await refs.payload() }, signal)
+    const reference = !edit || isV5(params.model) ? await refs.payload() : undefined
+    results = await generate(token, { ...params, image, mask, reference }, signal)
   }
   let first
-  for (const blob of results) {
-    const meta = await readPngMeta(blob)
+  for (const png of results) {
+    const { blob, meta } = isV5(params.model) && !params.director && !params.upscale
+      ? await writePngMeta(png,params)
+      : { blob:png, meta:await readPngMeta(png) }
     const snapshot = action === 'director' || action === 'upscale'
       ? { ...current?.params, [action]:params[action] }
       : { ...params, action }
@@ -720,14 +762,19 @@ function ask(action,image) {
   }
   if (aiStyle && action === 'write') {
     text += '\nStyle reference (preserve weights and repetitions): ' + aiStyle.text
+    const {prompt, negative, characters} = aiStyle
+    if (prompt !== aiStyle.text || negative || characters?.length) {
+      text += '\nReference draft: ' + JSON.stringify({prompt, negative, characters})
+    }
   }
   if (!image && !text) return notify(t('nothing'))
   const auto = action === 'write' && $('autoRun').checked
   if (auto && !token) return openSettings()
+  const selectedModel = $('model').value
   work(async signal => {
     const answer = await askAI(provider,{action,text,image,signal})
-    restore(answer)
-    if (auto) await runGeneration(signal)
+    // A cast that forced an upgrade to V5 needs a new price review before billing.
+    if (restore(answer) && auto && $('model').value === selectedModel) await runGeneration(signal)
   })
 }
 for (const button of all('[data-ai]')) button.onclick = () => ask(button.dataset.ai)

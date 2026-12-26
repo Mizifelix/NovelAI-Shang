@@ -1,12 +1,12 @@
 import { getImageBlob, listImages, thumbnail } from './gallery-store.js'
-import { MAX_REFERENCES, REFERENCE_POINTS } from './novelai-client.js'
+import { MAX_REFERENCES, REFERENCE_POINTS, supportsReference } from './novelai-client.js'
 import { icon } from './icons.js'
 import { asDataUrl } from './http.js'
 
 const labels = {
   active:['当前参考','References','適用中の参照'],
   clear:['清空挂载','Clear references','すべて外す'],
-  model:['请切换到 V4.5 后使用参考图','Switch to V4.5 to use references','参照には V4.5 を選択してください'],
+  model:['请切换到 V5 或 V4.5 后使用参考图','Switch to V5 or V4.5 to use references','参照には V5 または V4.5 を選択してください'],
   points:['点','Anlas','pt'],
   rate:['每张生效参考图 +5 点','+5 Anlas per enabled image','有効な参照1枚につき +5 pt'],
   add:['从手机相册添加参考图','Add from photos','アルバムから追加'],
@@ -112,7 +112,7 @@ export function initReferences({ changed, notify, exportJSON }) {
   let catalog = new Map()
   let mounted = [], gallery = [], source = 'saved', limit = pageSize
   let sequence = 0, galleryRequest = 0, hasMore = false
-  const compatible = () => $('model').value.startsWith('nai-diffusion-4-5-')
+  const compatible = () => supportsReference($('model').value)
   const enabled = () => compatible() ? mounted.filter(row => row.enabled) : []
   const count = () => enabled().length
   const recent = rows => rows.filter(row => row.used).sort((a,b) => b.used - a.used).slice(0,12)
@@ -339,7 +339,7 @@ export function initReferences({ changed, notify, exportJSON }) {
     for (const { id, title, favorite, type, strength, fidelity } of catalog.values()) {
       if (favorite) rows.push({ title, type, strength, fidelity, image:await asDataUrl(await original(id)) })
     }
-    await exportJSON(JSON.stringify(rows), 'Atelier-references.json')
+    await exportJSON(JSON.stringify(rows), 'SHANG-references.json')
   })
   $('refImport').onclick = () => $('refFile').click()
   $('refFile').onchange = event => {

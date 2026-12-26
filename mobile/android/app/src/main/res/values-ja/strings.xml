@@ -1,3 +1,11 @@
 <resources>
     <string name="app_name">NovelAI-Shang スタジオ</string>
+    <string name="codex_back">← 戻る</string>
+    <string name="codex_title">法典図鑑</string>
+    <string name="codex_reload">更新</string>
+    <string name="codex_external">外部で開く</string>
+    <string name="codex_unavailable">ブラウザがありません</string>
+    <string name="codex_save">画風に保存</string>
+    <string name="codex_ai">AI に入力</string>
+    <string name="codex_toggle">操作バーの表示を切り替え</string>
 </resources>

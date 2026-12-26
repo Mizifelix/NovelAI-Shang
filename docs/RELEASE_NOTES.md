@@ -1,25 +1,30 @@
-# NovelAI-Shang 2.0.140-public.1
+# NovelAI-Shang 2.0.141-public.1
 
-[v2.0.140-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1) · [简体中文](#简体中文) · [日本語](#日本語) · [English](#english)
+[v2.0.141-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1) · [简体中文](#简体中文) · [日本語](#日本語) · [English](#english)
 
-| 下载 · ダウンロード · Download | 2.0.140-public.1 |
+| 下载 · ダウンロード · Download | 2.0.141-public.1 |
 | --- | --- |
-| Windows 10 / 11 x64 · WebView2 | [`NovelAI-Shang-2.0.140-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-win-x64.zip) |
-| Android 8.0+ · `assembleDebug` | [`NovelAI-Shang-2.0.140-public.1-android.apk`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-android.apk) |
-| SHA-256 · ZIP + APK | [SHA256SUMS.txt](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/SHA256SUMS.txt) |
+| Windows 10 / 11 x64 · WebView2 | [`NovelAI-Shang-2.0.141-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-win-x64.zip) |
+| Android 8.0+ · `assembleDebug` | [`NovelAI-Shang-2.0.141-public.1-android.apk`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-android.apk) |
+| SHA-256 · ZIP + APK | [SHA256SUMS.txt](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/SHA256SUMS.txt) |
 
-[画师串库 · 画風ライブラリー · Style library](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.140-public.1/mobile/docs/previews/09-artists-light.png) / [参考图收藏 · 参照画像のお気に入り · Saved references](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.140-public.1/mobile/docs/previews/10-references-light.png) / [随机混搭调音台 · ランダムミックス · Style mixer](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.140-public.1/mobile/docs/previews/11-mixer-dark.png)
+[画师串库 · 画風ライブラリー · Style library](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.141-public.1/mobile/docs/previews/09-artists-light.png) / [参考图收藏 · 参照画像のお気に入り · Saved references](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.141-public.1/mobile/docs/previews/10-references-light.png) / [随机混搭调音台 · ランダムミックス · Style mixer](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.141-public.1/mobile/docs/previews/11-mixer-dark.png)
 
 ## 简体中文
 
 ### NovelAI-Shang 工作台 · Windows + Android
 
-**2.0.140：独立 Android 版采用全新 Atelier 界面，Windows 仅同步版本号。** 在「和纸晨樱」「星夜浮世」两种主题下，左右滑动切换创作、灵感、图库和改图。点创作页顶部的微标，可直接调整画师串和参考图。
+**SHANG 2.0.141 · 纯白画廊 / 曜石暗房**
+
+顶栏显示当前模型和点数。空画布只显示尺寸、模型和导入入口。左右滑动切换创作、灵感、图库和改图；可在设置中关闭模糊效果。
+
+- **NovelAI V5**：新画稿默认 V5 Full，可切换到 V5 Curated。V5 支持 22 个角色，其他模型上限为 6。支持精确参考、局部重绘和 PNG 参数读写。付费基础点数按 1.5 倍估算，最低 2 点。Opus 在 V5 额度可用、文生图不超过 1 MP 和 28 步时基础费用为 0；额度未知时显示扣点上限，参考图另计。改图按强度计费。
+- **法典图鉴**：从「创作」或「灵感 → 画师串」进入，点选例图或词条后收藏或填入 AI。收藏先写入提示词，再下载长边不超过 480 px 的 WebP 封面。浏览器中可外开官网，再粘贴例图链接或词条。目录解析需要联网；填入 AI 不会自动发送。
 
 - **[离线中英词库](../mobile/docs/previews/13-tags-light.png)**：623 条、8 类。正面词、负面词及角色支持双语联想、中文简译、点块调权、保权换词、改词、禁用和排序。
 - **[AI 模型快切](../mobile/docs/previews/14-model-switcher-dark.png)**：点模型名即可搜索、筛选、星标或刷新，最近 5 套可连同思考和推理设置切回。画师串与混搭突出「AI 填入」，创作页 5 个快捷键加上细描边。
 - **画师串与混搭**：内置 10 套画风，可分类、搜索、编辑、收藏或导入导出 JSON。调音台支持 2–5 个槽位、0.10–2.50 权重、单槽锁定和随机重抽。开启「禁画师合作 ×2」会保留两份抑制词。混搭结果可填入画稿、作为 AI 写词参考或另存收藏。
-- **V4.5 精确参考**：从相册、参考收藏、图库收藏或最近 12 张记录中选择最多 4 张。逐张设置角色、画风或两者，调节强度与保真度。文生图每张启用的参考图预计加 5 点，暂停后不计入报价。可单独导出参考收藏 JSON，其中含原图和参数；导入不会自动挂载。
+- **V5 / V4.5 精确参考**：从相册、参考收藏、图库收藏或最近 12 张记录中选择最多 4 张。逐张设置角色、画风或两者，调节强度与保真度。文生图每张启用的参考图预计加 5 点，暂停后不计入报价。可单独导出参考收藏 JSON，其中含原图和参数；导入不会自动挂载。
 - **图库与改图**：左右滑动大图切换作品，下拉关闭。可从作品保存画师串或收藏参考图，也可带入改图页涂抹重绘、图生图、使用 6 项导演工具或放大 2× / 4×。图库每批读取 24 张缩略图，原图按需读取。画师串和参考收藏存入手机本地 IndexedDB。
 
 切页和分段滑块使用 220 ms 弹簧曲线，动画只改变 `transform` 和 `opacity`。实际帧率取决于设备和 WebView。仅顶栏和底栏使用模糊，开启「极速 0 模糊模式」可全部关闭。
@@ -31,7 +36,7 @@
 - **🎯 人物站位**：在「02 角色」、简洁模式或漫画流中打开站位画布。没有角色时自动创建第一位。可直接在主图拖动标记，参考留白虚线框或套用 8 种预设。
 - **🎭 漫画角色锁档案（Cast Bible）**：从画稿或图库图的提示词提取外貌、服装和画风，跨格继承。发现特征漂移时可一键对齐全页提示词，不重绘已有图片。精确参考锚定默认关闭，仅对当前格生效，启用后每张不同的参考图每次生图加收 5 点。
 - **左栏与主题**：常用 AI 按钮始终可见，工具面板向上展开，「删旧」留在发送行。拖动输入框上方的手柄可调至 56–130 px。浅色和深色主题分别采用暖象牙白和暖黑曜色，开关改用琥珀金配白色圆钮。
-- **独立 Android 客户端**：`versionName` 为 `2.0.140`，`versionCode` 为 `200140`。直接在手机上侧载 APK 即可使用，不需要电脑或配对码。生图和云端 AI 仍需联网。
+- **独立 Android 客户端**：`versionName` 为 `2.0.141`，`versionCode` 为 `200141`。直接在手机上侧载 APK 即可使用，不需要电脑或配对码。生图和云端 AI 仍需联网。
 
 安装前，请核对下载文件的 SHA-256 是否与 `SHA256SUMS.txt` 中对应行一致。Windows 升级前先退出旧版，备份正在使用的数据目录，再将 ZIP 完整解压到新目录，运行 `NovelAI-Shang.exe`。
 
@@ -57,12 +62,17 @@ Android 8.0 及以上：安装 APK，点设置图标、余额，或在模型面�
 
 ### NovelAI-Shang スタジオ · Windows + Android
 
-**2.0.140 では Android 単体版の画面を Atelier に刷新しました。Windows 版はバージョン番号のみの更新です。** テーマは「朝桜」と「星月夜」の 2 種類。左右のスワイプで作成、ひらめき、ギャラリー、編集を切り替えます。作成画面上部のバッジから画風や参照画像を調整できます。
+**SHANG 2.0.141 · ホワイトギャラリー / 黒曜の暗室**
+
+上部にモデルと残高を表示します。左右のスワイプで作成、ひらめき、ギャラリー、編集を切り替えます。ぼかしは設定でオフにできます。
+
+- **NovelAI V5**：新しい下書きは V5 Full が既定です。Full / Curated は最大 22 人のキャラ（他モデルは 6 人）、精密参照、部分修正、PNG メタデータの読み書きに対応。基本料金は従来の 1.5 倍、最低 2 ポイントです。Opus の V5 枠があり、1 MP・28 ステップ以内のテキスト生成なら基本料金は 0。残り枠が不明な場合は上限を表示します。参照画像は別料金で、編集は強度に応じて計算します。
+- **法典図鑑**：「作成」または「ひらめき → 画風」から例画像や項目を選び、保存するか AI の下書きに追加します。自動送信はしません。プロンプトを先に保存し、長辺 480 px 以下の WebP を後から取得します。ブラウザーでは公式サイトを開き、例画像の URL やコピーした項目を貼り付けます。カタログ検索にはネット接続が必要です。
 
 - **[オフラインの中英辞書](../mobile/docs/previews/13-tags-light.png)**：8 分類、623 語。通常タグ、除外タグ、キャラで入力候補と中国語訳を表示。タップして重みの調整、置換、編集、一時無効化、並べ替えができます。
 - **[AI モデルの切替](../mobile/docs/previews/14-model-switcher-dark.png)**：モデル名をタップして検索、絞り込み、ピン留め、更新。直近 5 件の思考と推論強度も復元できます。画風とミックスの AI ボタンを強調し、作成画面の 5 つのボタンに細い枠を付けました。
 - **画風とランダムミックス**：10 種類の画風を収録し、分類、検索、編集、お気に入り登録、JSON の読み書きに対応。2～5 枠で重みを 0.10～2.50 に調整し、好きな枠だけ固定して再抽選できます。「作家コラボを禁止 ×2」を選ぶと、抑制用のタグを 2 つとも残します。結果を下書きに反映したり、AI 作成の資料にしたり、お気に入りに保存したりできます。
-- **V4.5 の精密参照**：アルバム、お気に入りの参照画像、ギャラリーで星を付けた作品、直近 12 枚の履歴から最大 4 枚を指定できます。画像ごとにキャラ、画風、両方のいずれかを選び、強度と忠実度を調整できます。テキストからの画像生成では有効な画像 1 枚につき見積もりに 5 ポイントを加算し、一時停止中の画像は除外します。参照のお気に入りは元画像と設定を含む JSON として個別に書き出せます。読み込んだだけでは参照は有効になりません。
+- **V5 / V4.5 の精密参照**：アルバム、お気に入りの参照画像、ギャラリーで星を付けた作品、直近 12 枚の履歴から最大 4 枚を指定できます。画像ごとにキャラ、画風、両方のいずれかを選び、強度と忠実度を調整できます。テキストからの画像生成では有効な画像 1 枚につき見積もりに 5 ポイントを加算し、一時停止中の画像は除外します。参照のお気に入りは元画像と設定を含む JSON として個別に書き出せます。読み込んだだけでは参照は有効になりません。
 - **ギャラリーと編集**：拡大表示中に左右のスワイプで作品を切り替え、下に引いて閉じます。作品から画風や参照画像を保存したり、編集画面で部分修正、画像変換、6 種類のディレクターツール、2 倍・4 倍の拡大を使ったりできます。ギャラリーはサムネイルを 24 枚ずつ読み込み、必要な原画像だけを取得します。画風と参照画像は端末内の IndexedDB に保存されます。
 
 画面の切り替えと選択表示には、`transform` と `opacity` だけを使う 220 ms のアニメーションを採用しました。実際のフレームレートは端末と WebView によって異なります。ぼかしは上下のバーに限定し、設定でオフにできます。
@@ -74,7 +84,7 @@ Android 8.0 及以上：安装 APK，点设置图标、余额，或在模型面�
 - **🎯 人物配置**：キャラ欄、簡易表示、マンガ流から配置画面を開けます。キャラがいない場合は 1 人目が自動で追加されます。吹き出し用の余白を示す破線を目安にプレビュー上で目印を動かすか、8 種類の配置から選べます。
 - **🎭 キャラ設定ロック（Cast Bible）**：下書きやギャラリー画像のプロンプトから外見、衣装、画風を抽出して次のコマに引き継ぎます。設定のずれを確認し、描画済みの絵を変えずに全コマのプロンプトを揃えられます。キャラ設定の精密参照は初期設定ではオフです。現在のコマで有効にすると、生成のたびに異なる参照画像 1 枚につき 5 ポイントが加算されます。
 - **左側の操作と配色**：よく使う AI ボタンを常時表示し、ツールを上方向に展開します。前の会話を削除するスイッチは送信ボタンの横にあります。入力欄の上のハンドルで高さを 56～130 px に調整できます。明暗のテーマは温かみのあるアイボリーと黒を基調に、琥珀色と白のスイッチを組み合わせました。
-- **Android 単体版**：APK の `versionName` は `2.0.140`、`versionCode` は `200140` です。端末に直接インストールでき、PC やペアリングは不要です。画像生成とクラウド AI にはインターネット接続が必要です。
+- **Android 単体版**：APK の `versionName` は `2.0.141`、`versionCode` は `200141` です。端末に直接インストールでき、PC やペアリングは不要です。画像生成とクラウド AI にはインターネット接続が必要です。
 
 Windows 版は、旧版を終了して使用中のデータフォルダーをバックアップし、ZIP を新しいフォルダーに展開して `NovelAI-Shang.exe` を起動します。インストール前に、ダウンロードしたファイルの SHA-256 と `SHA256SUMS.txt` の該当行を照合してください。
 
@@ -102,12 +112,17 @@ PC の上部バーから LAN 接続を有効にし、アプリを起動したま
 
 ### NovelAI-Shang Studio · Windows + Android
 
-**2.0.140 introduces Atelier on standalone Android. Only the version number changed on Windows.** Choose the Washi Sakura or Midnight theme. Swipe between Create, Palette, Gallery and Edit, or tap the badges above the preview to adjust styles and references.
+**SHANG 2.0.141 · Studio White / Obsidian Darkroom**
+
+The header shows the current model and balance. Swipe between Create, Palette, Gallery and Edit. Turn off blur in Settings.
+
+- **NovelAI V5.** New drafts start with V5 Full. Both Full and Curated support 22 characters (six on earlier models), precise references, inpainting and PNG metadata. Paid base estimates use a 1.5× multiplier with a 2 Anlas minimum. With an available Opus V5 allowance, text-to-image up to 1 MP and 28 steps has no base charge. Unknown allowance shows the paid ceiling. References cost extra; edits scale with strength.
+- **QuickTag.** From Create or Palette → Styles, select an example or entry to save it or attach it to an AI draft without sending it. Prompts are saved before fetching the WebP cover (up to 480 px). In a browser, open the site separately and paste an example link or copied entry. Catalog lookup requires internet access.
 
 - **[Offline tag suggestions](../mobile/docs/previews/13-tags-light.png).** Search 623 Chinese–English entries in eight categories across positive, negative and character prompts. Tap a tag to adjust its weight, swap it at the same weight, edit, mute or reorder it.
 - **[AI model switcher](../mobile/docs/previews/14-model-switcher-dark.png).** Tap the model name to search, filter, pin or refresh. Recall the last five models with their thinking and effort settings. Coral highlights the AI action on style cards and in the mixer. Thin outlines separate the five Create shortcuts.
 - **Styles and mixer.** Start with 10 presets, organize styles by category, search, edit, save favorites or import and export JSON. Mix 2–5 styles with weights from 0.10 to 2.50. Lock individual slots and shuffle the rest. **Block artist collaboration ×2** keeps both copies of the suppression tag. Apply a mix to your draft, give it to the prompt assistant or save it as a favorite.
-- **V4.5 Precise Reference.** Choose up to four images from your photos, saved references, starred artwork or the last 12 references. Select character, style or both and adjust strength and fidelity per image. The text-to-image estimate adds 5 Anlas for each enabled image and excludes paused images. Export saved references separately as JSON with the original images and settings. Importing this file does not activate any references.
+- **V5 / V4.5 Precise Reference.** Choose up to four images from your photos, saved references, starred artwork or the last 12 references. Select character, style or both and adjust strength and fidelity per image. The text-to-image estimate adds 5 Anlas for each enabled image and excludes paused images. Export saved references separately as JSON with the original images and settings. Importing this file does not activate any references.
 - **Gallery and Edit.** Swipe through full-size images and pull down to close. Save an artwork as a style or reference, or open it in Edit for inpainting, Img2img, six Director Tools or 2× / 4× upscaling. Gallery loads 24 thumbnails at a time and reads originals on demand. Styles and references are stored locally in IndexedDB.
 
 Page transitions and sliding indicators use a 220 ms spring curve and animate only `transform` and `opacity`. Actual frame rates depend on your device and WebView. Blur is limited to the top and bottom bars and can be disabled in Settings.
@@ -119,7 +134,7 @@ Page transitions and sliding indicators use a 220 ms spring curve and animate on
 - **🎯 Positions.** Open the canvas from the Characters section, Simple mode or Manga Flow. If there are no characters, the app creates the first one. Drag markers on the preview, use the dashed balloon guides or choose one of eight layouts.
 - **🎭 Cast lock (Cast Bible).** Extract appearance, clothing and style tags from a draft or gallery image and carry them across panels. Check for drift and realign prompts across the page without redrawing existing images. Cast references are off by default. Enabling them for the current panel costs 5 extra credits per distinct reference image per generation.
 - **Assistant and themes.** Frequent actions stay visible, tools expand upward and the option to delete the previous chat stays beside Send. Drag the handle above the input to resize it from 56 to 130 px. Warm ivory and obsidian themes use amber switches with white knobs.
-- **Standalone Android app.** The APK uses `versionName` `2.0.140` and `versionCode` `200140`. Sideload it on your phone without a PC or a pairing code. Image generation and cloud AI still require internet access.
+- **Standalone Android app.** The APK uses `versionName` `2.0.141` and `versionCode` `200141`. Sideload it on your phone without a PC or a pairing code. Image generation and cloud AI still require internet access.
 
 On Windows, close the previous version and back up your active data folder. Extract the ZIP to a new folder and run `NovelAI-Shang.exe`. Before installing either package, compare its SHA-256 with the matching line in `SHA256SUMS.txt`.
 
@@ -143,4 +158,4 @@ Enable LAN access from the top bar on the PC and leave NovelAI-Shang running. Sc
 
 **Use only on a trusted LAN.** HTTP traffic is unencrypted. Paired devices can change the gallery and spend credits. Do not share the QR code or pairing code. Resetting the code disconnects all devices. Stop the service or quit NovelAI-Shang to close access. Over HTTP, adding to the home screen may create only a shortcut. Standalone PWA installation requires HTTPS and a compatible browser.
 
-**隐私 / プライバシー / Privacy**：本机 CLI 仍会发送资料，分享 PNG 前请检查元数据。ローカル CLI でも資料はモデルの提供元に送信されます。PNG の共有前にメタデータをご確認ください。Local CLIs still send inputs to the model service. Check embedded metadata before sharing a PNG. [详细说明 / 詳細 / Details](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.140-public.1/docs/PRIVACY.md)
+**隐私 / プライバシー / Privacy**：本机 CLI 仍会发送资料，分享 PNG 前请检查元数据。ローカル CLI でも資料はモデルの提供元に送信されます。PNG の共有前にメタデータをご確認ください。Local CLIs still send inputs to the model service. Check embedded metadata before sharing a PNG. [详细说明 / 詳細 / Details](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.141-public.1/docs/PRIVACY.md)

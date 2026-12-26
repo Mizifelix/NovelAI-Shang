@@ -1,6 +1,8 @@
 import { base64, request } from './http.js'
 
 export const MODELS = {
+  'nai-diffusion-5-full': 'V5 Full',
+  'nai-diffusion-5-curated': 'V5 Curated',
   'nai-diffusion-4-5-full': 'V4.5 Full',
   'nai-diffusion-4-5-curated': 'V4.5 Curated',
   'nai-diffusion-4-full': 'V4 Full',
@@ -19,17 +21,21 @@ export const EMOTIONS = [
   'aroused', 'embarrassed', 'love', 'worried', 'playful', 'determined', 'neutral'
 ]
 const MP = 1024 * 1024
+export const isV5 = model => model.startsWith('nai-diffusion-5-')
+export const characterLimit = model => isV5(model) ? 22 : 6
+export const supportsReference = model => isV5(model) || model.startsWith('nai-diffusion-4-5-')
 const auth = token => 'Bearer ' + token.trim().replace(/^Bearer\s+/i, '')
 
 export async function subscription(token, signal) {
-  const { tier, active, trainingStepsLeft } = JSON.parse(await request({
-    url: 'https://api.novelai.net/user/subscription', method: 'GET',
+  const { tier, active, trainingStepsLeft, usage = null } = JSON.parse(await request({
+    url: 'https://image.novelai.net/user/subscription', method: 'GET',
     headers: { Authorization: auth(token) }, responseType: 'text', signal
   }))
   const { fixedTrainingStepsLeft, purchasedTrainingSteps } = trainingStepsLeft
   if (![tier, fixedTrainingStepsLeft, purchasedTrainingSteps].every(Number.isInteger) ||
       typeof active !== 'boolean') throw new Error('Invalid NovelAI subscription')
-  return { anlas: fixedTrainingStepsLeft + purchasedTrainingSteps, opus: active && tier >= 3 }
+  if (usage !== null && typeof usage.isNegative !== 'boolean') throw new Error('Invalid NovelAI V5 allowance')
+  return { anlas: fixedTrainingStepsLeft + purchasedTrainingSteps, opus: active && tier >= 3, usage }
 }
 
 function basePrice(pixels, steps) {
@@ -47,12 +53,21 @@ function referenceList(reference) {
   return list
 }
 
-export function estimate({ width, height, steps, image, strength, reference,
+export function generationQuote({ model, width, height, steps, image, strength, reference, usage,
   referenceCount = referenceList(reference).length }, opus = false) {
-  const extra = image ? 0 : referenceCount * REFERENCE_POINTS
-  if (!image && opus && width * height <= MP && steps <= 28) return extra
-  return extra + Math.max(2, Math.ceil(basePrice(width * height, steps) * (image ? strength : 1)))
+  const v5 = isV5(model)
+  const extra = image && !v5 ? 0 : referenceCount * REFERENCE_POINTS
+  const paid = Math.max(2, Math.ceil(basePrice(width * height, steps) * (v5 ? 1.5 : 1) * (image ? strength : 1)))
+  if (!image && opus && width * height <= MP && steps <= 28) {
+    // A verified subscription without a reported V5 allowance is quoted at the paid ceiling.
+    if (v5 && usage === null) return { cost: paid + extra, note: 'quotaUnknown' }
+    if (v5 && usage?.isNegative) return { cost: paid + extra, note: 'quotaSpent' }
+    return { cost: extra, note: v5 ? 'quotaFree' : 'opusFree' }
+  }
+  return { cost: paid + extra }
 }
+
+export const estimate = (draft, opus) => generationQuote(draft, opus).cost
 
 // Image, mask and reference.image are PNGs already encoded without the data: prefix.
 export function generationPayload({ model, prompt, negative, characters, width, height,
@@ -66,8 +81,9 @@ export function generationPayload({ model, prompt, negative, characters, width, 
   }
   seed = seed === '' ? crypto.getRandomValues(new Uint32Array(1))[0] : Number(seed)
   if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32) throw new RangeError('Seed: 0–4294967295')
-  if (characters.length > 6 || characters.some(({ x, y }) => !(x >= 0 && x <= 1 && y >= 0 && y <= 1))) {
-    throw new RangeError('Characters: 0–6, X/Y: 0–1')
+  const limit = characterLimit(model)
+  if (characters.length > limit || characters.some(({ x, y }) => !(x >= 0 && x <= 1 && y >= 0 && y <= 1))) {
+    throw new RangeError('Characters: 0–' + limit + ', X/Y: 0–1')
   }
   const parameters = {
     params_version: 3, width, height, steps, scale, sampler, seed, n_samples: 1,
@@ -103,10 +119,11 @@ export function generationPayload({ model, prompt, negative, characters, width, 
       Object.assign(parameters, { mask, add_original_image: true, inpaintImg2ImgStrength: strength })
       if (strength < 1) parameters.img2img = { strength, color_correct: true }
     }
-  } else if (reference) {
+  }
+  if (reference && (!image || isV5(model))) {
     const list = referenceList(reference)
     if (!list.length) return payload
-    if (!model.startsWith('nai-diffusion-4-5-')) throw new Error('Precise Reference requires V4.5')
+    if (!supportsReference(model)) throw new Error('Precise Reference requires V5 or V4.5')
     for (const { type, strength, fidelity } of list) {
       if (!['character', 'style', 'character&style'].includes(type)) throw new Error('Invalid reference type')
       if (!(strength >= 0.1 && strength <= 1 && fidelity >= 0 && fidelity <= 1)) {
@@ -170,7 +187,7 @@ function maskPng(mask, width, height) {
   return encode(ctx)
 }
 
-// V4.5 uses the nearest aspect bucket with a black matte, not a center crop.
+// V5 and V4.5 use the nearest aspect bucket with a black matte, not a center crop.
 async function referencePng(image) {
   const bitmap = await createImageBitmap(image)
   const ratio = bitmap.width / bitmap.height
@@ -188,19 +205,19 @@ async function referencePng(image) {
 }
 
 export async function prepareGeneration(draft) {
-  if (!draft.image) {
-    // Decode one original at a time to bound peak bitmap memory on phones.
-    const reference = []
-    for (const ref of referenceList(draft.reference)) {
-      reference.push({ ...ref, image: await referencePng(ref.image) })
-    }
-    return generationPayload({ ...draft, reference })
-  }
   const { width, height, mask } = draft
   // Snapshot the mask before yielding to the image decoder.
   const maskData = mask && await maskPng(mask, width, height)
+  const reference = []
+  if (!draft.image || isV5(draft.model)) {
+    // Decode one original at a time to bound peak bitmap memory on phones.
+    for (const ref of referenceList(draft.reference)) {
+      reference.push({ ...ref, image: await referencePng(ref.image) })
+    }
+  }
+  if (!draft.image) return generationPayload({ ...draft, reference })
   return generationPayload({
-    ...draft,
+    ...draft, reference,
     image: await encode(render(await createImageBitmap(draft.image), width, height)),
     mask: maskData
   })

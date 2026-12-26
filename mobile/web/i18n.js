@@ -7,9 +7,10 @@ const labels = {
   settings: ['连接与设置', 'Connections & settings', '接続と設定'],
   powerSave: ['极速 0 模糊模式', 'Fast mode · No blur', '高速モード · ぼかしなし'],
   appearance: ['外观与流畅度', 'Appearance & motion', '外観と動作'],
-  light: ['和纸晨樱', 'Washi Sakura', '朝桜'],
-  dark: ['星夜浮世', 'Midnight', '星月夜'],
-  sample: ['春汐 · 示例图', 'Spring Tide · Sample', '春汐 · 見本'],
+  light: ['纯白画廊', 'Studio White', 'ホワイトギャラリー'],
+  dark: ['曜石暗房', 'Obsidian Darkroom', '黒曜の暗室'],
+  importBase: ['导入参考/底图', 'Import reference / base', '参照・元画像を読込'],
+  baseImage: ['导入底图', 'Base image', '元画像を読込'],
   expand: ['查看大图', 'View full image', '拡大表示'],
   import: ['导入', 'Import', '読込'],
   zoom: ['放大', 'View', '拡大'],
@@ -60,7 +61,13 @@ const labels = {
   charNegative: ['角色负面词', 'Negative tags', 'キャラの除外タグ'],
   add: ['添加角色', 'Add', '追加'],
   drag: ['拖动编号，调整角色在画面中的位置。', 'Drag the numbers to position characters.', '番号をドラッグしてキャラを配置します。'],
-  limit: ['最多添加 6 个角色', 'Up to 6 characters', 'キャラは6人までです'],
+  limit: ['当前模型最多支持 {n} 个角色', 'Up to {n} characters for this model', 'このモデルはキャラ{n}人までです'],
+  castV5: ['角色超过 6 个，已切换到 V5 Full', 'More than 6 characters: switched to V5 Full', 'キャラが7人以上のため V5 Full に切り替えました'],
+  quotaFree: ['Opus 免费额度', 'Opus allowance', 'Opus 無料枠'],
+  opusFree: ['Opus 免费', 'Opus free', 'Opus 無料'],
+  quotaUnknown: ['V5 额度未知·上限', 'V5 max estimate', 'V5 枠不明・上限'],
+  quotaSpent: ['V5 额度已耗尽', 'V5 quota used', 'V5 枠消費済み'],
+  inpaintRef: ['V5 局部重绘可能不支持精确参考', 'V5 inpainting may not support Precise Reference', 'V5 の部分修正では精密参照を使用できない場合があります'],
   params: ['生成参数', 'Parameters', '生成設定'],
   stepUnit: ['步', ' steps', 'ステップ'],
   points: [' 点', ' Anlas', ' 点'],
@@ -147,7 +154,7 @@ const labels = {
   connectPlatform: ['接入平台', 'Connect', '接続を追加'],
   modelSearch: ['搜索模型或平台…', 'Search models or providers…', 'モデル・サービスを検索…'],
   modelAll: ['全部', 'All', 'すべて'],
-  modelStars: ['★ 常用', '★ Pinned', '★ よく使う'],
+  modelStars: ['常用', 'Pinned', 'よく使う'],
   modelPinned: ['常用置顶', 'Pinned', 'ピン留め'],
   modelRecent: ['最近', 'Recent', '最近'],
   modelHistory: ['最近使用', 'Recently used', '最近使用したモデル'],
@@ -234,7 +241,7 @@ export function t(key) {
 }
 
 export function translate() {
-  document.querySelector('.brand').title = t('brand') + ' · 2.0.140'
+  document.querySelector('.brand').title = t('brand') + ' · 2.0.141'
   for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i)
   for (const el of document.querySelectorAll('[data-p]')) el.placeholder = t(el.dataset.p)
   for (const el of document.querySelectorAll('[data-tip]')) {

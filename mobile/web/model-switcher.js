@@ -237,6 +237,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
     for (const p of platforms()) if (names(p).length) tabs.push([p.id,p.label])
     for (const [id,label] of tabs) {
       const button = el('button',label)
+      if (id === 'starred') button.prepend(glyph('star'))
       button.dataset.filter = id
       filters.append(button)
     }

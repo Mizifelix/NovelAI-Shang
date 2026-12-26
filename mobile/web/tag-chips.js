@@ -166,7 +166,7 @@ export function mountTags(root, t, icon) {
       button.dataset.action = name
       button.title = t(hint)
       if (!text) {
-        icon(button,name === 'more' ? 'plus' : 'minus')
+        icon(button,{more:'plus',less:'minus',left:'arrow',right:'arrow'}[name])
         button.setAttribute('aria-label',button.title)
       }
       button.onclick = run
@@ -199,7 +199,7 @@ export function mountTags(root, t, icon) {
     action(step,'less','less','',() => change(-1))
     step.append(weight)
     action(step,'more','more','',() => change(1))
-    const swap = action(step,'swap','swapTag','✦ ' + t('swapTag'),() => {
+    const swap = action(step,'swap','swapTag',t('swapTag'),() => {
       if (!swaps.hidden) {
         swaps.hidden = true
         return
@@ -229,8 +229,8 @@ export function mountTags(root, t, icon) {
       refresh()
       sync()
     })
-    const left = action(actions,'left','moveLeft','←',() => move(-1))
-    const right = action(actions,'right','moveRight','→',() => move(1))
+    const left = action(actions,'left','moveLeft','',() => move(-1))
+    const right = action(actions,'right','moveRight','',() => move(1))
     action(actions,'remove','remove',t('remove'),() => {
       close()
       tags.splice(tags.indexOf(tag),1)

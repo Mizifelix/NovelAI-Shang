@@ -31,8 +31,8 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        # Android's versionName is independent of the desktop release suffix.
-        version = "2.0.140"
+        version = "2.0.141"
+        self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
             self.assertRegex(root, rf'id\("{re.escape(plugin)}"\) version "\d+\.\d+\.\d+" apply false')
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200140", "versionName": f'"{version}"',
+            "versionCode": "200141", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -64,7 +64,7 @@ class AndroidProject(unittest.TestCase):
         web = MOBILE / "web"
         for filename in ("index.html", "style.css", "app.js", "novelai-client.js", "tag-chips.js", "tag-lexicon.js",
                          "ai-client.js", "model-switcher.js", "gallery-store.js", "png-meta.js", "http.js",
-                         "artist-store.js", "reference-store.js", "gestures.js", "icons.js"):
+                         "artist-store.js", "reference-store.js", "gestures.js", "icons.js", "quicktag-client.js"):
             self.assertTrue((web / filename).stat().st_size, filename)
         # A clean checkout has no generated assets. The CI job also compares the APK bytes.
         synced = MAIN / "assets/web"
@@ -148,6 +148,7 @@ class AndroidProject(unittest.TestCase):
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
             "shareImageAsync(reqId: String, filename: String, base64Data: String)",
             "exportJsonAsync(reqId: String, filename: String, base64Data: String)",
+            "openCodexBrowser(url: String)",
             "setSystemBars(isDark: Boolean)", "getAppInfo()",
         ])
         for entry in ("OkHttpClient.Builder()", 'startsWith("https://"', 'startsWith("http://"',
@@ -159,11 +160,51 @@ class AndroidProject(unittest.TestCase):
                       '"Pictures/NovelAI-Shang/"', "getExternalFilesDir", "MediaScannerConnection.scanFile",
                       'File(activity.cacheDir, "shared")', "FileProvider.getUriForFile", "Intent.ACTION_SEND",
                       "Intent.FLAG_GRANT_READ_URI_PERMISSION", "Intent.createChooser", "isAppearanceLightStatusBars",
-                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#0B0C13" else "#FAF8F5")',
+                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#09090B" else "#F6F6F7")',
                       'put("standalone", true)', 'put("platform", "android")',
                       'put("version", BuildConfig.VERSION_NAME)', 'put("versionCode", BuildConfig.VERSION_CODE)',
                       'put("sdk", Build.VERSION.SDK_INT)', 'openOutputStream(uri, "wt")', 'createDocument(filename)'):
             self.assertIn(entry, source)
+
+    def test_codex_browser(self):
+        bridge = read(KOTLIN / "ShangBridge.kt")
+        hosts = re.search(r"private val codexHosts = setOf\(([^)]+)\)", bridge)
+        self.assertIsNotNone(hosts)
+        self.assertEqual(hosts[1], '"novelai.quicktagcloud.com", "prompt-vault-gallery.pages.dev"')
+        for entry in ('url.startsWith("https://")', 'Uri.parse(url).encodedAuthority in codexHosts',
+                      'if (!isCodexPage(url)) return false', 'showCodex(url, dark)'):
+            self.assertIn(entry, bridge)
+        activity = read(KOTLIN / "MainActivity.kt")
+        self.assertEqual(activity.count('.addJavascriptInterface('), 2)
+        self.assertEqual(re.findall(r'@JavascriptInterface\s+fun (\w+)', activity), ["sendPick"])
+        remote = activity.split("private fun openCodex(", 1)[1]
+        for entry in ('val overlay = FrameLayout(this)', 'val browser = WebView(this)',
+                      'setLayerType(View.LAYER_TYPE_HARDWARE, null)', 'allowFileAccess = false',
+                      'allowContentAccess = false', 'MIXED_CONTENT_NEVER_ALLOW', 'root.addView(overlay)',
+                      'browser.addJavascriptInterface(CodexPicker(browser, nonce), "ShangCodex")',
+                      'UUID.randomUUID()', 'pick.remove("nonce") != nonce', 'JSONObject.quote(pick.toString())',
+                      'window.__shangCodexPick($argument)', 'browser !== codexView', 'isCodexPage(target)',
+                      'shouldOverrideUrlLoading', 'shouldInterceptRequest', 'onPageStarted', 'onPageFinished',
+                      'view.url == url && isCodexPage(url)', 'browser.reload()', 'Intent.ACTION_VIEW',
+                      'browser.removeJavascriptInterface("ShangCodex")', 'browser.destroy()'):
+            self.assertIn(entry, remote)
+        self.assertNotIn('browser.addJavascriptInterface(bridge', remote)
+        self.assertLess(activity.index('if (it.canGoBack()) it.goBack() else closeCodex()'),
+                        activity.index('window.__shangHandleBack'))
+
+    def test_codex_picker(self):
+        self.assertIn('assets.open("codex-picker.js")', read(KOTLIN / "MainActivity.kt"))
+        picker = read(MAIN / "assets/codex-picker.js")
+        for entry in ('location.origin !== origin', 'pointer-events:none', 'pointer-events:auto',
+                      'aria-expanded', 'data-zoom', 'event.isTrusted', 'window.ShangCodex.sendPick('):
+            self.assertIn(entry, picker)
+        self.assertNotIn('ShangAndroid', picker)
+        for locale in ('values', 'values-zh-rCN', 'values-ja'):
+            strings = ET.parse(MAIN / "res" / locale / "strings.xml")
+            for key in ('back', 'title', 'reload', 'external', 'save', 'ai', 'toggle'):
+                self.assertTrue(strings.findtext(f"string[@name='codex_{key}']"))
+        for label in ('← 返回', '法典图鉴', '刷新', '外部打开', '收藏到画师串', 'AI 填入'):
+            self.assertIn(label, read(MAIN / "res/values-zh-rCN/strings.xml"))
 
     def test_async_image_actions(self):
         source = read(KOTLIN / "ShangBridge.kt")
@@ -290,6 +331,7 @@ class AndroidProject(unittest.TestCase):
             r"-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-|AIza|pst-)[\w-]{20,}"
             r"|Bearer\s+[A-Za-z0-9_.-]{24,}|(?:api[_-]?key|token|password)\s*[:=]\s*['\"][\w.-]{20,}"
             r"|[a-z]:[\\/]+(?:Users|Documents and Settings|Codex)[^'\"]*|/(?:home|Users)/[^/\s]+/"
+            r"|[\w.%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
             r"|\ufffd", re.I
         )
         for path in [WORKFLOW, RELEASE, *MOBILE.rglob("*")]:

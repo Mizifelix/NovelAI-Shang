@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
+import { withChrome } from './chrome.mjs'
 import {
-  MODELS, SAMPLERS, generationPayload, subscription, estimate,
+  MODELS, SAMPLERS, generationPayload, subscription, estimate, generationQuote,
   directorQuote, upscaleQuote, unzipImages
 } from '../web/novelai-client.js'
-import { readPngMeta } from '../web/png-meta.js'
+import { readPngMeta, writePngMeta } from '../web/png-meta.js'
+
+const v5Models = ['nai-diffusion-5-full', 'nai-diffusion-5-curated']
 
 const draft = {
   model: 'nai-diffusion-4-5-full', prompt: 'garden', negative: 'fog',
@@ -16,10 +20,12 @@ const draft = {
   ]
 }
 
-test('NovelAI: V4.5 Full / Curated, V4, V3, samplers and mirrored character positions', () => {
+test('NovelAI: V5 Full first, Curated, V4.5, V4, V3, samplers and mirrored character positions', () => {
   assert.deepEqual(Object.keys(MODELS), [
+    ...v5Models,
     'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated', 'nai-diffusion-4-full', 'nai-diffusion-3'
   ])
+  assert.deepEqual(Object.values(MODELS), ['V5 Full', 'V5 Curated', 'V4.5 Full', 'V4.5 Curated', 'V4 Full', 'V3'])
   for (const model of Object.keys(MODELS)) {
     for (const sampler of Object.keys(SAMPLERS)) {
       const { action, input, parameters: p } = generationPayload({ ...draft, model, sampler })
@@ -46,6 +52,40 @@ test('NovelAI: V4.5 Full / Curated, V4, V3, samplers and mirrored character posi
   assert.throws(() => generationPayload({ ...draft, characters: [{ x: -1, y: 1 }] }), RangeError)
   const seed = generationPayload({ ...draft, seed: '' }).parameters.seed
   assert.ok(Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32)
+})
+
+test('NovelAI: V5 22-character limit, 1.5× billing, Opus quotas and paid inpaint with references', () => {
+  const cast = Array.from({ length:23 }, (_, i) => ({ prompt:'p' + i, negative:'n' + i, x:i/24, y:0.5 }))
+  for (const model of Object.keys(MODELS)) {
+    const limit = v5Models.includes(model) ? 22 : 6
+    const params = { ...draft, model, characters:cast.slice(0,limit) }
+    const payload = generationPayload(params)
+    assert.equal(payload.model, model)
+    assert.throws(() => generationPayload({ ...params, characters:cast.slice(0,limit + 1) }), RangeError)
+    if (!v5Models.includes(model)) continue
+    assert.equal(payload.parameters.v4_prompt.caption.char_captions.length, 22)
+    assert.equal(payload.parameters.v4_negative_prompt.caption.char_captions[21].char_caption, 'n21')
+    assert.equal(estimate(params), 30)
+    assert.equal(estimate({ ...params, width:64, height:64, steps:1 }), 2)
+    assert.equal(estimate(params, true), 0)
+    assert.equal(estimate({ ...params, width:1024, height:1024, usage:{ isNegative:false } }, true), 0)
+    assert.equal(estimate({ ...params, steps:29 }, true), 30)
+    assert.equal(estimate({ ...params, steps:50 }, true), 50)
+    assert.equal(estimate({ ...params, width:1024, height:1536 }, true), 45)
+    assert.deepEqual(generationQuote({ ...params, usage:null }, true), { cost:30, note:'quotaUnknown' })
+    assert.deepEqual(generationQuote({ ...params, usage:{ isNegative:true } }, true), { cost:30, note:'quotaSpent' })
+    assert.deepEqual(generationQuote({ ...params, referenceCount:4, usage:{ isNegative:false } }, true),
+      { cost:20, note:'quotaFree' })
+    const reference = { image:'PNG', type:'style', strength:0.5, fidelity:0.8 }
+    const edit = { ...params, image:'base', strength:0.65, reference }
+    assert.equal(estimate(edit, true), 25)
+    assert.equal(generationPayload(edit).action, 'img2img')
+    const infill = generationPayload({ ...edit, mask:'mask' })
+    assert.equal(infill.model, model + '-inpainting')
+    assert.equal(infill.action, 'infill')
+    assert.equal(infill.parameters.mask, 'mask')
+    assert.deepEqual(infill.parameters.director_reference_images, ['PNG'])
+  }
 })
 
 test('NovelAI: img2img, full & partial inpaint and cost boundaries', () => {
@@ -75,10 +115,10 @@ test('NovelAI: img2img, full & partial inpaint and cost boundaries', () => {
   assert.equal(estimate(edit, true), 10)
 })
 
-test('NovelAI: V4.5 Precise Reference and +5 Anlas only for generation', () => {
+test('NovelAI: V5 and V4.5 Precise Reference; V4.5 +5 Anlas only for generation', () => {
   const reference = { image: 'AQ==', type: 'character&style', strength: 0.75, fidelity: 0.875 }
   const params = { ...draft, reference }
-  for (const model of ['nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated']) {
+  for (const model of [...v5Models, 'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated']) {
     for (const type of ['character', 'style', 'character&style']) {
       const { parameters: p } = generationPayload({ ...params, model, reference: { ...reference, type } })
       assert.deepEqual(p.director_reference_images, ['AQ=='])
@@ -126,20 +166,25 @@ test('NovelAI: ordered V4.5 multi-reference fields, quote and four-image limit',
   assert.throws(() => generationPayload({ ...draft, reference:[reference[0], { ...reference[1], strength:0 }] }), RangeError)
 })
 
-test('NovelAI: subscription sums fixed and purchased Anlas, checks Opus without network', async t => {
-  let active = true
+test('NovelAI: subscription sums fixed and purchased Anlas, checks Opus and V5 usage without network', async t => {
+  let active = true, usage = { isNegative:false }
   const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, 'https://api.novelai.net/user/subscription')
+    assert.equal(url, 'https://image.novelai.net/user/subscription')
     assert.equal(options.method, 'GET')
     assert.equal(options.headers.Authorization, 'Bearer offline')
     return Response.json({
-      tier: 3, active, trainingStepsLeft: { fixedTrainingStepsLeft: 41, purchasedTrainingSteps: 2 }
+      tier: 3, active, usage, trainingStepsLeft: { fixedTrainingStepsLeft: 41, purchasedTrainingSteps: 2 }
     })
   })
-  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true })
+  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true, usage })
+  usage = { isNegative:true }
+  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true, usage })
+  usage = { isNegative:'false' }
+  await assert.rejects(subscription('offline'), /allowance/)
+  usage = undefined
   active = false
-  assert.deepEqual(await subscription('Bearer offline'), { anlas: 43, opus: false })
-  assert.equal(mock.mock.callCount(), 2)
+  assert.deepEqual(await subscription('Bearer offline'), { anlas: 43, opus: false, usage:null })
+  assert.equal(mock.mock.callCount(), 4)
 })
 
 test('NovelAI: Director saver fits ≤1 MP; background removal stays paid; 4× quotes all tiles', () => {
@@ -210,6 +255,37 @@ test('PNG: tEXt, uncompressed & zlib iTXt, JSON captions and zero-valued seeds',
   await assert.rejects(readPngMeta(new Blob([simple.subarray(0, 24)])), /Truncated/)
 })
 
+test('PNG: V5 Source, Curated inpaint, non-destructive UTF-8 metadata round trip and chunk CRC', async () => {
+  for (const model of v5Models) {
+    const source = 'NovelAI Diffusion ' + MODELS[model]
+    const bytes = png(chunk('tEXt', Buffer.from('Source\0' + source)))
+    assert.equal((await readPngMeta(new Blob([bytes]))).model, model)
+    for (const name of [model + '-inpainting', MODELS[model]]) {
+      const comment = chunk('tEXt', Buffer.from('Comment\0' + JSON.stringify({ model_name:name })))
+      assert.equal((await readPngMeta(new Blob([png(comment)]))).model, model)
+    }
+    const params = { ...draft, model, prompt:'冬の光', negative:'散焦' }
+    const original = png()
+    const { blob, meta } = await writePngMeta(new Blob([original]), {
+      ...params, image:'raw-image', reference:'private-reference', token:'private-key'
+    })
+    assert.deepEqual(meta, params)
+    assert.deepEqual(await readPngMeta(blob), params)
+    const output = Buffer.from(await blob.arrayBuffer())
+    assert.ok(output.includes(source))
+    assert.doesNotMatch(output.toString(), /raw-image|private-reference|private-key/)
+    let cursor = 33
+    for (const kind of ['tEXt','iTXt']) {
+      const size = output.readUInt32BE(cursor)
+      const piece = output.subarray(cursor, cursor + size + 12)
+      assert.deepEqual(piece, chunk(kind, piece.subarray(8, -4)))
+      cursor += piece.length
+    }
+    assert.deepEqual(output.subarray(cursor), original.subarray(33))
+    assert.equal((await writePngMeta(blob, params)).blob, blob)
+  }
+})
+
 // Generate standard archives in memory, including streamed data descriptors.
 export function zip(entries) {
   const files = [], directory = []
@@ -262,6 +338,94 @@ test('ZIP: STORE + DEFLATE, descriptors, multiple PNGs, non-image files and inva
   await assert.rejects(unzipImages(zip([['x.png', 12, b]])), /Invalid NovelAI ZIP/)
 })
 
+async function checkV5UI(archive) {
+  const get = id => document.getElementById(id)
+  const check = (ok, message) => { if (!ok) throw new Error(message + ': ' + get('toast').textContent) }
+  const change = (id, value) => {
+    get(id).value = value
+    get(id).dispatchEvent(new Event('input', { bubbles:true }))
+  }
+  const idle = async () => {
+    while (!get('cancel').hidden) await new Promise(resolve => setTimeout(resolve,10))
+  }
+  const price = () => get('price').textContent
+  let usage, submitted
+  window.ShangAndroid = {
+    httpRequest(id, json) {
+      const { url, body } = JSON.parse(json)
+      const reply = body => queueMicrotask(() => window.__shangHttpCallback(id, JSON.stringify({ status:200, body })))
+      if (url === 'https://image.novelai.net/user/subscription') return reply(JSON.stringify({
+        tier:3, active:true, usage, trainingStepsLeft:{ fixedTrainingStepsLeft:120, purchasedTrainingSteps:3 }
+      }))
+      check(url === 'https://image.novelai.net/ai/generate-image', 'Unexpected request')
+      submitted = JSON.parse(body)
+      reply(archive)
+    }
+  }
+  check(get('model').value === 'nai-diffusion-5-full' && get('modelBadge').textContent === 'V5' &&
+    get('caption').textContent === '832 × 1216 · V5 Full' && price().includes(' 30 '), 'V5 default and paid quote')
+  get('settings').click()
+  change('token','offline')
+  for (const [quota,expected] of [[undefined,' 30 点 · V5 额度未知'], [true,' 30 点 · V5 额度已耗尽'], [false,' 0 点 · Opus 免费额度']]) {
+    usage = quota === undefined ? undefined : { isNegative:quota }
+    get('credentials').requestSubmit()
+    await idle()
+    check(price().includes(expected), 'V5 quota ' + quota)
+  }
+  get('config').close()
+  get('advanced').open = true
+  change('steps',50)
+  check(price().includes(' 50 '), 'V5 paid steps')
+  change('steps',28)
+  change('model','nai-diffusion-4-5-full')
+  check(get('modelBadge').textContent === 'V4.5' && price().includes(' 0 '), 'V4.5 Opus')
+  document.querySelector('[data-for=cast]').click()
+  for (let i=0; i<7; i++) get('addChar').click()
+  check(get('people').childElementCount === 6 && get('toast').textContent.includes('6'), 'V4.5 cast cap')
+  change('model','nai-diffusion-5-curated')
+  check(get('caption').textContent === '832 × 1216 · V5 Curated', 'V5 Curated caption')
+  for (let i=6; i<23; i++) get('addChar').click()
+  const coords = new Set(Array.from(get('positions').children, p => p.style.left + '/' + p.style.top))
+  check(get('people').childElementCount === 22 && coords.size === 22 &&
+    get('toast').textContent.includes('22') && get('model').options[2].disabled, 'V5 cap and distinct pins')
+  check(document.documentElement.scrollWidth <= innerWidth, '22-character overflow')
+  change('prompt','winter')
+  change('seed','0')
+  get('run').click()
+  await idle()
+  check(submitted?.model === 'nai-diffusion-5-curated' &&
+    submitted.parameters.v4_prompt.caption.char_captions.length === 22, 'V5 Curated submission')
+  const { listImages, getImageBlob } = await import('./gallery-store.js')
+  const { readPngMeta } = await import('./png-meta.js')
+  const [record] = await listImages()
+  const restored = await readPngMeta(await getImageBlob(record.id))
+  check(restored.model === submitted.model && restored.seed === 0 &&
+    restored.characters.length === 22 && restored.prompt === 'winter',
+    'Generated V5 PNG metadata in IndexedDB')
+  while (get('people').childElementCount > 6) get('people').lastElementChild.lastElementChild.click()
+  check(!get('model').options[2].disabled, 'Unlock older models without dropping roles')
+  change('model','nai-diffusion-3')
+  check(!get('refModel').hidden && get('refModel').textContent.includes('V5 或 V4.5'), 'V3 reference warning')
+  change('model','nai-diffusion-5-full')
+  check(get('refModel').hidden && get('modelBadge').textContent === 'V5', 'Return to V5')
+}
+
+test('Chrome: V5 paid / Opus quota states, 6 → 22 roles, Curated request and saved PNG', async () => {
+  const archive = zip([['result.png', 8, png()]]).toString('base64')
+  await withChrome(async ({ send, evalJS, url, errors }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width:390, height:844, mobile:true, deviceScaleFactor:2 })
+    await send('Page.navigate', { url })
+    for (let i=0; i<150; i++) {
+      await sleep(20)
+      if (await evalJS('document.body?.dataset.ready')) break
+      assert.deepEqual(errors, [])
+    }
+    assert.equal(await evalJS('document.body.dataset.ready'), 'true')
+    await evalJS('(' + checkV5UI + ')(' + JSON.stringify(archive) + ')')
+    assert.deepEqual(errors, [])
+  })
+})
+
 // Serialized into the real Chrome page by test_mobile_standalone.mjs.
 export async function checkImagePipeline() {
   const web = file => new URL(file, document.baseURI).href
@@ -301,6 +465,11 @@ export async function checkImagePipeline() {
     image: opaque, strength: 0.5, mask: canvas
   }
   const { parameters } = await prepareGeneration(edit)
+  const infill = await prepareGeneration({
+    ...edit, model:'nai-diffusion-5-curated', reference:{ image:opaque, type:'style', strength:1, fidelity:1 }
+  })
+  check(infill.model === 'nai-diffusion-5-curated-inpainting' &&
+    infill.parameters.director_reference_images.length === 1 && infill.parameters.mask, 'V5 inpainting and reference')
   const mask = await decode(parameters.mask)
   check(mask.width === edit.width && mask.height === edit.height, 'Mask size')
   ctx.drawImage(mask, 0, 0)

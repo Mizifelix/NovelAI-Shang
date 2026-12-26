@@ -1,170 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 2000" preserveAspectRatio="none">
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="2000" viewBox="0 0 320 2000">
   <defs>
-    <linearGradient id="ether" x2=".3" y2="1">
-      <stop stop-color="#171842"/><stop offset=".46" stop-color="#6B579C"/><stop offset=".7" stop-color="#FE9481"/><stop offset="1" stop-color="#FFDDA2"/>
-    </linearGradient>
-    <linearGradient id="petal" x2=".7" y2="1">
-      <stop stop-color="#DDFBFF"/><stop offset=".5" stop-color="#FFFAE7"/><stop offset="1" stop-color="#F99FBA"/>
-    </linearGradient>
-    <linearGradient id="dawn" x2="0" y2="1">
-      <stop stop-color="#95477E"/><stop offset=".4" stop-color="#F87867"/><stop offset=".66" stop-color="#FFECAA"/><stop offset="1" stop-color="#CC4563"/>
-    </linearGradient>
-    <linearGradient id="glass" x2=".6" y2="1">
-      <stop stop-color="#1C5AB8"/><stop offset=".45" stop-color="#3AAEED"/><stop offset="1" stop-color="#C6F8FA"/>
-    </linearGradient>
-    <radialGradient id="mist">
-      <stop stop-color="#FDFDDF"/><stop offset=".52" stop-color="#FDC783" stop-opacity=".45"/><stop offset="1" stop-color="#FF9F76" stop-opacity="0"/>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M0 40V0H40" fill="none" stroke="#fff" stroke-width=".5" opacity=".4"/>
+    </pattern>
+    <radialGradient id="tone0" cx="0.2" cy="0.3" r=".82">
+      <stop stop-color="#DCE1E9"/><stop offset=".52" stop-color="#646B7D"/><stop offset="1" stop-color="#292C36"/>
     </radialGradient>
-    <linearGradient id="neon" x2=".2" y2="1">
-      <stop stop-color="#161343"/><stop offset=".45" stop-color="#5242BD"/><stop offset=".68" stop-color="#FB649C"/><stop offset="1" stop-color="#46E4FF"/>
-    </linearGradient>
-    <path id="glint" d="M0-14Q1 0 9 0Q1 0 0 14Q-1 0-9 0Q-1 0 0-14" fill="#FFFBEF"/>
-    <g id="floret">
-      <path d="M0 0Q-20-23-6-31L0-25 5-31Q21-24 0 0" id="leaf"/>
-      <use href="#leaf" transform="rotate(72)"/><use href="#leaf" transform="rotate(144)"/>
-      <use href="#leaf" transform="rotate(216)"/><use href="#leaf" transform="rotate(288)"/>
-      <circle r="4" fill="#F9B16B"/>
-      <path d="M0-14V0L12 10M-14-2 0 0 14-5M-7 10 0 0" fill="none" stroke="#C7537C"/>
-    </g>
-    <g id="spires">
-      <path d="M0 109V42L6 27 12 42V58L23 40V24L31 3 38 24V54L50 40V15L55 0 60 15V35L73 54V33L78 20 83 33V72L95 55 101 73V109Z"/>
-      <path fill="#FFC384" d="M5 44h2v9H5zm23-21h2v8h-2zm6 7h2v8h-2zm20-13h2v12h-2zm23 17h2v7h-2zM22 67h3v8h-3zm15-5h4v11h-4zm15-7h2v9h-2zm13 9h3v12h-3z"/>
-    </g>
-    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse">
-      <circle cx="3" cy="3" r="1.7" fill="#23223D"/>
-    </pattern>
-    <pattern id="windows" width="11" height="17" patternUnits="userSpaceOnUse">
-      <path d="M1 1h4v2H1zm6 5h3v4H7zM0 11h4v2H0z" fill="#44B8EB"/>
-    </pattern>
-    <clipPath id="frame"><path d="M0 0H320V200H0Z"/></clipPath>
+    <radialGradient id="tone1" cx="0.7" cy="0.4" r=".82">
+      <stop stop-color="#F2F2F4"/><stop offset=".52" stop-color="#B0C1CA"/><stop offset="1" stop-color="#535D6A"/>
+    </radialGradient>
+    <radialGradient id="tone2" cx="0.7" cy="0.2" r=".82">
+      <stop stop-color="#FFFAEF"/><stop offset=".52" stop-color="#D9CEBA"/><stop offset="1" stop-color="#908579"/>
+    </radialGradient>
+    <radialGradient id="tone3" cx="0.5" cy="0.7" r=".82">
+      <stop stop-color="#C5D2D8"/><stop offset=".52" stop-color="#667C97"/><stop offset="1" stop-color="#242B40"/>
+    </radialGradient>
+    <radialGradient id="tone4" cx="0.24" cy="0.01" r=".82">
+      <stop stop-color="#9F9FA6"/><stop offset=".52" stop-color="#41434B"/><stop offset="1" stop-color="#0A0A0B"/>
+    </radialGradient>
+    <radialGradient id="tone5" cx="0.34" cy="0.6" r=".82">
+      <stop stop-color="#F1E3D0"/><stop offset=".52" stop-color="#C5B59E"/><stop offset="1" stop-color="#847669"/>
+    </radialGradient>
+    <radialGradient id="tone6" cx="0.5" cy="0.2" r=".82">
+      <stop stop-color="#F2F3F4"/><stop offset=".52" stop-color="#C5CBCE"/><stop offset="1" stop-color="#858794"/>
+    </radialGradient>
+    <radialGradient id="tone7" cx="0.85" cy="0.6" r=".82">
+      <stop stop-color="#A6B2C6"/><stop offset=".52" stop-color="#5D6678"/><stop offset="1" stop-color="#202432"/>
+    </radialGradient>
+    <radialGradient id="tone8" cx="0.3" cy="0.4" r=".82">
+      <stop stop-color="#ECECEC"/><stop offset=".52" stop-color="#9DA1AA"/><stop offset="1" stop-color="#43454D"/>
+    </radialGradient>
+    <radialGradient id="tone9" cx="0.7" cy="0.65" r=".82">
+      <stop stop-color="#FBF6F0"/><stop offset=".52" stop-color="#D0C8C6"/><stop offset="1" stop-color="#968C91"/>
+    </radialGradient>
   </defs>
-  <!-- Castle between clouds -->
-  <g clip-path="url(#frame)">
-    <path fill="url(#ether)" d="M0 0H320V200H0Z"/>
-    <circle cx="211" cy="70" r="61" fill="url(#mist)"/>
-    <path fill="#FFF2CF" d="M216 30a42 42 0 1 0 49 47 40 40 0 1 1-49-47"/>
-    <path fill="#F3BCBC" opacity=".42" d="M0 94 40 84 34 81 116 65 68 79 86 80 20 106 0 102ZM237 119 277 94 263 92 320 70V90Z"/>
-    <path fill="#7F5795" d="M0 90 73 133 123 115 203 143 290 106 320 111V200H0Z"/>
-    <use href="#spires" x="123" y="46" fill="#372F65"/>
-    <path fill="#24214F" d="M0 112 62 159 94 159 116 140 125 142 149 120 178 132 187 130 215 141 232 166 287 125 320 118V200H0Z"/>
-    <path fill="#FFDC9A" d="M43 54Q110 26 189 11L48 56ZM78 71 141 51 77 73Z"/>
-    <use href="#glint" x="52" y="53"/><use href="#glint" x="105" y="24"/><use href="#glint" x="251" y="46"/>
-    <path d="M161 28V68M142 47H180" stroke="#F3D9B2" stroke-width=".7"/>
+  <g transform="translate(0 0)">
+    <rect width="320" height="200" fill="url(#tone0)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M64 0V200M0 60H320M0 0L320 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Falling spring petals -->
-  <g transform="translate(0 200)" clip-path="url(#frame)">
-    <path fill="url(#petal)" d="M0 0H320V200H0Z"/>
-    <path fill="#98BCD3" opacity=".5" d="M0 18Q58 91 127 79T277 50L252 62Q310 44 320 38V142Q262 114 194 136T0 123Z"/>
-    <circle cx="74" cy="61" r="41" fill="#FFF9E8" opacity=".65"/>
-    <path fill="#A6839A" d="M330-15Q255 58 218 54T92 132L180 74 133 88 189 63 224 48Q249 45 250 12L253 35 292-10Z"/>
-    <g fill="#EB80A1" opacity=".64">
-      <use href="#floret" transform="translate(222 54) rotate(22) scale(1.15)"/>
-      <use href="#floret" transform="translate(264 12) rotate(-26) scale(.7)"/>
-      <use href="#floret" transform="translate(127 88) rotate(140) scale(.54)"/>
-      <use href="#floret" transform="translate(154 115) scale(.32)"/>
-    </g>
-    <g fill="#FFFCF6" stroke="#F9C9CA" stroke-width="2">
-      <use href="#floret" transform="translate(175 64) rotate(-32) scale(1.12)"/>
-      <use href="#floret" transform="translate(234 91) rotate(30) scale(.74)"/>
-      <use href="#floret" transform="translate(280 35) rotate(10) scale(1.25)"/>
-      <use href="#floret" transform="translate(54 130) scale(.84)"/>
-    </g>
-    <path fill="#F791AB" d="M26 66q0-20 12-21 2 17-12 21M51 110q13-17 28-16-1 18-28 16M142 39q-18-3-17-15 16 2 17 15M270 117q-2-20 16-18-1 11-16 18"/>
+  <g transform="translate(0 200)">
+    <rect width="320" height="200" fill="url(#tone1)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M224 0V200M0 80H320M320 0L0 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Summer railway -->
-  <g transform="translate(0 400)" clip-path="url(#frame)">
-    <path fill="url(#dawn)" d="M0 0H320V200H0Z"/>
-    <circle cx="115" cy="110" r="40" fill="#FFF7BE"/>
-    <circle cx="115" cy="110" r="93" fill="url(#mist)"/>
-    <path fill="#7C477D" opacity=".5" d="M57 37 183 24 137 35 155 35 13 52ZM209 74 276 50 268 47 320 33V50Z"/>
-    <path fill="#984B74" d="M0 98 42 115 53 112 110 130 192 113 271 95 320 118V200H0Z"/>
-    <path fill="#4F305A" d="M0 108H25V124H48V104H65V131H96V136H155V127H191V114H217V100H247V127H268V96H300V65H320V200H0Z"/>
-    <path fill="#271F42" d="M240 13H248V164H240ZM210 28H275V33H210ZM51 72H56V149H51ZM37 77H69V80H37Z"/>
-    <path d="M-2 39Q26 68 51 74Q146 99 242 18Q281 41 330 25M-2 56Q37 88 61 81Q108 107 214 28M259 32Q283 50 330 33" fill="none" stroke="#473155" stroke-width="2"/>
-    <path fill="#211A38" d="M0 139H320V145H0ZM0 151H320V200H0ZM12 139H19V164H12ZM111 139H117V158H111ZM210 139H216V162H210Z"/>
-    <path d="M128 50q11-4 16 4 7-10 16-8-9 2-15 13-4-7-17-9m47 11q5-4 9 0 4-6 11-4-7 1-10 7-6-4-10-3" fill="#392048"/>
+  <g transform="translate(0 400)">
+    <rect width="320" height="200" fill="url(#tone2)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M224 0V200M0 40H320M0 0L320 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Sail under a deep blue sky -->
-  <g transform="translate(0 600)" clip-path="url(#frame)">
-    <path fill="url(#glass)" d="M0 0H320V200H0Z"/>
-    <path fill="#FDFFFB" d="M0 108Q10 82 39 93Q31 76 58 64Q56 33 98 46Q139 35 154 83Q179 75 188 102T250 103Q272 63 320 70V132H0Z"/>
-    <path fill="#ACDFF3" d="M0 113Q68 113 69 73Q96 110 148 87Q168 127 265 99L320 89V130H0Z"/>
-    <path fill="#1B85BB" d="M0 123H320V200H0Z"/>
-    <path fill="#6AEBEE" d="M0 130 95 131 67 134 181 139 41 141 108 146 0 149ZM320 133 249 134 289 139 225 146 320 141Z"/>
-    <path fill="#FFF4CF" d="M196 24V122L141 115ZM202 58 238 120H202Z"/>
-    <path fill="#E95B59" d="M196 24 164 30 196 37ZM198 30H201V125H198ZM135 121 239 126 222 134H148Z"/>
-    <path fill="none" stroke="#FFF" stroke-width="2" d="M0 61 140 17M39 67 82 53"/>
-    <use href="#glint" x="122" y="131"/><use href="#glint" x="261" y="104"/>
+  <g transform="translate(0 600)">
+    <rect width="320" height="200" fill="url(#tone3)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M160 0V200M0 140H320M320 0L0 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Burnished film -->
-  <g transform="translate(0 800)" clip-path="url(#frame)">
-    <path fill="url(#dawn)" d="M0 0H320V200H0Z" transform="rotate(180 160 100)"/>
-    <path fill="#476A80" d="M0 106 56 69 92 74 126 93 194 58 245 85 320 61V200H0Z"/>
-    <path fill="#273958" d="M0 110 77 80 136 120 231 92 298 106 320 98V200H0Z"/>
-    <circle cx="92" cy="74" r="109" fill="url(#mist)"/>
-    <path d="M175 0Q184 57 227 74T320 88M155 0Q168 83 217 95T320 106M201 0Q226 56 320 57" fill="none" stroke="#FFF1D0" opacity=".48" stroke-width="2"/>
-    <g fill="#2D2747"><circle cx="169" cy="55" r="19"/><path d="M155 71 182 70Q201 73 214 127L203 131 213 173H123L141 98Z"/>
-    <path d="M155 45Q158 24 183 35 195 39 192 69T238 78Q223 124 166 68Q211 118 248 87 211 146 139 72Z"/></g>
-    <path fill="#FF916B" d="M151 66 190 68 192 78 147 74ZM188 68Q212 81 251 49T310 51Q281 39 259 58T188 79Z"/>
-    <g fill="#FFE0A5" opacity=".42"><circle cx="20" cy="110" r="33"/><circle cx="90" cy="142" r="9"/><circle cx="273" cy="42" r="24"/></g>
+  <g transform="translate(0 800)">
+    <rect width="320" height="200" fill="url(#tone4)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M77 0V200M0 2H320M0 0L320 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Gothic lace -->
-  <g transform="translate(0 1000)" clip-path="url(#frame)">
-    <path fill="#231B38" d="M0 0H320V200H0Z"/>
-    <g fill="none" stroke="#C9A474">
-      <circle cx="160" cy="95" r="75"/><circle cx="160" cy="95" r="79" stroke-dasharray="2 6" stroke-width="4"/>
-      <path id="lace" d="M160 4Q88 92 160 95 232 92 160 4ZM160 4Q145 47 160 95 175 47 160 4ZM160 12V88"/>
-      <use href="#lace" transform="rotate(45 160 95)"/><use href="#lace" transform="rotate(90 160 95)"/>
-      <use href="#lace" transform="rotate(135 160 95)"/><use href="#lace" transform="rotate(180 160 95)"/>
-      <use href="#lace" transform="rotate(225 160 95)"/><use href="#lace" transform="rotate(270 160 95)"/>
-      <use href="#lace" transform="rotate(315 160 95)"/>
-      <path d="M11 0Q24 90 77 116L11 141M291 0Q296 88 240 116L300 141M30 0Q44 64 76 85M270 0Q266 69 241 85"/>
-    </g>
-    <use href="#floret" transform="translate(160 95) rotate(32) scale(1.45)" fill="#AA224F"/>
-    <use href="#floret" transform="translate(160 95) scale(.95)" fill="#FB6282"/>
-    <use href="#glint" x="160" y="95"/><use href="#glint" x="85" y="46"/><use href="#glint" x="228" y="117"/>
+  <g transform="translate(0 1000)">
+    <rect width="320" height="200" fill="url(#tone5)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M109 0V200M0 120H320M320 0L0 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Ink mountain -->
-  <g transform="translate(0 1200)" clip-path="url(#frame)">
-    <path fill="#FDF0D8" d="M0 0H320V200H0Z"/>
-    <circle cx="200" cy="70" r="47" fill="#E3534E"/>
-    <path fill="#BDADA7" opacity=".7" d="M0 126 48 87 121 127 207 90 320 123V200H0Z"/>
-    <path fill="#34405B" d="M0 132Q91 112 141 47L168 47Q212 100 320 145Z"/>
-    <path fill="#FFF4E1" d="M93 91 138 46H169L217 94 190 79 202 95 168 68 164 82 153 73 126 100 142 71Z"/>
-    <path fill="#4F5D77" d="M0 105Q61 134 153 126T320 116V200H0Z"/>
-    <path fill="#202835" d="M0 0H16L51 57 99 41 59 63 91 85 164 107 87 92 0 50ZM320 69 300 66 263 95 208 86 261 101 320 84Z"/>
-    <use href="#floret" transform="translate(52 44) scale(.58)" fill="#DA5C4D"/>
-    <use href="#floret" transform="translate(275 97) scale(.49)" fill="#DA5C4D"/>
-    <use href="#floret" transform="translate(80 76) scale(.42)" fill="#DA5C4D"/>
+  <g transform="translate(0 1200)">
+    <rect width="320" height="200" fill="url(#tone6)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M160 0V200M0 40H320M0 0L320 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Night crossing -->
-  <g transform="translate(0 1400)" clip-path="url(#frame)">
-    <path fill="url(#neon)" d="M0 0H320V200H0Z"/>
-    <circle cx="169" cy="63" r="37" fill="#FAA4CF"/>
-    <path fill="#43288C" d="M38 129V33H86V93H106V30H128V86H136V104H149V77H157V116H173V64H192V104H211V50H247V132Z"/>
-    <path fill="#111536" d="M0 0H48V23H66V78H80V47H100V95H124V122H162V132H182V117H217V80H233V27H264V53H285V0H320V140H0Z"/>
-    <path fill="url(#windows)" d="M0 0H46V132H0ZM236 30H261V120H236ZM285 0H320V125H285Z"/>
-    <path fill="#F84EAD" d="M46 43H59V110H46ZM99 61H103V116H99ZM219 83H232V113H219ZM266 50H272V122H266Z"/>
-    <path stroke="#A1FAFF" fill="none" stroke-width="3" d="M74 67V128M257 42V97M16 111H33V55H16ZM138 140 58 199M189 140 267 199"/>
-    <path stroke="#FF73BE" fill="none" stroke-width="5" d="M121 144 35 179M207 143 288 180M144 151 114 200"/>
+  <g transform="translate(0 1400)">
+    <rect width="320" height="200" fill="url(#tone7)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M272 0V200M0 120H320M320 0L0 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Speed lines -->
-  <g transform="translate(0 1600)" clip-path="url(#frame)">
-    <path fill="#FFFCF7" d="M0 0H320V200H0Z"/>
-    <path fill="url(#dots)" d="M0 0H91L155 99 0 65ZM186 74 247 0H320V105ZM0 184 155 93 320 157V200H0Z"/>
-    <path fill="#1D1D2D" d="M0 5 106 65 0 30ZM0 39 91 73 0 52ZM0 77 116 88 0 98ZM0 140 87 109 0 161ZM81 0 134 63 104 0ZM137 0 148 56 154 0ZM320 0 208 63 320 39ZM320 48 213 83 320 62ZM320 84 201 94 320 111ZM320 154 217 112 320 179ZM189 0 172 52 208 0ZM108 200 135 131 72 200ZM225 200 184 132 197 200Z"/>
-    <path fill="#EF4F50" stroke="#23223D" stroke-width="4" d="M190 7 115 94 158 87 120 167 213 62 166 71Z"/>
-    <path fill="#FFF1CD" d="M139 85 175 49 150 81 186 77 163 103 173 83Z"/>
+  <g transform="translate(0 1600)">
+    <rect width="320" height="200" fill="url(#tone8)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M96 0V200M0 80H320M0 0L320 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
-  <!-- Rose orbit -->
-  <g transform="translate(0 1800)" clip-path="url(#frame)">
-    <path fill="url(#petal)" d="M0 0H320V200H0Z"/>
-    <g stroke="#F699A9" fill="#FFE3E4"><circle cx="154" cy="85" r="78"/><circle cx="154" cy="85" r="71" fill="#EF9AA7" stroke="#FFFCE7" stroke-width="3"/></g>
-    <path fill="none" stroke="#FFFFEF" stroke-width="6" d="M24 57Q50 112 159 87T311 104M104-10Q114 49 151 88T227 205"/>
-    <use href="#floret" fill="#F78FA8" transform="translate(55 114) scale(1.2) rotate(22)"/>
-    <use href="#floret" fill="#FCAAAC" transform="translate(223 47) scale(1.32) rotate(40)"/>
-    <use href="#floret" fill="#E3699F" transform="translate(252 76) scale(.69) rotate(60)"/>
-    <use href="#floret" fill="#FFFDEC" transform="translate(154 87) scale(1.47)"/>
-    <use href="#glint" x="110" y="57"/><use href="#glint" x="198" y="108"/><use href="#glint" x="76" y="87"/>
+  <g transform="translate(0 1800)">
+    <rect width="320" height="200" fill="url(#tone9)"/>
+    <rect width="320" height="200" fill="url(#grid)"/>
+    <path d="M224 0V200M0 130H320M320 0L0 200M32 24H288V176H32Z" fill="none" stroke="#fff" stroke-width=".5" opacity=".64"/>
   </g>
 </svg>

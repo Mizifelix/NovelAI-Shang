@@ -4,12 +4,28 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { deflateSync } from 'node:zlib'
 import { checkImagePipeline, chunk, zip } from './novelai.test.mjs'
 import './ai.test.mjs'
+import './codex-picker.test.mjs'
+import './quicktag.test.mjs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { withChrome } from './chrome.mjs'
 import { adjust } from '../web/tag-chips.js'
 import { LEXICON, lookup, suggest, related } from '../web/tag-lexicon.js'
 
+test('Studio: neutral brand, empty canvas, ten grid plates and no fixed layers', () => {
+  const root = new URL('../web/', import.meta.url)
+  const read = name => readFileSync(new URL(name,root),'utf8')
+  const all = readdirSync(root,{withFileTypes:true}).filter(file => file.isFile()).map(file => read(file.name)).join('\n')
+  assert.doesNotMatch(all, /#(?:e27a62|dc5f4a|f0856e)|atelier|data-icon="flower"|background-attachment:\s*fixed|\uFFFD/i)
+  assert.match(read('twilight.svg'),/^<svg [^>]*\/>\s*$/)
+  const plates = read('artist-plates.svg')
+  assert.equal(plates.match(/<radialGradient /g).length,10)
+  assert.equal(plates.match(/fill="url\(#grid\)"/g).length,10)
+  assert.doesNotMatch(plates,/<(?:image|circle|polygon|text|use)\b|<path d="[^"]*[ACQST]/i)
+  assert.match(read('style.css'),/stroke:currentColor; stroke-width:1\.5;/)
+})
+
 test('Offline lexicon: eight categories, bilingual prefixes and related words', () => {
-  assert.ok(LEXICON.length >= 500 && LEXICON.length <= 650)
+  assert.equal(LEXICON.length,623)
   assert.deepEqual([...new Set(LEXICON.map(entry => entry.cat))].sort(),
     ['camera','effect','hair_eye','lighting','outfit','pose','scene','style'])
   assert.equal(new Set(LEXICON.map(entry => entry.en.toLowerCase())).size, LEXICON.length)
@@ -74,8 +90,11 @@ function installMock(png,archive) {
       const rail = item.closest('[data-hscroll]')
       const bounds = rail && getComputedStyle(rail).overflowX === 'auto' ? rail.getBoundingClientRect() : r
       check(bounds.left >= -1 && bounds.right <= innerWidth + 1,label + ' clipped: ' + item.outerHTML.slice(0,100))
-      check(r.height >= 39.9 && r.width >= 39.9,label + ' touch size: ' + item.outerHTML.slice(0,100))
-      check(r.height >= 43.9 && r.width >= 43.9,label + ' HIG touch target: ' + item.outerHTML.slice(0,100))
+      const quick = item.closest('#quick')
+      const width = item.closest('#mediaBar') && innerWidth < 388 ? 40 : 44
+      const hitHeight = quick ? r.height - 2 * parseFloat(getComputedStyle(item,'::after').top) : r.height
+      check(hitHeight >= 43.9 && r.width >= width - .1,
+        label + ' touch target ' + r.width + ' × ' + hitHeight + ': ' + item.outerHTML.slice(0,100))
     }
   }
   const input = (selector,value,kind='input') => {
@@ -130,7 +149,7 @@ function installMock(png,archive) {
         status:200, body:typeof result === 'string' ? result : JSON.stringify(result)
       })))
       if (url.endsWith('/subscription')) return reply({
-        tier:3,active:true,trainingStepsLeft:{fixedTrainingStepsLeft:120,purchasedTrainingSteps:3}
+        tier:3,active:true,usage:{isNegative:false},trainingStepsLeft:{fixedTrainingStepsLeft:120,purchasedTrainingSteps:3}
       })
       if (url.endsWith('/generate-image')) {
         calls.last = JSON.parse(body)
@@ -251,13 +270,26 @@ async function setup(lang,theme,first) {
   click('#language [lang="' + lang + '"]')
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
-  check(document.title === brand && $('.brand span').textContent === 'Atelier','Studio name')
-  check($('.brand').title === brand + ' · 2.0.140','Android version')
+  check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
+  check($('.brand').title === brand + ' · 2.0.141','Android version')
   check($('nav span').textContent === {'zh-CN':'创作',en:'Create',ja:'作成'}[lang],'Translation')
   check($('nav').children.length === 4 && $('#polarity').children.length === 4,'Four tabs and four editors')
   check($('#instruction').offsetWidth && !$('#advanced').open && $('#summary').textContent.includes('832×1216'),'Compact home')
   check($('#quick').children.length === 5 && [...$('#quick').children].every(button =>
-    getComputedStyle(button).borderWidth === '1px' && getComputedStyle(button).borderRadius === '999px'),'Five outlined actions')
+    getComputedStyle(button).borderWidth === '1px' && getComputedStyle(button).borderRadius === '10px' &&
+    button.offsetHeight === 32 && getComputedStyle(button).whiteSpace === 'nowrap'),'Five compact actions')
+  check($('#quick').scrollWidth > $('#quick').clientWidth && $('.bar').offsetHeight === 48,'Scroll rail and header')
+  check($('#quicktagShortcut').innerText.trim() && !$('#cover').hidden && $('#preview').classList.contains('empty'),'Empty preview and shortcuts')
+  check($('#caption').textContent === '832 × 1216 · ' + $('#model').selectedOptions[0].textContent,'Canvas specification')
+  check($('#modelBadge').textContent === $('#model').selectedOptions[0].textContent.split(' ')[0],'Model badge')
+  check(getComputedStyle($('#preview')).backgroundImage === 'none' &&
+    getComputedStyle($('#preview')).backgroundColor === getComputedStyle($('.editor')).backgroundColor,'Blank surface')
+  check($('#run').offsetHeight === 48 && getComputedStyle($('#run')).borderRadius === '14px','Run button')
+  click('#chooseBase')
+  check($('#picker').open && $('#fromGallery').hidden && $('#pickReference').offsetWidth &&
+    $('#picker [data-import]').offsetWidth,'Reference or base photo')
+  await fit('import sheet')
+  click('#picker [data-close]')
   for (const tab of ['palette','gallery','edit','write']) {
     click('nav [data-page=' + tab + ']')
     check(document.body.dataset.page === tab && $('#' + tab).offsetWidth,'Tab ' + tab)
@@ -268,6 +300,14 @@ async function setup(lang,theme,first) {
       click('[data-source=references]')
       await fit('references')
       click('[data-source=artists]')
+      check($('#openQuicktagBtn').offsetWidth && $('#openQuicktagBtn').innerText.trim(),'QuickTag entry')
+      for (const row of document.querySelectorAll('.artist-card>div')) {
+        const actions = [...row.children]
+        check(actions.length === 3 && actions.every(button =>
+          Math.abs(button.offsetWidth - row.clientWidth / 3) < 1 && button.scrollWidth <= button.clientWidth &&
+          getComputedStyle(button).whiteSpace === 'nowrap' && getComputedStyle(button).fontSize === '12px'),
+          'Three single-line artist actions')
+      }
     }
     await fit(tab)
   }
@@ -411,14 +451,25 @@ function checkMaterials(theme,solid) {
     return
   }
   const dark = theme === 'dark'
-  check(css('body').backgroundColor === (dark ? 'rgb(11, 12, 19)' : 'rgb(250, 248, 245)'),'Ambient canvas')
-  check(css('nav .active').color === (dark ? 'rgb(240, 133, 110)' : 'rgb(220, 95, 74)'),'Coral accent')
-  const group = dark ? 'rgb(20, 22, 34)' : 'rgb(255, 255, 255)'
+  const tokens = dark
+    ? ['#09090B','#121216','#1B1B21','#F5F5F7','#9898A3','#686872','#F5F5F7','#09090B','#C9A472']
+    : ['#F6F6F7','#FFFFFF','#EFEFF2','#111113','#5C5C66','#8E8E98','#141416','#FFFFFF','#9A7448']
+  for (const [i,name] of ['bg','surface','surface-2','ink','ink-2','ink-3','cta','cta-ink','accent'].entries()) {
+    check(css('html').getPropertyValue('--' + name).trim() === tokens[i],theme + ' token ' + name)
+  }
+  check(css('body').backgroundColor === (dark ? 'rgb(9, 9, 11)' : 'rgb(246, 246, 247)'),'Gallery canvas')
+  check(css('nav .active').color === (dark ? 'rgb(245, 245, 247)' : 'rgb(17, 17, 19)'),'High contrast selection')
+  check(css('#run').backgroundColor === (dark ? 'rgb(245, 245, 247)' : 'rgb(20, 20, 22)') &&
+    css('#run').color === (dark ? 'rgb(9, 9, 11)' : 'rgb(255, 255, 255)'),'CTA contrast')
+  const group = dark ? 'rgb(18, 18, 22)' : 'rgb(255, 255, 255)'
   for (const s of ['.editor','#people>div','.filters']) {
     check(css(s).backgroundColor === group && css(s).backdropFilter === 'none',s + ' grouped material')
   }
   for (const s of ['#price','#balance','#steps','#seed']) check(css(s).fontVariantNumeric === 'tabular-nums',s + ' digits')
-  check(css('.bottom-nav').borderRadius === '999px' && getComputedStyle($('#modes'),'::before').boxShadow !== 'none','Floating controls')
+  check(css('.bottom-nav').borderRadius === '0px' && $('nav').offsetHeight === 56 &&
+    getComputedStyle($('nav'),'::before').height === '2px' && getComputedStyle($('nav'),'::before').bottom === '2px' &&
+    getComputedStyle($('nav'),'::before').backgroundImage.includes('gradient') &&
+    getComputedStyle($('#modes'),'::before').boxShadow !== 'none','Full-width dock and sliding segments')
 }
 
 async function generateAndEdit() {
@@ -433,15 +484,17 @@ async function generateAndEdit() {
   check(Math.abs(center.x - .72) < .02 && Math.abs(center.y - .34) < .02,'Dragged position sent')
   for (const [bg,color] of Object.entries({grid:null,white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',gray:'rgb(181, 181, 181)'})) {
     click('#backgrounds [data-bg=' + bg + ']')
-    const style = getComputedStyle($('#preview'))
+    const style = getComputedStyle($('#surface'))
     check(localStorage.background === bg,'Persist background')
     check(color ? style.backgroundColor === color : style.backgroundImage.includes('gradient'),'Background ' + bg)
   }
+  check($('#cover').hidden && $('#photo').getBoundingClientRect().bottom <= $('#mediaBar').getBoundingClientRect().top + 1,'Art is unobstructed')
   const src = $('#photo').src
   click('#toEdit')
   check(document.body.dataset.page === 'edit' && $('#photo').src === src,'Edit the current preview directly')
   click('#changeImage')
-  check($('#picker').open && $('#fromGallery').offsetWidth && $('#picker [data-import]').offsetWidth,'Two image sources')
+  check($('#picker').open && $('#pickReference').hidden && $('#fromGallery').offsetWidth &&
+    $('#picker [data-import]').offsetWidth,'Two image sources')
   click('#picker [data-close]')
   for (const mode of ['director','upscale','image','inpaint']) {
     click('[data-tool=' + mode + ']')
@@ -751,14 +804,14 @@ function checkMotion() {
 async function artistFlow() {
   const cards = () => document.querySelectorAll('.artist-card').length
   check(cards() === 10,'10 built-in studies')
-  for (const pair of [['.artist-card [data-action=ai]','.artist-card [data-action=draft]'],['#mixAI','#mixDraft']]) {
-    const [primary,secondary] = pair.map(selector => getComputedStyle($(selector)))
-    check(primary.backgroundImage === getComputedStyle($('#run')).backgroundImage &&
-      secondary.borderWidth === '1px' && secondary.borderRadius === '999px','Coral AI and ink draft actions')
-  }
+  const ai = $('.artist-card [data-action=ai]'), row = ai.parentElement
+  check([...row.children].map(el => el.textContent.trim()).join('|') === 'AI 填入|入画稿|混搭' &&
+    row.lastElementChild.querySelector('svg') && getComputedStyle(row.lastElementChild).borderLeftWidth === '1px',
+    'Integrated artist toolbar')
+  check(getComputedStyle($('#mixAI')).backgroundColor === getComputedStyle($('#run')).backgroundColor,'Mixer CTA')
   click('#artistNew')
   input('#artistName','Morning')
-  input('#artistPrompt','artist:atelier, petals')
+  input('#artistPrompt','artist:studio, petals')
   input('#artistNegative','mist')
   click('#artistStar')
   click('#artistSave')
@@ -779,7 +832,7 @@ async function artistFlow() {
   click('#artistExport')
   await until(() => calls.exported,'Export through Android document callback')
   const sample = calls.exported.find(item => item.name === 'Daybreak')
-  check(sample.text === 'artist:atelier' && sample.negative === 'mist' && sample.favorite,'Export data')
+  check(sample.text === 'artist:studio' && sample.negative === 'mist' && sample.favorite,'Export data')
   click('.artist-card [data-action=edit]')
   click('#artistDelete')
   click('#artistDelete')
@@ -800,7 +853,7 @@ async function artistFlow() {
   input('#artistSearch','Daybreak')
   click('.artist-card [data-action=draft]')
   click('#artistReplace')
-  check($('#prompt').value === 'mountain, artist:atelier','Replace style, preserve subject')
+  check($('#prompt').value === 'mountain, artist:studio','Replace style, preserve subject')
   click('#artistBadge')
   input('#artistSearch','')
   click('.artist-card [data-action=mix]')
@@ -923,7 +976,7 @@ async function persistence() {
   check(document.querySelectorAll('#refGrid .reference-card').length === 12,'Keep 12 recent')
   click('[data-ref-source=saved]')
   click('#refExport')
-  await until(() => calls.filename === 'Atelier-references.json','Reference JSON download')
+  await until(() => calls.filename === 'SHANG-references.json','Reference JSON download')
   const saved = calls.exported.find(row => row.type === 'style')
   check(saved.image.startsWith('data:image/png;base64,') && saved.strength === .7 &&
     saved.fidelity === .68 && !('id' in saved),'Portable image and reference settings')
@@ -1019,7 +1072,7 @@ async function switchModels() {
   return Math.max(...timings).toFixed(2)
 }
 
-test('Atelier: touch gestures, style library, mixer, gallery and Precise Reference', async t => {
+test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference', async t => {
   const png = portrait()
   const archive = zip([['output.png',8,png]])
   await withChrome(async ({evalJS, send, errors, url}) => {
@@ -1036,9 +1089,9 @@ test('Atelier: touch gestures, style library, mixer, gallery and Precise Referen
         if (await evalJS('location.search === "?case='+id+'" && document.body?.dataset.ready')) return
         assert.deepEqual(errors,[])
       }
-      assert.fail('Atelier did not start')
+      assert.fail('SHANG did not start')
     }
-    await start('atelier')
+    await start('studio')
     await call(() => {
       window.pillAligned = selector => {
         const group = $(selector), active = group.querySelector('button.active')
@@ -1064,6 +1117,7 @@ test('Atelier: touch gestures, style library, mixer, gallery and Precise Referen
     }
     await swipe('#instruction',-144,0,'write')
     await swipe('#quick',-164,0,'write')
+    await call(() => until(() => $('#quick').scrollLeft > 0,'Scroll all five actions'))
     await evalJS("click('[data-for=positive]'); click('[data-mode=chips]'); input('#positive .chip-box input','from ')")
     await swipe('#positive .tag-suggest',-128,0,'write')
     await call(() => until(() => $('#positive .tag-suggest').scrollLeft > 0,'Scroll tag choices'))

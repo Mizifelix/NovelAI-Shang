@@ -1,5 +1,6 @@
 import { icon } from './icons.js'
 import { asDataUrl } from './http.js'
+import { SITE_URL, resolveQuicktag, quicktagThumbnail } from './quicktag-client.js'
 
 // Original style studies: names are localized, prompt text is portable.
 const studies = [
@@ -18,6 +19,15 @@ const words = {
   all:['全部','All','全て'], favorites:['我的收藏','Saved','お気に入り'], artist:['画师','Artist','作家'],
   style:['风格','Style','画風'], scene:['场景','Scene','背景'], outfit:['服饰','Outfit','衣装'],
   search:['搜索画师、画风或词条','Search names or tags','作家・画風・タグを検索'],
+  codex:['法典图鉴','QuickTag','法典図鑑'],
+  website:['打开法典图鉴官网','Open QuickTag','法典図鑑を開く'],
+  paste:['粘贴法典例图链接或复制的词条','Paste an image link or copied entry','例画像の URL または項目を貼り付け'],
+  collect:['收藏到画师串','Save style','作家タグに保存'],
+  attached:['已填入 AI 写词','Attached to AI','AI に追加しました'],
+  reading:['正在读取法典词条…','Reading QuickTag…','項目を読込中…'],
+  noEntry:['无法解析词条，请核对例图链接或粘贴完整提示词','Check the image link or paste the full prompt','リンクを確認するかプロンプトを貼り付けてください'],
+  unverified:['目录不可用，已使用选中的词条文字','Catalog unavailable. Used selected text.','目録が利用できないため、選択したテキストを使用しました'],
+  noCover:['已保存提示词，例图不可用','Prompt saved. Preview unavailable.','プロンプトを保存しました。画像は取得できませんでした'],
   create:['新建画师串','New style','新規作成'], edit:['编辑画师串','Edit style','編集'],
   import:['导入 JSON','Import JSON','JSON 読込'], export:['导出 JSON','Export JSON','JSON 書出'],
   imported:['已导入','Imported','読込完了'], invalid:['无效的画师串 JSON','Invalid style JSON','無効な作家タグ JSON'],
@@ -26,10 +36,10 @@ const words = {
   save:['保存','Save','保存'], saved:['已保存画师串','Style saved','保存しました'],
   remove:['删除','Delete','削除'], confirm:['确认删除','Delete now','削除する'], close:['关闭','Close','閉じる'],
   empty:['没有匹配的画师串','No matching styles','該当する画風はありません'], more:['显示更多','Show more','もっと見る'],
-  favorite:['星标收藏','Favorite','お気に入り'], ai:['AI 填入','To AI','AI へ'], draft:['填入画稿','To draft','下書き'],
+  favorite:['星标收藏','Favorite','お気に入り'], ai:['AI 填入','To AI','AI へ'], draft:['入画稿','Draft','下書き'],
   append:['追加画风词','Append style','画風を追加'], replace:['替换画风词','Replace style','画風を置換'],
   full:['恢复完整画稿（含负面与角色）','Restore draft, negatives & cast','下書き全体を復元（負の指定・キャラ含む）'],
-  mix:['入混搭','Mix','追加'], mixer:['随机混搭调音台','Style mixer','ランダムミックス'],
+  mix:['混搭','Mix','追加'], mixer:['随机混搭调音台','Style mixer','ランダムミックス'],
   count:['槽位','Slots','枠数'], shuffle:['重抽阵容','Shuffle','組み替え'], weights:['重抽权重','Weights','重みを再抽選'],
   lock:['锁定','Lock','固定'], unlock:['解锁','Unlock','固定解除'], weight:['权重','Weight','重み'],
   ban:['禁画师合作 ×2（强力融合）','Block artist collaboration ×2','作家コラボを禁止 ×2'],
@@ -86,7 +96,7 @@ function importRecords(data) {
       }
       return role
     })
-    if (typeof prompt !== 'string' || !prompt.trim() || typeof negative !== 'string' || characters.length > 6)
+    if (typeof prompt !== 'string' || !prompt.trim() || typeof negative !== 'string' || characters.length > 22)
       throw new Error()
     const name = row.name || row.title || prompt.slice(0,36)
     const text = row.text || artistTags(prompt) || prompt
@@ -136,7 +146,7 @@ function button(key,glyph,compact = false) {
 }
 
 function createPanel() {
-  $('artists').innerHTML = `
+  $('artists').insertAdjacentHTML('beforeend',`
     <div class="row artist-tools">
       <input type="search" id="artistSearch">
       <button id="artistImportBtn" data-at-tip="import"><i data-at-icon="download"></i></button>
@@ -167,7 +177,7 @@ function createPanel() {
     </article>
     <div id="artistGrid"></div>
     <p id="artistEmpty" data-at="empty" hidden></p>
-    <button id="artistMore" data-at="more" hidden></button>`
+    <button id="artistMore" data-at="more" hidden></button>`)
   const editor = document.createElement('dialog')
   editor.id = 'artistEditor'
   editor.innerHTML = `
@@ -198,16 +208,34 @@ function createPanel() {
       </div>
       <button id="artistFull" data-at="full"></button>
     </div>`
-  for (const dialog of [draft,editor]) {
+  const sheet = document.createElement('dialog')
+  sheet.id = 'quicktagSheet'
+  sheet.setAttribute('aria-labelledby','quicktagTitle')
+  sheet.innerHTML = `
+    <div class="row spread">
+      <h2 id="quicktagTitle" data-at="codex"></h2>
+      <button class="icon" data-at-tip="close"><i data-at-icon="close"></i></button>
+    </div>
+    <div class="stack">
+      <a id="quicktagExternal" href="${SITE_URL}" target="_blank" rel="noopener noreferrer">
+        <i data-at-icon="globe"></i><span data-at="website"></span><i data-at-icon="arrow"></i>
+      </a>
+      <label><span data-at="paste"></span><textarea id="quicktagInput" rows="4" spellcheck="false"></textarea></label>
+      <div class="cols">
+        <button id="quicktagSave" class="primary"><i data-at-icon="bookmark"></i><span data-at="collect"></span></button>
+        <button id="quicktagAI"><i data-at-icon="bot"></i><span data-at="ai"></span></button>
+      </div>
+    </div>`
+  for (const dialog of [draft,editor,sheet]) {
     dialog.querySelector('.icon').onclick = () => dialog.close()
     document.body.append(dialog)
   }
   for (const node of document.querySelectorAll('[data-at-icon]')) icon(node,node.dataset.atIcon)
-  return {editor,draft}
+  return {editor,draft,sheet}
 }
 
 export function initArtists({apply,notify,exportJSON}) {
-  const {editor,draft} = createPanel()
+  const {editor,draft,sheet} = createPanel()
   const grid = $('artistGrid')
   const board = $('mixBoard')
   const filterBar = $('artistFilters')
@@ -221,6 +249,12 @@ export function initArtists({apply,notify,exportJSON}) {
     render()
   })
 
+  function showCover(button,cover) {
+    button.className = 'artist-thumb'
+    button.style.backgroundPositionY = ''
+    button.style.backgroundImage = 'url("' + cover + '")'
+  }
+
   function render() {
     const q = $('artistSearch').value.trim().toLowerCase()
     const matches = items.filter(item =>
@@ -233,10 +267,8 @@ export function initArtists({apply,notify,exportJSON}) {
       card.className = 'artist-card'
       const cover = button('edit','pen',true)
       cover.dataset.action = 'edit'
-      if (item.cover) {
-        cover.className = 'artist-thumb'
-        cover.style.backgroundImage = 'url("' + item.cover + '")'
-      }
+      cover.dataset.artistId = item.id
+      if (item.cover) showCover(cover,item.cover)
       else cover.style.backgroundPositionY = (100 * item.plate / (studies.length - 1)) + '%'
       const name = document.createElement('strong')
       name.textContent = label(item)
@@ -248,9 +280,8 @@ export function initArtists({apply,notify,exportJSON}) {
       favorite.setAttribute('aria-pressed',item.favorite)
       favorite.onclick = () => save({...item, favorite:!item.favorite})
       const tools = document.createElement('div')
-      for (const [action,glyph] of [['ai','bot'],['draft','pen'],['mix','plus']]) {
-        const b = button(action,glyph)
-        if (action === 'ai') b.className = 'primary'
+      for (const action of ['ai','draft','mix']) {
+        const b = button(action,action === 'mix' && 'plus')
         b.dataset.action = action
         b.onclick = () => {
           if (action === 'mix') addSlot(item)
@@ -311,6 +342,7 @@ export function initArtists({apply,notify,exportJSON}) {
       selectFilter('all')
     }
     if (slots.length) drawSlots()
+    return id
   }
 
   function edit(item) {
@@ -421,7 +453,7 @@ export function initArtists({apply,notify,exportJSON}) {
   }
   $('artistExport').onclick = async () => {
     await ready
-    await exportJSON(JSON.stringify(items.map(({id,...entry}) => entry),null,2),'Atelier-styles.json')
+    await exportJSON(JSON.stringify(items.map(({id,...entry}) => entry),null,2),'SHANG-styles.json')
   }
 
   function fill(item,mode) {
@@ -434,6 +466,67 @@ export function initArtists({apply,notify,exportJSON}) {
       $(id).onclick = () => { draft.close(); apply(data,key) }
     }
     draft.showModal()
+  }
+
+  async function attachCover(id,url) {
+    const cover = await quicktagThumbnail(url)
+    // The user may have edited or deleted this style during the download.
+    await transact(db,'readwrite',store => {
+      const get = store.get(id)
+      get.onsuccess = () => {
+        if (get.result) store.put({...get.result,cover})
+      }
+      return get
+    })
+    const item = items.find(row => row.id === id)
+    if (item) {
+      item.cover = cover
+      const button = grid.querySelector('[data-artist-id="' + id + '"]')
+      if (button) showCover(button,cover)
+    }
+  }
+
+  async function pickQuicktag(input,action) {
+    const pick = await resolveQuicktag(input)
+    const [item] = importRecords({...pick,favorite:true})
+    if (action === 'ai') fill(item,'ai')
+    else {
+      const id = await save(item)
+      if (pick.preview) attachCover(id,pick.preview).catch(() => notify(t('noCover')))
+    }
+    if (sheet.open) {
+      sheet.close()
+      $('quicktagInput').value = ''
+    }
+    notify(t(pick.unverified ? 'unverified' : action === 'ai' ? 'attached' : 'saved'))
+  }
+
+  $('openQuicktagBtn').onclick = $('quicktagShortcut').onclick = () => {
+    if (window.ShangAndroid?.openCodexBrowser) window.ShangAndroid.openCodexBrowser(SITE_URL)
+    else sheet.showModal()
+  }
+  window.__shangCodexPick = async json => {
+    try {
+      const pick = JSON.parse(json)
+      if (!['save','ai'].includes(pick.action)) throw new Error('Invalid QuickTag action')
+      notify(t('reading'))
+      await pickQuicktag(pick,pick.action)
+    } catch {
+      notify(t('noEntry'))
+    }
+  }
+  for (const [id,action] of [['quicktagSave','save'],['quicktagAI','ai']]) {
+    $(id).onclick = async () => {
+      $('quicktagSave').disabled = $('quicktagAI').disabled = true
+      notify(t('reading'))
+      try {
+        await pickQuicktag($('quicktagInput').value,action)
+      } catch {
+        notify(t('noEntry'))
+      } finally {
+        $('quicktagSave').disabled = $('quicktagAI').disabled = false
+      }
+    }
   }
 
   function setMixer(open) {

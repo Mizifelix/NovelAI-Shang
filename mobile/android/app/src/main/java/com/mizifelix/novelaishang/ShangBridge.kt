@@ -30,7 +30,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+// Match the complete encoded authority; credentials, suffixes and alternate ports are not origins.
+private val codexHosts = setOf("novelai.quicktagcloud.com", "prompt-vault-gallery.pages.dev")
+internal fun isCodexPage(url: String): Boolean =
+    url.startsWith("https://") && url.none { it == '\\' || it.isWhitespace() || it.isISOControl() } &&
+        Uri.parse(url).encodedAuthority in codexHosts
+
 class ShangBridge(private val activity: Activity, private val webView: WebView, private val root: View,
+                  private val showCodex: (String, Boolean) -> Unit,
                   private val createDocument: (String) -> Unit) {
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 10, TimeUnit.MINUTES))
@@ -255,10 +262,21 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         return Intent.createChooser(share, null)
     }
 
+    private var dark = false
+
+    @JavascriptInterface
+    fun openCodexBrowser(url: String): Boolean {
+        if (!isCodexPage(url)) return false
+        return webView.post {
+            if (webView.isAttachedToWindow) showCodex(url, dark)
+        }
+    }
+
     @JavascriptInterface
     fun setSystemBars(isDark: Boolean) {
         webView.post {
-            root.setBackgroundColor(Color.parseColor(if (isDark) "#0B0C13" else "#FAF8F5"))
+            dark = isDark
+            root.setBackgroundColor(Color.parseColor(if (isDark) "#09090B" else "#F6F6F7"))
             WindowCompat.getInsetsController(activity.window, root).apply {
                 isAppearanceLightStatusBars = !isDark
                 isAppearanceLightNavigationBars = !isDark

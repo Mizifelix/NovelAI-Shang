@@ -1,12 +1,21 @@
 package com.mizifelix.novelaishang
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -15,6 +24,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -22,14 +34,22 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONException
+import org.json.JSONObject
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.roundToInt
 
 private const val HOME = "https://appassets.androidplatform.net/assets/web/index.html"
 private const val CSP = "default-src 'none'; connect-src blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' blob: data:; font-src 'self'; base-uri 'none'; form-action 'none'"
 
 class MainActivity : AppCompatActivity() {
+    private lateinit var root: FrameLayout
     private lateinit var webView: WebView
     private lateinit var bridge: ShangBridge
+    private var codexView: WebView? = null
+    private val pickerScript by lazy { assets.open("codex-picker.js").bufferedReader().use { it.readText() } }
     private var selection: ValueCallback<Array<Uri>>? = null
     private var selectingJson = false
     private val exportPicker = registerForActivityResult(
@@ -65,8 +85,8 @@ class MainActivity : AppCompatActivity() {
             window.statusBarColor = Color.TRANSPARENT
             window.navigationBarColor = Color.TRANSPARENT
         }
-        val root = FrameLayout(this)
-        root.setBackgroundColor(Color.parseColor("#FAF8F5"))
+        root = FrameLayout(this)
+        root.setBackgroundColor(Color.parseColor("#F6F6F7"))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
@@ -135,10 +155,14 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
-        bridge = ShangBridge(this, webView, root) { filename -> exportPicker.launch(filename) }
+        bridge = ShangBridge(this, webView, root, ::showCodex) { filename -> exportPicker.launch(filename) }
         webView.addJavascriptInterface(bridge, "ShangAndroid")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                codexView?.let {
+                    if (it.canGoBack()) it.goBack() else closeCodex()
+                    return
+                }
                 webView.evaluateJavascript("!!(window.__shangHandleBack && window.__shangHandleBack())") {
                     if (it != "true") finish()
                 }
@@ -147,7 +171,143 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(HOME)
     }
 
+    private fun showCodex(url: String, dark: Boolean) {
+        webView.evaluateJavascript("document.documentElement.lang") { lang ->
+            if (webView.isAttachedToWindow && codexView == null) {
+                openCodex(url, dark, Locale.forLanguageTag(lang.trim('"')))
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openCodex(url: String, dark: Boolean, locale: Locale) {
+        val labels = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
+        fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
+        val ink = Color.parseColor(if (dark) "#F5F5F7" else "#111113")
+        val surface = Color.parseColor(if (dark) "#121216" else "#FFFFFF")
+        val line = Color.parseColor(if (dark) "#14FFFFFF" else "#14111113")
+        val overlay = FrameLayout(this).apply { setBackgroundColor(surface) }
+        val browser = WebView(this).apply {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            setBackgroundColor(surface)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            }
+        }
+        val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        fun item(label: Int, action: (() -> Unit)? = null) {
+            val title = action == null
+            val cell = TextView(this).apply {
+                setTextColor(ink)
+                text = labels.getString(label)
+                textSize = if (title) 15f else 13f
+                gravity = Gravity.CENTER
+                setSingleLine()
+                setPadding(dp(8), 0, dp(8), 0)
+                minWidth = dp(44)
+                if (action != null) {
+                    background = RippleDrawable(ColorStateList.valueOf(line), null, ColorDrawable(Color.WHITE))
+                    isFocusable = true
+                    setOnClickListener { action() }
+                } else {
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                }
+            }
+            toolbar.addView(cell, LinearLayout.LayoutParams(if (title) 0 else -2, -1, if (title) 1f else 0f))
+        }
+        item(R.string.codex_back) { closeCodex() }
+        item(R.string.codex_title)
+        item(R.string.codex_reload) { browser.reload() }
+        item(R.string.codex_external) {
+            val target = browser.url ?: url
+            if (isCodexPage(target)) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addCategory(Intent.CATEGORY_BROWSABLE))
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(this, labels.getString(R.string.codex_unavailable), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        // A remote document never receives ShangAndroid. Only the injected main frame
+        // knows this WebView's nonce; JS interfaces are otherwise visible in every frame.
+        val nonce = UUID.randomUUID().toString()
+        val options = JSONObject().put("nonce", nonce).put("dark", dark)
+            .put("save", labels.getString(R.string.codex_save))
+            .put("ai", labels.getString(R.string.codex_ai))
+            .put("toggle", labels.getString(R.string.codex_toggle))
+        browser.addJavascriptInterface(CodexPicker(browser, nonce), "ShangCodex")
+        browser.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                !request.isForMainFrame || !isCodexPage(request.url.toString())
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (request.isForMainFrame && !isCodexPage(request.url.toString())) {
+                    return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
+                }
+                return null
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (view === codexView && !isCodexPage(url)) closeCodex()
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (view === codexView && view.url == url && isCodexPage(url)) {
+                    options.put("origin", "https://" + Uri.parse(url).encodedAuthority)
+                    view.evaluateJavascript("($pickerScript)($options)", null)
+                }
+            }
+        }
+        codexView = browser
+        overlay.addView(toolbar, FrameLayout.LayoutParams(-1, dp(48)))
+        overlay.addView(View(this).apply { setBackgroundColor(line) },
+            FrameLayout.LayoutParams(-1, 1).apply { topMargin = dp(48) - 1 })
+        overlay.addView(browser, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(48) })
+        webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        root.addView(overlay)
+        browser.requestFocus()
+        browser.loadUrl(url)
+    }
+
+    private inner class CodexPicker(private val browser: WebView, private val nonce: String) {
+        @JavascriptInterface
+        fun sendPick(json: String) {
+            if (json.length > 131072) return
+            val pick = try {
+                JSONObject(json)
+            } catch (_: JSONException) {
+                return
+            }
+            if (pick.remove("nonce") != nonce || pick.optString("action") !in setOf("save", "ai")) return
+            val argument = JSONObject.quote(pick.toString())
+            webView.post {
+                if (browser !== codexView || browser.url?.let(::isCodexPage) != true) return@post
+                closeCodex()
+                webView.evaluateJavascript("window.__shangCodexPick($argument)", null)
+            }
+        }
+    }
+
+    private fun closeCodex() {
+        val browser = codexView ?: return
+        codexView = null
+        browser.removeJavascriptInterface("ShangCodex")
+        browser.stopLoading()
+        val overlay = browser.parent as FrameLayout
+        overlay.removeView(browser)
+        root.removeView(overlay)
+        browser.destroy()
+        webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        webView.requestFocus()
+    }
+
     override fun onDestroy() {
+        closeCodex()
         selection?.onReceiveValue(null)
         bridge.close()
         webView.removeJavascriptInterface("ShangAndroid")

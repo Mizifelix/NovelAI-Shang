@@ -125,7 +125,7 @@ test('AI: offline write, optimize, angle, style and structured character extract
 
 test('AI: malformed credentials, headers and empty provider output fail before use', () => {
   const config = preset('openai');
-  for (const baseUrl of ['file:///public', 'https://user@example.invalid', 'http://example.invalid']) {
+  for (const baseUrl of ['file:///public', 'https://user@[::1]', 'http://example.invalid']) {
     assert.throws(() => buildAIRequest({ ...config, baseUrl }, input), /HTTPS/);
   }
   assert.throws(() => buildAIRequest({ ...config, headers: '[]' }, input), /JSON headers/);

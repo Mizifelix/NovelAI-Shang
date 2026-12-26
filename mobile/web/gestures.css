@@ -1,7 +1,3 @@
-body:not([data-page=write]) #badges { display:none }
-#badges .active::before { opacity:.19 }
-#artistBadge { max-width:32vw }
-#refBadge { flex-shrink:0 }
 main { touch-action:pan-y pinch-zoom }
 main img, dialog img { -webkit-user-drag:none; user-select:none }
 dialog { overscroll-behavior:contain }
@@ -14,22 +10,25 @@ dialog.scrolled, dialog.scrolled #full { touch-action:pan-y pinch-zoom }
 #full { cursor:zoom-in }
 #detail.immersive #full { cursor:zoom-out }
 .seg, .bottom-nav, #brushes, #artistFilters { isolation:isolate; position:relative }
-:is(.seg, .bottom-nav, #brushes, #artistFilters)::before {
+:where(.seg, .bottom-nav, #brushes, #artistFilters)::before {
   content:"";
   position:absolute;
   z-index:-1;
-  inset:4px auto 4px 0;
+  inset:3px auto 3px 0;
   width:100px;
-  border-radius:12px;
+  border-radius:9px;
   pointer-events:none;
-  background:var(--solid);
-  box-shadow:0 1px 5px #0001;
+  background:var(--surface);
+  box-shadow:0 1px 3px #0002, 0 0 0 1px var(--line);
   transform-origin:left center;
   transform:var(--pill, scaleX(0));
   transition:transform 220ms var(--spring);
 }
-:is(.bottom-nav,#artistFilters)::before { border-radius:999px; background:var(--tint); box-shadow:none }
-#sources::before, #modes::before { border-radius:999px }
+.bottom-nav::before {
+  inset:auto auto 2px 0; height:2px; box-shadow:none;
+  background:linear-gradient(var(--ink),var(--ink)) center / 19% 100% no-repeat;
+}
+#artistFilters::before {background:var(--surface-2); box-shadow:none}
 @media (min-width:342px) {
   #artistFilters button[aria-pressed=true] { background:none }
 }

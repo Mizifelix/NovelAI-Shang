@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#FAF8F5">
+  <meta name="theme-color" content="#F6F6F7">
   <title data-i="brand">NovelAI-Shang 工作台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
@@ -15,16 +15,11 @@
 <body data-page="write">
   <header>
     <div class="row bar">
-      <strong class="brand"><i data-icon="flower"></i><span>Atelier</span></strong>
-      <button id="balance" title="Anlas"><i data-icon="gem"></i><span>—</span></button>
-      <button class="icon" id="theme" data-tip="theme"><i data-icon="moon"></i></button>
-      <button class="icon" id="settings" data-tip="settings"><i data-icon="gear"></i></button>
-    </div>
-    <div class="folio row">
-      <small id="folioIndex">01 · ATELIER</small><span class="hairline"></span>
-      <div id="badges" class="row">
-        <button id="artistBadge"><i data-icon="layers"></i><span data-i="artists"></span></button>
-        <button id="refBadge"><i data-icon="bookmark"></i><span></span></button>
+      <strong class="brand"><i data-icon="frame"></i><span>SHANG</span><small id="modelBadge"></small></strong>
+      <div class="row utilities">
+        <button id="balance" title="Anlas"><i data-icon="gem"></i><span>—</span></button>
+        <button class="icon" id="theme" data-tip="theme"><i data-icon="moon"></i></button>
+        <button class="icon" id="settings" data-tip="settings"><i data-icon="gear"></i></button>
       </div>
     </div>
   </header>
@@ -36,10 +31,9 @@
           <canvas id="mask" hidden></canvas>
         </div>
         <div id="cover">
-          <small id="caption" data-i="sample"></small>
-          <button data-import><i data-icon="plus"></i><span data-i="import"></span></button>
+          <small id="caption"></small>
+          <button id="chooseBase" aria-haspopup="dialog"><i data-icon="plus"></i><span data-i="importBase"></span></button>
         </div>
-        <small class="spine" aria-hidden="true">創作ノート</small>
         <div class="row" id="mediaBar">
           <button id="changeImage" hidden><i data-icon="image"></i><span data-i="change"></span></button>
           <button id="expand" data-tip="expand"><i data-icon="expand"></i><span data-i="zoom"></span></button>
@@ -56,6 +50,11 @@
       </div>
     </section>
     <section id="write">
+      <div id="badges" class="row">
+        <button id="artistBadge"><i data-icon="layers"></i><span data-i="artists"></span></button>
+        <button id="quicktagShortcut"><i data-icon="library"></i><span data-at="codex"></span></button>
+        <button id="refBadge"><i data-icon="bookmark"></i><span></span></button>
+      </div>
       <article class="glass editor">
         <div class="seg row" id="polarity">
           <button data-for="ai" class="active"><i data-icon="bot"></i><span data-i="ai"></span></button>
@@ -126,7 +125,9 @@
         <button data-source="artists" class="active"><i data-icon="layers"></i><span data-i="artists"></span></button>
         <button data-source="references"><i data-icon="bookmark"></i><span data-i="refs"></span></button>
       </div>
-      <div id="artists"></div>
+      <div id="artists">
+        <button id="openQuicktagBtn" class="primary"><i data-icon="library"></i><span data-at="codex"></span></button>
+      </div>
       <div id="references" hidden></div>
     </section>
     <section id="edit" hidden>
@@ -289,6 +290,7 @@
   <dialog id="picker">
     <div class="row spread"><h2 data-i="change"></h2><button class="icon" data-close data-tip="close"><i data-icon="close"></i></button></div>
     <div class="cols">
+      <button id="pickReference"><i data-icon="bookmark"></i><span data-i="reference"></span></button>
       <button id="fromGallery"><i data-icon="image"></i><span data-i="library"></span></button>
       <button data-import><i data-icon="plus"></i><span data-i="pickPhoto"></span></button>
     </div>
