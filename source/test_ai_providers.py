@@ -1606,10 +1606,54 @@ class OfflineTests(OfflinePromptTests):
         self.assertEqual(resolve_auto_profile(profile, {})['protocol'], 'gemini')
         self.assertEqual(resolve_auto_profile(self.profile, {'endpoint_types':['gemini']})['protocol'], 'gemini')
 
+    def test_manga_bubble_schema_bounds_and_atomic_validation(self):
+        from ai_providers import MANGA_BUBBLE_TYPES, manga_bubble_schema, validate_manga_bubbles
+        shape = manga_bubble_schema()['schema']['properties']['bubbles']
+        self.assertEqual((shape['minItems'], shape['maxItems']), (1, 3))
+        self.assertEqual(len(shape['items']['properties']['type']['enum']), 10)
+        bubble = dict(type='round', text='近一点！', subtext='', x=.8, y=.2, w=.3, h=.2,
+                      tail_x=0, tail_y=1, vertical=True)
+        self.assertEqual(set(shape['items']['required']), set(bubble))
+        for kind in MANGA_BUBBLE_TYPES:
+            response = {'bubbles': [dict(bubble, type=kind)]}
+            self.assertEqual(validate_manga_bubbles(response, 'zh'), response)
+        bad = [dict(bubble, **{k: v}) for k in ('x', 'y', 'w', 'h', 'tail_x', 'tail_y')
+               for v in (-.001, 1.001, True, '0.4', float('nan'), float('inf'))]
+        bad += [dict(bubble, type='script'), dict(bubble, type='sfx'), dict(bubble, w=0),
+                dict(bubble, h=0), dict(bubble, vertical=1), dict(bubble, text='  '),
+                dict(bubble, subtext=None), dict(bubble, unknown=1), {}, None]
+        for response in [None, {}, {'bubbles': []}, {'bubbles': [bubble] * 4},
+                         *({'bubbles': [bubble, item]} for item in bad)]:
+            with self.subTest(response=response), self.assertRaises(ValueError):
+                validate_manga_bubbles(response, 'dual')
+
+    def test_manga_bubbles_subscription_uses_capped_response_and_stops_on_truncation(self):
+        client = self.api.chatgpt = ChatGPTClient(self.api.store, lambda data: data)
+        client.state.update(active='account', profiles=[dict(client_id='account')])
+        client.models['account'] = [dict(slug='model', image_input=True, modes=['default'],
+                                         efforts=['default', 'low', 'high'], speeds=['default'])]
+        state = dict(active='chatgpt', profiles={'chatgpt': dict(model='model', profile_id='account')})
+        image = dict(kind='image', mime='image/jpeg', data='YWJj')
+        truncated = reply_stream('responses', '{"bubbles":[', 'max_output_tokens')
+        with (patch.object(self.api, 'workspace_state', return_value=state),
+              patch.object(client, '_token', return_value='offline'),
+              patch.object(client, '_open', return_value=truncated) as wire,
+              self.assertRaisesRegex(AIReplyError, '气泡回复不完整')):
+            self.api.suggest_manga_bubbles('image:fixture', [image], 'hidden1, 轻喜剧', 'zh', PURE_FILTER)
+        wire.assert_called_once()
+        payload = wire.call_args.args[1]
+        self.assertEqual(payload['text']['format']['name'], 'manga_bubbles')
+        self.assertEqual(payload['reasoning'], {'effort': 'low'})
+        self.assertEqual(payload['max_output_tokens'], 512)
+        self.assertNotIn('hidden1', json.dumps(payload))
+        self.assertEqual(wire.call_args.kwargs['send_filter'], PURE_FILTER)
+
     def test_image_task_budgets_no_dialog_settings_or_duplicate_folders(self):
+        from ai_providers import manga_bubble_schema
         from image_naming import title_schema, organization_schema, character_sort_schema
         high = {'mode':'enabled','effort':'high','speed':'priority'}
-        for schema, limit in ((title_schema(),160), (organization_schema(),240), (character_sort_schema(),240)):
+        for schema, limit in ((title_schema(),160), (organization_schema(),240), (character_sort_schema(),240),
+                              (manga_bubble_schema(),512)):
             for provider, model, params, expected in (
                     ('openai','gpt-5',{}, {'reasoning':{'effort':'minimal'}}),
                     ('openai','id',{'supported_reasoning_levels':['high','low','none']}, {'reasoning':{'effort':'none'}}),

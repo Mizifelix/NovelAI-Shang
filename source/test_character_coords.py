@@ -85,6 +85,50 @@ class CharacterCoordsTests(OfflinePromptTests):
             restored = app.compose_workflow(project, project['active'])
             self.assert_captions(app.build_request(restored)['parameters'], False)
 
+    def test_locked_scene_allows_only_empty_first_pin_and_coordinate_changes(self):
+        with TemporaryLibrary() as root:
+            api = app.Api(root)
+            project = api.create_workflow('漫画站位', dict(self.draft, characters=[], use_coords=False))
+            scene = project['scenes'][0]
+            self.assertTrue(scene['locked'])
+            role = dict(name='角色 1', positive='different identity', negative='', centers=[dict(x=.5, y=.5)])
+            scene['basis']['characters'].append(role)
+            scene['actions'].append(dict(positive='', negative=''))
+            scene['parameters']['use_coords'] = True
+            with self.assertRaisesRegex(ValueError, '已锁定'):
+                api.save_workflow(project)
+            role['positive'] = ''
+            api.save_workflow(project)
+            role['centers'] = [dict(x=.32, y=.67)]
+            api.save_workflow(project)
+            next_page = api.next_workflow_scene(project['id'], project['active'])
+            for frame in next_page['scenes']:
+                composed = app.compose_workflow(next_page, frame['id'])
+                self.assertTrue(frame['locked'])
+                self.assertTrue(composed['use_coords'])
+                self.assertEqual(composed['characters'][0]['centers'], role['centers'])
+            next_page['scenes'][0]['basis']['characters'][0]['name'] = '冒名'
+            with self.assertRaisesRegex(ValueError, '已锁定'):
+                api.save_workflow(next_page)
+
+    def test_coordinate_writes_survive_workflow_recomposition(self):
+        with TemporaryLibrary() as root:
+            project = app.Api(root).create_workflow('漫画站位', dict(self.draft, characters=[], use_coords=False))
+        check_ui(self, '  workflow=' + json.dumps(project) + ';' + """
+  workflowActive=true;draft=composeWorkflowDraft();
+  persist=renderCharacterCoords=renderWorkflowCharacters=renderWorkflowBasisSummary=()=>{};
+  const created=ensureCoordRole();commitCoords(created);
+  assert.equal(created,true);
+  assert.equal(ensureCoordRole(),false);
+  assert.equal(workflowScene().actions.length,1);
+  assert.equal(workflowScene().basis.characters[0].name,'角色 1');
+  assert.equal(workflowScene().parameters.use_coords,true);
+  coordRoles()[coordIndex()].centers=[gridCenter('D3')];
+  commitCoords(false);
+  assert.deepEqual(composeWorkflowDraft().characters[0].centers,[{x:.7,y:.5}]);
+  assert.deepEqual(draft.workflow.scene.basis.characters[0].centers,draft.characters[0].centers);
+""", 'prompt-chunks.js', 'prompt-core.js', 'workflow.js', 'character-coords.js')
+
     def test_ai_reorder_rename_add_and_ignore_reply_coordinates(self):
         check_ui(self, """
   const a=[{x:.23,y:.67},{x:.7,y:.3}], b=[{x:0,y:1}];

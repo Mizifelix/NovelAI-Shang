@@ -6,24 +6,27 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 在 Windows 上看图改词、排分镜、整理图库。出门只带手机，也能用独立 Android 版写词、生图和改图。**APK 不需要电脑或扫码配对**，与通过局域网访问电脑图库的「手机端」是两种用法。
 
-**[Windows 便携版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-win-x64.zip)** · **[独立 Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-android.apk)** · [校验文件](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/SHA256SUMS.txt) · [发布页 v2.0.136-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.136-public.1)
+**[Windows 便携版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-win-x64.zip)** · **[独立 Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-android.apk)** · [校验文件](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/SHA256SUMS.txt) · [发布页 v2.0.138-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1)
 
 [本版说明](docs/RELEASE_NOTES.md#简体中文) · [新手指南](docs/GETTING_STARTED.md) · [完整功能指南](docs/FEATURE_GUIDE.md) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
 
-## 本版亮点 · 2.0.136-public.1
+## Windows 版亮点 · 2.0.138-public.1
 
-- **苹果风毛玻璃与即时分块**：在「分块」末尾输入 `cat，lake,`，两种逗号或回车都能立即生成按语义着色的标签。
-- **四档看图背景**：主图、灯箱和对比视图可一键切换透明格、纯白、纯黑或柔灰，方便检查抠图边缘，不改变原图。
-- **万能 API 接入中心**：21 个平台预设、6 种协议选项、自定义请求头，本机服务可免 Key。按 `Alt+M` 从顶部筛选平台，模型按平台分卡显示，暂无模型的平台折叠在底部。
-- **AI 命名更省 Token**：命名、整理和归档使用最长边 448 px 的 JPEG 或精简正面词，按模型降低或关闭思考预算。命名预计节省 **77–96%** 的 Token，实际取决于输入和模型；桌面端反推仍保留最长边 1024 px。
-- **独立 Android APK**：手机直连所选服务，支持相册导入、AI 写词、局部重绘和图库对比。生图与云端 AI 仍需联网，分别计费。
-- **延续 2.0.135 的桌面工具**：主图直涂蒙版、导演工具省点档、拖拽角色站位、大画廊挑图与漫画工坊拼页。
+- **💬 本图加气泡**：直接在主图上拖动气泡、双击改字，按原尺寸另存为图库子图，不覆盖原图。拼页的首个模板也保留原图比例。12 组拟声词支持日文、中文或日文配中文小注。
+- **先留白，再配台词**：在「漫画构图辅助」中指定气泡位置，选择纯净无字、V5 空气泡或多格分镜。点「✨ AI 配台词气泡」会将主图或当前格图片的缩略图（长边不超过 448 px）发送给看图模型，自动贴入可编辑的气泡，可能产生 AI 费用。
+- **🎯 人物站位**：在「02 角色」、简洁模式或漫画流中打开站位画布。没有角色时自动创建第一位。可直接在主图拖动标记，参考留白虚线框或套用 8 种预设。
+- **🎭 漫画角色锁档案（Cast Bible）**：从画稿或图库图的提示词提取外貌、服装和画风，跨格继承。发现特征漂移时可一键对齐全页提示词，不重绘已有图片。精确参考锚定默认关闭，仅对当前格生效，启用后每张不同的参考图每次生图加收 5 点。
+- **左栏与主题**：常用 AI 按钮始终可见，工具面板向上展开，「删旧」留在发送行。拖动输入框上方的手柄可调至 56–130 px。浅色和深色主题分别采用暖象牙白和暖黑曜色，开关改用琥珀金配白色圆钮。
 
-## 独立 Android APK
+## 独立 Android 客户端 · 手机界面预览
 
-[`NovelAI-Shang-2.0.136-public.1-android.apk`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-android.apk)
+用手机打开 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1)，下载 `NovelAI-Shang-2.0.138-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
 
-Android 8.0 及以上：安装 APK，打开「设置」配置自己的 NovelAI 账号，需要助手时再选「API 设置」。默认不保存凭据；勾选记住后会在本机明文保存。此 APK 为调试签名版，若签名不同，不能直接覆盖安装。卸载前请先导出要保留的图片。
+![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
+
+[在线查看高清原图 · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.138-public.1/mobile/docs/previews/showcase-sheet.png)
+
+安装后，打开「设置」配置自己的 NovelAI 账号，需要助手时再选「API 设置」。默认不保存凭据；勾选记住后会在本机明文保存。此 APK 为调试签名版，若签名不同，不能直接覆盖安装。卸载前请先导出要保留的图片。
 
 ## Windows 界面语言
 
@@ -31,7 +34,7 @@ Android 8.0 及以上：安装 APK，打开「设置」配置自己的 NovelAI �
 
 ## 第一次打开 Windows 版
 
-1. 下载 [`NovelAI-Shang-2.0.136-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
+1. 下载 [`NovelAI-Shang-2.0.138-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
 2. 想先看看怎么用？点 **速览 → 从零开始**。预览示例词不需要生成图片。已有作品可以直接拖入 PNG 或 WebP，查看能读取到的画面、角色与参数。
 3. 要出图时连接自己的 NovelAI 账号。需要 AI 改词再配置助手。两者分别计费，开启自动生成前先核对点数和发送内容。[数据与隐私](docs/PRIVACY.md)
 
@@ -186,15 +189,19 @@ AI 助手支持 ChatGPT 账号、DeepSeek、Claude、Grok、Google Gemini API、
 
 谱系不改变文件夹、图片名称或提示词。点击“以此图编辑”回到对应图片工作区继续生成。
 
-## 分镜工作流
+## 📖 漫画流
 
 新建故事并设置基础画风与角色，每个镜头分别编辑场景、动作、表情和结束状态。可查看上一镜图片与提示词，选定本镜结果，再继承到下一镜。
 
 核心识别使用当前接入的 AI 分析本镜图片，返回画风与角色核心。结果可手动修改、选择对应角色、新建角色，或更换模型重新识别。故事文件夹集中保存各镜结果。
 
+在「📖 漫画拼页」中选一套模板，将图库缩略图拖入格子，或导入全部分镜。想给空格配图？选中它，点「用 NovelAI V5 为本格生图」返回分镜编辑器。默认省点档限制为 1 MP、28 步以内，**不会自动提交**。
+
+五套预设包括黑白网点、全彩日漫或条漫、热血动作、少女漫柔光和一图多格草图。可先用「纯净画面」生成不带字的画面，再回画布加对白。双击气泡编辑台词，按 `Ctrl+Z` 撤销，按 `Ctrl+Shift+Z` 重做。
+
 ## 开始使用
 
-1. 在 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.136-public.1) 下载 `NovelAI-Shang-2.0.136-public.1-win-x64.zip`。
+1. 在 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1) 下载 `NovelAI-Shang-2.0.138-public.1-win-x64.zip`。
 2. 解压并运行 `NovelAI-Shang.exe`；系统需安装 Microsoft Edge WebView2 运行时。
 3. 连接自己的 NovelAI 账号，导入图片或输入提示词。
 4. 配置 AI 接口与模型，保存常用快捷预设。
@@ -211,6 +218,23 @@ AI 助手支持 ChatGPT 账号、DeepSeek、Claude、Grok、Google Gemini API、
 <summary><strong>近期桌面更新</strong></summary>
 
 此前 2.0.50～2.0.70 的更新包括：AI 自定义技能、零额度全角色识别与三按钮整理、？速览与图库联动缩放、小说生图、全链路过滤，以及任意第三方中转站自动识别模型与协议。详见更新记录。
+
+### 2.0.137-public.1
+
+- **普通模式下能看到更多对话**：左栏记录区在默认布局下约高 338 px，占助手面板约 55.8%，是上一版的 3.38 倍。「快捷词」和「创作工具」默认收起，「开新删旧」移到发送行。拖动输入框上方的分隔条调高，双击复位。
+- **📖 漫画流**：在分镜编排和拼页画布之间切换。14 套日系模板支持从右往左或从左往右阅读。选中一格即可横切、纵切或斜切，拖动分隔柄微调比例。
+- **逐格准备 NovelAI V5 画稿**：提供 5 套漫画风格预设。「纯净画面」默认开启，用提示词减少乱码，方便后期补对白。按格子比例自动选取宽高均为 64 px 倍数的尺寸，核对提示词和点数后再生成。
+- **气泡与排字**：10 种 SVG 气泡与文字样式，含拟声词。拖动四角缩放、顶部旋转、金色尾尖指向任意方向。支持竖排、横排、描边、不透明度、图层排序和撤销重做。
+- **保存与导出**：Windows 版在本机 SQLite 中保存分格、图片位置和气泡。可按 1×、2× 或 3× 导出 PNG，也可直接存入图库。拼页本身不扣生图点数。
+
+### 2.0.136-public.1
+
+- **苹果风毛玻璃与即时分块**：在「分块」末尾输入 `cat，lake,`，两种逗号或回车都能立即生成按语义着色的标签。
+- **四档看图背景**：主图、灯箱和对比视图可一键切换透明格、纯白、纯黑或柔灰，方便检查抠图边缘，不改变原图。
+- **万能 API 接入中心**：21 个平台预设、6 种协议选项、自定义请求头，本机服务可免 Key。按 `Alt+M` 从顶部筛选平台，模型按平台分卡显示，暂无模型的平台折叠在底部。
+- **AI 命名更省 Token**：命名、整理和归档使用最长边 448 px 的 JPEG 或精简正面词，按模型降低或关闭思考预算。命名预计节省 **77–96%** 的 Token，实际取决于输入和模型；桌面端反推仍保留最长边 1024 px。
+- **独立 Android APK**：手机直连所选服务，支持相册导入、AI 写词、局部重绘和图库对比。生图与云端 AI 仍需联网，分别计费。
+- **延续 2.0.135 的桌面工具**：主图直涂蒙版、导演工具省点档、拖拽角色站位、大画廊挑图与漫画工坊拼页。
 
 ### 2.0.135-public.1
 

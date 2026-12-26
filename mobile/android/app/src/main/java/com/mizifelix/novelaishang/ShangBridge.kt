@@ -166,7 +166,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     @JavascriptInterface
     fun setSystemBars(isDark: Boolean) {
         webView.post {
-            root.setBackgroundColor(Color.parseColor(if (isDark) "#12141d" else "#f8f6f1"))
+            root.setBackgroundColor(Color.parseColor(if (isDark) "#151310" else "#f8f6f1"))
             WindowCompat.getInsetsController(activity.window, root).apply {
                 isAppearanceLightStatusBars = !isDark
                 isAppearanceLightNavigationBars = !isDark

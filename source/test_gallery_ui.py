@@ -780,6 +780,8 @@ RESEARCH_CHECKS = r"""
     document.querySelector('[data-start-route="research"]').click();
     ok(/L1.*原自由反推调用 1 次.*L2.*原综合研究调用 2 次/.test(field('starterSteps')),'guide distinguishes one and two calls');
     await $('reverseResearchOpen').onclick();
+    report.researchHeight=$('reverseResearchDialog').getBoundingClientRect().height;
+    ok(report.researchHeight>=280&&$('studyClose').checkVisibility(),'large research panel with a visible close control');
     const once=$('reverseResearchRun'),one=$('studyAutoOne'),start=$('studyAutoStart'),trial=$('studyTrial');
     const strategy=$('studyStrategy'),budget=$('studyBudget'),versions=$('reverseResearchVersions');
     ok(!once.disabled&&one.disabled&&start.disabled&&trial.disabled&&field('studyAccountTip').includes('未连接 NovelAI'),
@@ -1037,18 +1039,20 @@ SEQUENCE_CHECKS = r"""
         aiChatMode=mode;renderAIChatMode();syncV2AIComposer();chat.scrollTop=0;
         checkBounds(dock);checkBounds($('chatInput'));
         if(mode==='pure_chat')continue;
-        checkBounds(launch);checkBounds(dock.querySelector('.v2-ai-quick-actions'));
+        checkBounds(dock.querySelector('.v2-ai-quick-actions'));
+        checkBounds(launch);
         const anchor=launch.getBoundingClientRect().top;
         for(const id of ['continuousOpen','novelGenOpen']){
           const button=$(id),panel=$(button.getAttribute('aria-controls'));
           button.click();await tick();
-          checkBounds(dock);checkBounds(launch);checkBounds(panel,180);
+          checkBounds(dock);checkBounds(launch);checkBounds(panel,280);
           const r=launch.getBoundingClientRect();
-          ok(Math.abs(r.top-anchor)<1.5&&r.bottom<=chat.getBoundingClientRect().bottom+1&&
+          ok(r.top<anchor&&r.bottom<=chat.getBoundingClientRect().bottom+1&&
             launch.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)),
-            'launch bar stable and uncovered '+[id,concise,innerHeight,r.top,anchor]);
+            'launch bar expands upward and remains uncovered '+[id,concise,innerHeight,r.top,anchor]);
           report.panelHeights.push(panel.clientHeight);
           button.click();await tick();
+          ok(Math.abs(launch.getBoundingClientRect().top-anchor)<1.5,"restore launch bar");
         }
       }
     }
@@ -1221,6 +1225,25 @@ def new_draft_case(root):
         case['before'] = api.revision(case[mode]['revision_id'])
     project = api.create_workflow('故事', case['before'])
     case['project'] = project
+    # Replay an actual alignment through the browser bridge, including an empty
+    # panel from before the cast was recorded.
+    cast_draft = dict(app.DEFAULT, model='nai-diffusion-5-full', positive='artist:lake, watercolor',
+                      negative='blur', characters=[dict(name='岚', positive='silver hair, blue eyes, red coat',
+                                                       negative='black hair')])
+    book = api.create_workflow('跨格', cast_draft, other)
+    book = api.next_workflow_scene(book['id'], book['active'])
+    shot, empty = book['scenes']
+    empty['locked'] = False
+    empty['basis'].update(positive='', characters=[])
+    empty['actions'] = []
+    shot['actions'][0]['positive'] = 'walking'
+    book['active'] = shot['id']
+    case['castBefore'] = api.save_workflow(book)
+    book['cast_bible'] = [dict(name='岚', identity_tags='silver hair, blue eyes', negative_tags='black hair',
+                               outfit_tags='red coat', ref_image_id=other)]
+    book['unified_style'] = dict(positive=cast_draft['positive'], negative='blur')
+    case['castAfter'] = api.save_workflow(book, align_cast='page')
+    case['castReference'] = api.precise_reference_from_image(other)
     case['builtinTags'] = BUILTIN_TAGS
     case['aiPresets'] = api.ai_state()['presets']
     case['scene'] = api.new_draft('copy', app.compose_workflow(project, project['active']))
@@ -1242,6 +1265,7 @@ class GalleryUITests(unittest.TestCase):
         self.assertEqual(data['overflow'], 0)
         self.assertGreaterEqual(data['passed'], 141)
         self.assertGreaterEqual(data['blockChecks'], 26)
+        self.assertGreaterEqual(data['stageMangaChecks'], 60)
 
     def check_reference_dom(self, rendered, page, cmd, theme, width):
         page.write_text(rendered.replace('</body>', '<script>'+REFERENCE_CHECKS+'</script></body>'), encoding='utf-8')
@@ -1373,6 +1397,16 @@ class GalleryUITests(unittest.TestCase):
                         themed = themed.replace((SOURCE/'ui'/name).read_text(encoding='utf-8'), '')
                 cmd=[*flags,'--user-data-dir='+str(root/('profile-'+theme+'-'+str(width))),
                      f'--window-size={width+frame_width},900','--virtual-time-budget=15000','--dump-dom',page.as_uri()]
+                dock = [f'--window-size={width+frame_width},{746+frame_height}' if arg.startswith('--window-size=') else arg for arg in cmd]
+                page.write_text(themed.replace('</body>', '<script>window.__chatDock=true;'+gallery_checks+'</script></body>'), encoding='utf-8')
+                result = subprocess.run(dock, capture_output=True, text=True, encoding='utf-8', timeout=120)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                match = re.search(r'<pre id="dock-result">(.*?)</pre>', result.stdout, re.S)
+                self.assertIsNotNone(match, result.stderr)
+                data = json.loads(html.unescape(match[1]))
+                print('DOM: chat dock', theme, data)
+                self.assertIsNone(data.get('error'), data)
+                self.assertEqual((data['width'], data['height'], data['errors'], data['overflow']), (width, 746, [], 0))
                 self.check_stage2_dom(themed,gallery_checks,page,cmd,theme,width)
                 self.check_reference_dom(themed,page,cmd,theme,width)
                 for height in (720, 900):
@@ -1380,8 +1414,11 @@ class GalleryUITests(unittest.TestCase):
                     self.check_sequence_dom(themed,page,sized,theme,width,height)
                 self.check_research_dom(themed,page,cmd,theme,width)
                 page.write_text(themed.replace('</body>','<script>'+gallery_checks+'</script></body>'), encoding='utf-8')
-                # Allow for slow CI CPUs without extending Chrome's virtual-time budget.
-                result=subprocess.run(cmd,capture_output=True,text=True,encoding='utf-8',timeout=180)
+                # The full interaction page runs >8,000 checks. Isolate its local
+                # storage from the dock/sequence pages and allow all queued UI timers.
+                full_cmd=[('--user-data-dir='+str(root/f'full-{theme}-{width}')) if arg.startswith('--user-data-dir=')
+                          else '--virtual-time-budget=45000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
+                result=subprocess.run(full_cmd,capture_output=True,text=True,encoding='utf-8',timeout=210)
                 self.assertEqual(result.returncode,0,result.stderr)
                 match=re.search(r'<pre id="gallery-test-result">(.*?)</pre>',result.stdout,re.S)
                 self.assertIsNotNone(match,'DOM test did not finish: '+result.stderr)

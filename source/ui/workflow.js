@@ -1,5 +1,5 @@
 'use strict';
-const workflowParameterKeys = ['model','width','height','steps','scale','seed','sampler','noise_schedule','cfg_rescale','count','precise_references'];
+const workflowParameterKeys = ['model','width','height','steps','scale','seed','sampler','noise_schedule','cfg_rescale','count','precise_references','use_coords'];
 let normalDraft, workflowCharacter = 0, workflowPreviews = {}, workflowList = [];
 let workflowOutputsSerial=0, workflowPreviewsSerial=0;
 const workflowScene = () => workflow.scenes.find(s => s.id === workflow.active);
@@ -20,7 +20,9 @@ function composeWorkflowDraft() {
 function syncWorkflowDraft() {
   const s = workflowScene();
   for (const key of workflowParameterKeys) s.parameters[key] = key==='precise_references'?clone(draft[key]):draft[key];
+  if(s.cast_reference_ids)reconcileCastReferences(s);
   draft = composeWorkflowDraft();
+  if(hasMangaCast())syncCastHealth(s);
 }
 function flushWorkflow() {
   syncWorkflowDraft();
@@ -29,6 +31,203 @@ function flushWorkflow() {
   return queueDraftSave(write,'● 分镜已保存');
 }
 function workflowEdited() { syncWorkflowDraft(); persist(); }
+
+function hasMangaCast(project=workflow){
+  return !!(project.cast_bible?.length||project.unified_style?.positive||project.unified_style?.negative);
+}
+function needsCastInheritance(project){
+  const scene=project.scenes.find(s=>s.id===project.active);
+  return project.consistency_lock&&hasMangaCast(project)&&!scene.images.length&&!scene.state.trim()&&
+    [scene,...scene.actions].every(item=>!item.positive.trim()&&!item.negative.trim())&&castDrift(scene,project).length;
+}
+
+function workflowMangaItems(){
+  return workflow.scenes.flatMap((scene,i)=>scene.image_id?[{
+    id:scene.image_id,sceneId:scene.id,
+    title:[`第 ${i+1} 镜`,scene.title,sceneStatusLabel(scene),scene.state].filter(Boolean).join(' · ')
+  }]:[]);
+}
+
+const mangaLooks={
+  mono:['黑白网点日漫','manga, monochrome, greyscale, screentone, halftone dots, ink lines, clean lineart','color'],
+  color:['全彩日系漫/条漫','full color comic, vibrant anime coloring, clean lineart, dramatic lighting','monochrome'],
+  action:['热血动作分镜','dynamic angle, foreshortening, speed lines, impact frame, dramatic shading, manga',''],
+  shojo:['少女漫柔光网点','shojo manga, delicate lineart, soft screentone, sparkling highlights, emotional framing',''],
+  page:['一图多格草图（V5 原生多格）','comic page, multi-panel, sequential art','']
+};
+const mangaNoText={positive:'silent comic, no text',
+  negative:'speech bubble, gibberish text, watermark, text, dialogue, english text, japanese text, gibberish, comic border'};
+const mangaSpaceTags={
+  auto:'negative space',
+  upper_right:'off-center composition, negative space in upper right, subject on left',
+  upper_left:'off-center composition, negative space in upper left, subject on right',
+  top:'negative space at top, subject in lower half',
+  bottom:'negative space at bottom, subject in upper half',
+  sides:'negative space on both sides, centered subject'
+};
+const mangaAspects={portrait:'竖长条',landscape:'横宽幅',square:'方形',diagonal:'斜切特写',original:'当前图原比例'};
+const mangaStrategies={
+  clean:['纯净画面（禁 AI 乱码字）','留出干净背景，后期再贴矢量气泡。'],
+  blank:['V5 空气泡','请用 V5 画空白气泡，后期自行填字。'],
+  panels:['V5 多格分镜','请用 V5 在一张图中画多格，按格数排版。']
+};
+const mangaAssistDefaults={safe_space:'auto',style:'original',strategy:'clean',panel_count:4,diagonal:false};
+let manualMangaAssist={...mangaAssistDefaults,enabled:false};
+function mangaOptions(){
+  return {safe_space:$('mangaSafeSpace').value,style:$('mangaStyle').value,strategy:$('mangaStrategy').value,
+    panel_count:Number($('mangaPanelCount').value),diagonal:$('mangaDiagonal').checked};
+}
+function loadMangaAssist(options){
+  $('mangaSafeSpace').value=options.safe_space;
+  $('mangaStyle').value=options.style;
+  $('mangaStrategy').value=options.strategy;
+  $('mangaPanelCount').value=options.panel_count;
+  $('mangaDiagonal').checked=options.diagonal;
+  renderMangaAssist();
+}
+function renderMangaAssist(){
+  const stage=!$('stageMangaLayer').hidden,control=$('mangaAssistEnabled'),prompt=aiChatMode==='prompt';
+  control.checked=stage||(workflowActive?workflowScene().mangaClean!==false:manualMangaAssist.enabled);
+  control.disabled=stage;
+  const strategy=$('mangaStrategy').value,[label,note]=mangaStrategies[strategy];
+  $('mangaPanelOptions').hidden=strategy!=='panels';
+  $('mangaStrategyLabel').textContent=label;
+  $('mangaAssistStatus').textContent=!prompt?'已暂停':stage?'本图自动启用':workflowActive?'仅本镜':'普通画稿';
+  $('mangaAssistNote').textContent=prompt?note+' 随画幅调整构图，留白避开人脸。':'仅在「提示词」模式联动，专注执行与纯净对话不加词。';
+  for(const button of document.querySelectorAll('[popovertarget=mangaAssist]'))
+    button.classList.toggle('is-on',prompt&&control.checked);
+  syncCoordSafeSpace();
+}
+function mangaAspect(ratio,diagonal){
+  return diagonal?'diagonal':ratio===1?'square':ratio<1?'portrait':'landscape';
+}
+function activeMangaContext(frame=draft){
+  const scene=frame.workflow?.scene,stage=!$('stageMangaLayer').hidden;
+  if(aiChatMode!=='prompt'||(!stage&&!(scene?scene.mangaClean!==false:$('mangaAssistEnabled').checked)))return null;
+  const options=mangaOptions(),image=$('mainImage'),cell=scene?.mangaFrame;
+  const matched=cell&&cell.sceneId===scene.id&&cell.width===frame.width&&cell.height===frame.height;
+  const ratio=stage?image.naturalWidth/image.naturalHeight:matched?cell.ratio:frame.width/frame.height;
+  const aspect=stage||(matched&&cell.original)?'original':mangaAspect(ratio,matched&&cell.diagonal);
+  return {...options,ratio,aspect,panel_count:options.strategy==='panels'?options.panel_count:1,
+    diagonal:options.strategy==='panels'?options.diagonal:aspect==='diagonal'};
+}
+function mangaBubbleHint(cell){
+  const image=$('mainImage'),ratio=cell?cell.ratio:image.naturalWidth/image.naturalHeight;
+  const aspect=cell&&!cell.original?mangaAspect(ratio,cell.diagonal):'original';
+  const label=id=>DeskI18n.original($(id).selectedOptions[0]);
+  return [mangaAspects[aspect]+' '+ratio.toFixed(3)+':1',label('mangaSafeSpace'),label('mangaStyle'),'避开脸部，尾尖指向说话者'].join('，');
+}
+function mangaStrategyTerms(options){
+  if(options.strategy==='blank')return {positive:'blank speech bubble, empty speech bubble, no text',
+    negative:'dialogue, text, english text, japanese text, gibberish, watermark'};
+  if(options.strategy==='panels')return {
+    positive:joinPrompts(mangaLooks.page[1],options.panel_count+' panels, '+(options.diagonal?'dynamic diagonal panels':'regular panel layout')+', silent comic, no text'),
+    negative:'speech bubble, gibberish text, watermark, text, dialogue, english text, japanese text, gibberish'};
+  return mangaNoText;
+}
+
+function mangaSuffix(scene,side,terms){
+  const owner=scene.basis||scene;
+  const known=new Set(coreAtoms([scene[side],owner[side],ownerProtectedText(owner,side)].join(', ')));
+  const added=[...new Set(terms.split(', '))].filter(word=>word&&!known.has(word));
+  return added.length?(scene[side].trim()?', ':'')+added.join(', '):'';
+}
+function renderMangaLooks(){
+  const scene=workflowScene();
+  $('mangaClean').checked=scene.mangaClean!==false;
+  const preset=scene.mangaStyle?.sceneId===scene.id&&scene.mangaStyle.id;
+  loadMangaAssist(scene.mangaAssist||{...mangaAssistDefaults,style:preset&&preset!=='page'?preset:'original',
+    strategy:preset==='page'?'panels':'clean',diagonal:preset==='page'});
+  for(const b of $('mangaStylePresets').children)
+    b.setAttribute('aria-pressed',String(scene.mangaStyle?.sceneId===scene.id&&scene.mangaStyle.id===b.dataset.mangaStyle));
+}
+function applyMangaLook(id){
+  const scene=workflowScene(),style=mangaLooks[id],added={id,sceneId:scene.id};
+  scene.mangaClean=$('mangaClean').checked;
+  scene.mangaAssist=mangaOptions();
+  const protection=mangaStrategyTerms(scene.mangaAssist);
+  // Keep the panel count and cut off the editable preset; returning from a
+  // different layout may change both before the actual request.
+  if(scene.mangaAssist.strategy==='panels')protection.positive=mangaNoText.positive;
+  for(const side of ['positive','negative']){
+    // Only replace our own intact suffix; keep user edits, locked bases and all actors.
+    const old=scene.mangaStyle?.sceneId===scene.id&&scene.mangaStyle[side];
+    if(old&&scene[side].endsWith(old))scene[side]=scene[side].slice(0,-old.length);
+    const terms=style?style[side==='positive'?1:2]:'';
+    const clean=scene.mangaClean?(id==='color'&&side==='negative'&&scene.mangaAssist.strategy==='clean'?
+      'speech bubble, text, '+protection.negative:protection[side]):'';
+    added[side]=mangaSuffix(scene,side,joinPrompts(terms,clean));
+    scene[side]+=added[side];
+  }
+  scene.mangaStyle=added;
+  workflowEdited();renderWorkflowPromptFields();renderMangaLooks();refreshPromptTags();
+}
+// Manual and AI-generated frames share this immutable dispatch snapshot. Recompose
+// both fields from the same scene so the backend can verify the locked basis.
+function mangaRequestDraft(frame,context=activeMangaContext(frame)){
+  if(!context)return frame;
+  const result=clone(frame),scene=result.workflow?.scene,style=mangaLooks[context.style];
+  const terms=mangaStrategyTerms(context);
+  const aspect=context.aspect==='original'?mangaAspect(context.ratio,false):context.aspect;
+  const layout={portrait:'vertical composition',landscape:'wide composition',square:'square composition',diagonal:'dynamic angle, close-up'};
+  const prompt={
+    positive:[mangaSpaceTags[context.safe_space],'unobstructed face',layout[aspect],style?.[1],terms.positive].filter(Boolean).join(', '),
+    negative:style?joinPrompts(style[2],terms.negative):terms.negative
+  };
+  for(const side of ['positive','negative']){
+    const owner=scene||result;
+    owner[side]+=mangaSuffix(owner,side,prompt[side]);
+    if(scene)result[side]=joinPrompts(scene.basis[side],scene[side]);
+  }
+  return result;
+}
+function mangaFrameSize(ratio,economy){
+  // Search the complete legal grid; break equal-aspect ties by pixel count.
+  let best=Infinity,area=0,size;
+  for(let width=64;width<=2048;width+=64)for(let height=64;height<=2048;height+=64){
+    const pixels=width*height;
+    if(economy&&pixels>1048576)continue;
+    const distance=Math.abs(Math.log(width/height/ratio));
+    if(distance<best||(distance===best&&pixels>area)){
+      best=distance;area=pixels;size={width,height};
+    }
+  }
+  return size;
+}
+function showMangaScenes(){
+  showLineageEditor();
+  closeEditorOverlays();
+  document.body.classList.remove('focus-editor','ai-hidden');
+  $('toggleAI').setAttribute('aria-pressed','true');
+  showLeftPanel('story');
+  document.querySelector('.editor-scroll').scrollTop=0;
+}
+async function editMangaFrame(sceneId,index,ratio,economy,cell){
+  if(!workflowActive){
+    if(sceneId)throw Error('请先切回此格所属漫画流');
+    if(await flush()===false)throw Error('画稿未保存，未新建漫画流');
+    const project=await api.create_workflow(DeskI18n.translate('漫画拼页'),clone(draft),null);
+    await enterWorkflow(project,false);
+    sceneId=project.active;
+  }
+  const project=workflow;
+  if(!sceneId)sceneId=await nextWorkflowScene();
+  if(!project.scenes.some(s=>s.id===sceneId))throw Error('对应分镜已改变，请重新打开漫画流');
+  await switchWorkflowScene(sceneId,false);
+  if(!workflowActive||workflow!==project||project.active!==sceneId)throw Error('分镜已切换，未改动其他镜头');
+  const size=mangaFrameSize(ratio,economy);
+  Object.assign(draft,size);
+  const scene=workflowScene();
+  scene.mangaFrame={sceneId,ratio,...size,diagonal:cell.diagonal,original:cell.original};
+  scene.mangaAssist={...mangaOptions(),diagonal:cell.diagonal,panel_count:Math.min(8,Math.max(2,cell.panelCount))};
+  loadMangaAssist(scene.mangaAssist);
+  if(!draft.model.startsWith('nai-diffusion-5-'))draft.model='nai-diffusion-5-full';
+  if(economy)draft.steps=Math.min(28,draft.steps);
+  workflowEdited();renderDraft();showMangaScenes();
+  if(await flush()===false)throw Error('本格设置未能保存');
+  toast(`第 ${index+1} 格 · V5 · ${size.width} × ${size.height} · 请核对提示词与点数后生成`);
+  return {projectId:project.id,sceneId};
+}
 
 async function renderWorkflowIndex() {
   workflowList = await api.workflow_index();
@@ -62,6 +261,8 @@ function renderWorkflowCharacters() {
   schedulePromptTokens();
   renderPresetUndo();
   renderCharacterSendFilter();
+  renderCharacterCoords();
+  if(hasMangaCast())syncCastHealth(s);
 }
 function renderWorkflowPromptFields() {
   const s=workflowScene();
@@ -69,7 +270,8 @@ function renderWorkflowPromptFields() {
   renderWorkflowCharacters();
 }
 function renderWorkflowTimeline() {
-  $('sceneList').innerHTML = workflow.scenes.map((s,i)=>`<button data-scene="${s.id}" class="scene-card ${s.id===workflow.active?'active':''}"><span>${String(i+1).padStart(2,'0')}</span><strong>${escapeHTML(s.title)}</strong><small>${sceneStatusLabel(s)}</small></button>`).join('');
+  $('sceneList').innerHTML = workflow.scenes.map((s,i)=>`<button data-scene="${s.id}" class="scene-card ${s.id===workflow.active?'active':''}"><span>${String(i+1).padStart(2,'0')}</span><strong>${escapeHTML(s.title)}</strong><small>${sceneStatusLabel(s)}</small><span class="cast-health"></span></button>`).join('');
+  if(hasMangaCast())workflow.scenes.forEach((scene,index)=>syncCastHealth(scene,index));
 }
 async function refreshWorkflowPreviews(local=false) {
   const projectId=workflow.id,sceneId=workflow.active,serial=++workflowPreviewsSerial;
@@ -117,7 +319,7 @@ async function refreshWorkflowPreviews(local=false) {
 function renderWorkflowEditor(){
   const s=workflowScene();
   draft = composeWorkflowDraft();
-  renderDraft(); renderWorkflowTimeline(); renderWorkflowBasisSummary(); renderWorkflowFolder();
+  renderDraft(); renderWorkflowTimeline(); renderWorkflowBasisSummary(); renderWorkflowFolder();renderMangaLooks();renderCastBible();
   $('sceneNumber').textContent = `第 ${workflow.scenes.indexOf(s)+1} 镜`;
   $('sceneTitle').value = s.title;
   $('sceneStatus').textContent = sceneStatusLabel(s);
@@ -152,6 +354,7 @@ async function enterWorkflow(project,recognize=true) {
   if(await saveEditorDraft()===false)throw Error('画稿未保存，未切换');
   const load=async()=>{
     project=await api.workflow(project.id);
+    if(needsCastInheritance(project))project=await api.save_workflow(project,null,project.active);
     if(!workflowActive){
       rememberCharacterFields();displayedSlot=null;
       normalDraft=clone(draft);
@@ -162,6 +365,7 @@ async function enterWorkflow(project,recognize=true) {
     restoreWorkflowAI(recognize);
   };
   await queueDocumentWrite(load);
+  showMangaScenes();
   $('workflowToggle').textContent = '返回普通画稿';
   $('reuseBtn').textContent = '设为本镜'; $('inspectReuse').textContent = '设为本镜图片';
   await api.set_workflow_mode(true,workflow.id);
@@ -172,8 +376,10 @@ async function leaveWorkflow() {
   if(await saveEditorDraft()===false)throw Error('分镜未保存，未切换');
   await api.set_workflow_mode(false,workflow.id);
   workflowActive = false; draft = normalDraft;
+  loadMangaAssist(manualMangaAssist);
   document.body.classList.remove('workflow-on');
-  $('workflowToggle').textContent = '分镜工作流';
+  $('workflowToggle').textContent = '漫画流';
+  if(chatLeftTab==='story')showLeftPanel('chat');
   $('reuseBtn').textContent = '载入 ↗'; $('inspectReuse').textContent = '载入这张图';
   $('archiveFolder').disabled = false; $('newFolderBtn').disabled = false;
   renderDraft(); renderFolders();
@@ -200,15 +406,15 @@ async function createWorkflow() {
     toast('故事已创建 · 已继承核心与可变提示词');
   } finally { $('createWorkflow').disabled = false; }
 }
-async function switchWorkflowScene(id) {
+async function switchWorkflowScene(id,recognize=true) {
   if(workflow.active===id)return;
   // Preserve the previous scene's live parameters; one queued project write saves both scenes.
   syncWorkflowDraft();workflow.active=id;workflowCharacter=0;
   const project=workflow,previous=()=>project.scenes[project.scenes.indexOf(workflowScene())-1];
   const before=previous(),imageId=before?.image_id;
   renderWorkflowEditor();clearImage();syncWorkflowCoreUI();
-  const saved=flush();
-  restoreWorkflowAI(true);
+  const saved=needsCastInheritance(project)?alignMangaCast(id):flush();
+  restoreWorkflowAI(recognize);
   await Promise.all([saved,renderWorkflowOutputs(true,true)]);
   // 切镜期间，前一镜可能刚插入或换图。只刷新预览，不重新选图。
   if(workflowActive&&workflow===project&&project.active===id&&(previous()!==before||before?.image_id!==imageId))
@@ -238,6 +444,7 @@ async function nextWorkflowScene() {
     await renderWorkflowOutputs(true,true);
     if(!workflowActive||workflow!==project||project.active!==nextId)return;
     $('scenePositive').focus();toast('已继承角色、画风和参数 · 填写本镜内容');
+    return nextId;
   } finally { $('nextScene').disabled = false; }
 }
 function mergeSceneOutput(scene,output) {
@@ -312,6 +519,7 @@ async function applyWorkflowPreset(preset) { return togglePreset(preset); }
 async function bindWorkflow(initial) {
   const openingSelection=gallerySelectionRevision;
   await renderWorkflowIndex();
+  bindCastBible();
   $('workflowToggle').onclick=async()=>{
     if (workflowActive) await leaveWorkflow();
     else if (workflowList.length) await enterWorkflow(await api.workflow(workflow ? workflow.id : workflowList[0].id));
@@ -324,8 +532,50 @@ async function bindWorkflow(initial) {
   $('nextScene').onclick=nextWorkflowScene;
   $('finishScene').onclick=()=>commitWorkflowOutput(true);
   $('workflowFolder').onclick=()=>api.open_folder(workflow.folder);
-  $('workflowMangaBtn').onclick=()=>openMangaStudio(workflow.scenes.flatMap((scene,i)=>
-    scene.image_id?[{id:scene.image_id,title:[`第 ${i+1} 镜`,scene.title,sceneStatusLabel(scene),scene.state].filter(Boolean).join(' · ')}]:[]));
+  $('topMangaBtn').onclick=()=>openMangaStudio();
+  $('viewerMangaBtn').onclick=()=>openMangaStudio(undefined,'',!workflowActive&&selected?{imageId:selected.id}:null);
+  $('mangaScenesView').onclick=showMangaScenes;
+  $('mangaCanvasView').onclick=()=>openMangaStudio();
+  $('workflowMangaBtn').onclick=()=>openMangaStudio(workflowMangaItems(),workflow.id);
+  $('mangaAssist').onchange=event=>{
+    const enabled=$('mangaAssistEnabled').checked,options=mangaOptions();
+    if(!workflowActive){
+      manualMangaAssist={...options,enabled:$('stageMangaLayer').hidden?enabled:manualMangaAssist.enabled};
+      renderMangaAssist();
+      return;
+    }
+    const scene=workflowScene();
+    if(event.target===$('mangaAssistEnabled'))$('mangaClean').checked=enabled;
+    scene.mangaClean=$('mangaClean').checked;
+    scene.mangaAssist=options;
+    if(scene.mangaStyle?.sceneId===scene.id&&['mangaAssistEnabled','mangaStyle','mangaStrategy'].includes(event.target.id)){
+      const id=options.style==='original'?(options.strategy==='panels'?'page':null):options.style;
+      applyMangaLook(id);
+    }else{
+      workflowEdited();renderMangaAssist();
+    }
+  };
+  $('mangaStylePresets').replaceChildren(...Object.entries(mangaLooks).map(([id,[name,terms]])=>{
+    const b=document.createElement('button');
+    b.type='button';b.className='quiet';b.dataset.mangaStyle=id;b.textContent=name;b.title=terms;
+    b.onclick=()=>{
+      $('mangaStyle').value=id==='page'?'original':id;
+      if(id==='page'){
+        $('mangaStrategy').value='panels';
+        $('mangaDiagonal').checked=true;
+      }else if(workflowScene().mangaStyle?.id==='page')$('mangaStrategy').value='clean';
+      applyMangaLook(id);
+    };
+    return b;
+  }));
+  $('mangaClean').onchange=()=>{
+    const s=workflowScene();
+    applyMangaLook(s.mangaStyle?.sceneId===s.id?s.mangaStyle.id:null);
+  };
+  $('mangaGenerateFrame').onclick=()=>{
+    if(imageEdit||editLoading)return toast('请先退出改图，再生成本格',true);
+    return generate(1);
+  };
   $('previousImageBtn').onclick=async()=>{const i=workflow.scenes.findIndex(s=>s.id===workflow.active);await selectImage(workflow.scenes[i-1].image_id);toast('正在查看上一镜 · 当前编辑分镜不变');};
   for (const [id,key] of [['sceneTitle','title'],['scenePositive','positive'],['sceneNegative','negative'],['sceneState','state']]) {
     $(id).oninput=()=>{

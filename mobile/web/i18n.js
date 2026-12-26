@@ -104,8 +104,8 @@ const labels = {
   calls: ['次请求', 'requests', '回のリクエスト'],
   upConfirm: ['放大将产生多次付费请求，继续吗？', 'Upscaling needs several paid requests. Continue?', '複数回の有料リクエストで拡大しますか？'],
 
-  assistant: ['AI 助手', 'AI assistant', 'AI アシスタント'],
-  providers: ['API 设置', 'API settings', 'API 設定'],
+  assistant: ['万能 AI 助手', 'AI assistant', 'AI アシスタント'],
+  providers: ['21 平台 · API 设置', 'API settings', 'API 設定'],
   describe: ['用中文描述画面、人物或想调整的细节…', 'Describe a scene, character or change…', '描きたい場面や人物、変更点を入力…'],
   optimize: ['优化', 'Refine', '改善'],
   angle: ['换视角', 'New angle', '視点変更'],
@@ -160,6 +160,7 @@ export function t(key) {
 }
 
 export function translate() {
+  document.querySelector('.brand').title = t('brand') + ' · 2.0.138'
   for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i)
   for (const el of document.querySelectorAll('[data-p]')) el.placeholder = t(el.dataset.p)
   for (const el of document.querySelectorAll('[data-tip]')) {

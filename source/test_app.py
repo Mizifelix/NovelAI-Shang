@@ -543,6 +543,68 @@ class AppTests(OfflinePromptTests):
                 self.assertFalse(list((self.root/'images').rglob('*.json')))
                 self.assertNotIn('composed_manga', self.api.activate_image_draft(iid))
 
+    def test_single_manga_export_is_a_lossless_child_of_the_archived_original(self):
+        from app import data_url
+        api = self.api
+        parent = linked_draft_fixture(api, self.data)
+        before = api.image(parent)
+        pixels = io.BytesIO()
+        Image.new('RGBA', (256, 320), (3, 8, 15, 71)).save(pixels, 'PNG')
+        encoded = data_url(pixels.getvalue())
+        with self.assertRaisesRegex(ValueError, '来源图片'):
+            api.save_composed_image(encoded, parent_id='missing')
+        children = [api.save_composed_image(encoded, '气泡成品', '成品', parent)['id'] for _ in range(2)]
+        self.assertEqual(len({parent, *children}), 3)
+        self.assertEqual(api.image(parent), before)
+        for iid in children:
+            result = api.image(iid)
+            self.assertEqual(result['snapshot'], dict(before['snapshot'], title='气泡成品', composed_manga=True))
+            self.assertEqual(result['metadata']['Comment'], self.comment)
+            with Image.open(result['path']) as child:
+                self.assertEqual((child.size, child.getpixel((0, 0))), ((256, 320), (3, 8, 15, 71)))
+                record = json.loads(child.info['NovelAI-Shang'])
+            self.assertEqual(record['snapshot'], result['snapshot'])
+            self.assertEqual(record['lineage']['parent_id'], parent)
+            branch = next(i for i in api.image_lineages()['images'] if i['id'] == iid)
+            self.assertEqual(branch['parent_id'], parent)
+
+    def test_ai_suggest_manga_bubbles_sends_only_filtered_hint_and_compact_jpeg(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        api = self.api
+        image_id = api._store.archive(fixture(size=(1920, 1088))[0], '私密原图名称')
+        api._ai.config['profiles'] = [dict(id='relay', provider='compatible', model='gpt-5.2',
+                                           base_url='https://offline.invalid')]
+        api._ai.models['relay'] = [dict(id='gpt-5.2', image_input=True)]
+        api.save_ai_workspace('image:' + image_id, dict(active='relay', profiles={
+            'relay': dict(model='gpt-5.2', options=dict(effort='high', mode='default', speed='priority'))}))
+        api.save_send_filter(dict(DEFAULT_SEND_FILTER, enabled=True, scene_negative='secret'))
+        api.save_workspace_send_filter('image:' + image_id, dict(
+            enabled=True, scene_positive='', scene_negative='', character_positive='localtag', character_negative=''))
+        bubbles = dict(bubbles=[dict(type='sfx', text='ドキッ', subtext='扑通', x=.7, y=.2,
+                                     w=.2, h=.1, tail_x=.5, tail_y=.4, vertical=False)])
+        with patch.object(api._ai, '_request', return_value=json.dumps(bubbles)) as wire:
+            for bad in [('', '', 'dual'), (image_id, '风格' * 101, 'zh'), (image_id, '', 'invalid')]:
+                with self.assertRaises(ValueError):
+                    api.ai_suggest_manga_bubbles(*bad)
+            wire.assert_not_called()
+            result = api.ai_suggest_manga_bubbles(image_id, 'secret, localtag, 星光', 'dual')
+            self.assertEqual(result, bubbles)
+            wire.assert_called_once()
+        payload = wire.call_args.args[2]
+        self.assertEqual(payload['max_tokens'], 512)
+        self.assertEqual(payload['reasoning_effort'], 'low')
+        system, message = payload['messages']
+        self.assertIn('避开脸', system['content'])
+        hint, image = message['content']
+        self.assertIn('星光', hint['text'])
+        self.assertNotRegex(hint['text'], 'secret|localtag|私密|watercolor|garden')
+        prefix, encoded = image['image_url']['url'].split(',')
+        self.assertEqual(prefix, 'data:image/jpeg;base64')
+        with Image.open(io.BytesIO(base64.b64decode(encoded))) as jpg:
+            self.assertEqual((jpg.size, jpg.mode, jpg.format), ((448, 254), 'RGB', 'JPEG'))
+            self.assertNotIn('Comment', jpg.info)
+        self.assertFalse(api.ai_history('relay', 'image:' + image_id))
+
     def test_save_composed_image_rejects_bad_inputs_before_archiving(self):
         import struct
         import zlib
@@ -2747,8 +2809,8 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(restarted.bootstrap()['draft'], original)
 
     def test_director_budget_survives_new_webview_origin(self):
-        self.assertEqual(VERSION, '2.0.136')
-        self.assertEqual(PUBLIC_VERSION, '2.0.136-public.1')
+        self.assertEqual(VERSION, '2.0.138')
+        self.assertEqual(PUBLIC_VERSION, '2.0.138-public.1')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.assertEqual(self.api.save_director_budget_mode('original'), 'original')
         with self.assertRaisesRegex(ValueError, '档位'):
@@ -2757,6 +2819,30 @@ class AppTests(OfflinePromptTests):
         self.assertEqual(restarted.bootstrap()['director_budget_mode'], 'original')
         restarted.save_director_budget_mode('saver')
         self.assertEqual(Api(self.root).bootstrap()['director_budget_mode'], 'saver')
+
+    def test_chat_dock_survives_new_webview_origin(self):
+        self.api.save_chat_dock('chatQuickToggle', 88)
+        for drawer, height in [('', 47), ('', 241), ('unknown', 48)]:
+            with self.assertRaisesRegex(ValueError, '底坞'):
+                self.api.save_chat_dock(drawer, height)
+        self.assertEqual(Api(self.root).bootstrap()['chat_dock'], dict(drawer='chatQuickToggle', height=88))
+
+    def test_manga_layout_survives_new_webview_origin(self):
+        self.assertEqual(self.api.bootstrap()['manga_language'], 'dual')
+        self.api.save_manga_language('zh')
+        with self.assertRaises(ValueError):
+            self.api.save_manga_language('other')
+        self.assertEqual(Api(self.root).bootstrap()['manga_language'], 'zh')
+        page = dict(template='impact', trees=[dict(axis='d', cut=.46, a={}, b={})],
+                    slots=[dict(id='img-1', zoom=1.3, panX=.02, flip=True, fit='contain')],
+                    bubbles=[dict(kind='oval-jp', text='你好！', tx=.42, ty=.27, angle=-31)])
+        self.api.save_manga_project('book', page)
+        other = Api(self.root)
+        self.assertEqual(other.manga_project('book'), page)
+        self.assertIsNone(other.manga_project('another'))
+        with self.assertRaisesRegex(ValueError, '工程无效'):
+            other.save_manga_project('book', {})
+        self.assertEqual(self.api.manga_project('book'), page)
 
     def test_prompt_preferences_survive_new_webview_origin(self):
         initial = self.api.bootstrap()
@@ -3770,7 +3856,7 @@ class AppTests(OfflinePromptTests):
         with self.assertRaisesRegex(ValueError,'尺寸'):build_request(d)
 
     def test_token_encrypted_roundtrip(self):
-        token='test-token-not-a-real-credential'
+        token = 'test-' + 'x' * 27
         # DPAPI needs a Windows user key store, unavailable in some isolated runners.
         try:
             crypt(token.encode())

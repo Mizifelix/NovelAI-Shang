@@ -2,7 +2,7 @@
 const DeskI18n = (() => {
   'use strict';
   const messages = new Map(), patterns = new Map(), variableFirst = [];
-  const attrs = ['title', 'aria-label', 'placeholder', 'alt', 'label', 'aria-description', 'data-points', 'data-crowd'];
+  const attrs = ['title', 'aria-label', 'placeholder', 'alt', 'label', 'aria-description', 'data-points', 'data-crowd', 'data-short'];
   const sources = new WeakMap();
   const skip = [
     'script', 'style', 'pre', 'code', '[contenteditable]', '[translate=no]', '#uiLanguage option',
@@ -76,6 +76,12 @@ const DeskI18n = (() => {
     if (original.startsWith('＋ 连接 ') && !messages.has(original)) {
       return format('＋ 连接 {0}').replace('{0}', format(original.slice(5)));
     }
+    // Manga actions wrap backend validation errors. Keep unknown provider text intact.
+    const mangaError = /^(AI 配台词失败|角色参考|对齐失败|漫画语言偏好未保存|主图读取失败|漫画未能入库|漫画已入库，刷新失败)：/.exec(original);
+    if (mangaError) {
+      const reason = original.slice(mangaError[0].length);
+      return format(mangaError[0] + '{0}').replace('{0}', () => messages.has(reason) ? format(reason) : reason);
+    }
     // The AI flow lists reference types; the editor instead shows a price or "not used".
     const types = /^精确参考 ×(\d+)（((?:角色\+画风|角色|画风|服装)(?:、(?:角色\+画风|角色|画风|服装))*)）$/.exec(original);
     if (types) {
@@ -120,6 +126,8 @@ const DeskI18n = (() => {
     const raw = source(node, attr, value);
     if (attr === 'data') {
       const el = node.parentElement;
+      // SFX samples are literal insertion choices; only their hints are UI.
+      if (el.matches('[data-sfx]')) return;
       if (el.matches('.review-source') && raw !== '查看成品') return;
       if (el.matches('.compare-prompts > div')) return;
       if (el.matches('[data-own-id] > span') && !raw.startsWith('仅整段 · ')) return;
@@ -128,11 +136,16 @@ const DeskI18n = (() => {
       if (el.matches('.chat-conversation-name') && raw !== '新对话') return;
       if (el.id === 'chunkEditTitle' && raw !== '提示词块') return;
     }
-    if (attr === 'aria-label' && node.matches('.manga-bubble') && raw !== '空白气泡') return;
-    if (attr === 'title' && (node.matches('[data-slot],.prompt-tag') ||
+    if ((attr === 'aria-description' || (attr === 'aria-label' && raw !== '空白气泡')) &&
+        node.matches('.manga-bubble')) return;
+    if (attr === 'title' && (node.matches('[data-slot]:has([translate=no]),.prompt-tag') ||
         (node.matches('[data-own-id],[data-roll-image]') && !/(^|\n)无独立画风词/.test(raw)))) return;
     let shown;
-    if (language !== 'zh-CN' && attr === 'data' && node.parentElement.matches('#aiQuickTiers,.ai-switch-tier')) {
+    if (language !== 'zh-CN' && attr === 'title' && node.matches('.cast-health') && raw.includes(' · ')) {
+      // Drift rows contain character names and prompt tags, not just interface text.
+      shown = raw.replace(/^(?:画风|角色 \d+)(?= · )/gm, format)
+                 .replace(/(?<= · )(?:角色|冲突：.+)$/gm, format);
+    } else if (language !== 'zh-CN' && attr === 'data' && node.parentElement.matches('#aiQuickTiers,.ai-switch-tier')) {
       shown = raw.split(' · ').map(tier => /^(高|关闭)$/.test(tier) ? format('推理档位 ' + tier) : translate(tier)).join(' · ');
     } else if (language !== 'zh-CN' && /^(高|关闭)$/.test(raw) &&
         (attr === 'data' ? node.parentElement : node).matches('[data-effort], #chatReasoningEffort, #chatReasoningEffort option')) {

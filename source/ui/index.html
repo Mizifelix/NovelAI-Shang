@@ -16,7 +16,7 @@
   </div>
   <div id="mobileMoreMenu" popover="auto" role="group" aria-label="工作台与设置"></div>
   <div class="topbar-left"><div class="brand"><span class="brand-mark">S</span><strong>NovelAI-Shang 工作台</strong></div><nav class="lineage-major-tabs" aria-label="客户端大类"><button id="lineageEditorTab" class="active" aria-pressed="true">编辑工作台</button><button id="lineageBrowseTab" aria-pressed="false">图谱系</button></nav><label class="advanced-prompts-toggle" title="开启后显示画风/角色核心词与🔒锁定、词块与完整导出；关闭后原有核心仍参与生图且不受锁定拦截。精确参考独立在「参考图」，发送过滤在「总过滤」"><input id="advancedPromptsToggle" type="checkbox" role="switch" aria-label="核心锁定"><span class="advanced-prompts-track" aria-hidden="true"></span><span>核心锁定</span></label><label class="advanced-prompts-toggle concise-mode-toggle" title="界面更清爽、右边看图更大，同时保留了 NovelAI 的全套核心能力（画师串、精确参考、图生图、局部重绘、导演工具、2×放大、角色站位、连续/小说出图与反推）。关闭随时切回完整普通模式，数据与任务完全互通。"><input id="conciseModeToggle" type="checkbox" role="switch" aria-label="简洁模式"><span class="advanced-prompts-track" aria-hidden="true"></span><span>简洁模式</span></label><div class="top-send-filter-group"><label class="advanced-prompts-toggle" title="总过滤独立于核心锁定；简洁模式下与左侧审查过滤同步"><input id="topSendFilterToggle" type="checkbox" role="switch" aria-label="总过滤"><span class="advanced-prompts-track" aria-hidden="true"></span><span>总过滤</span></label><button id="topSendFilterSettingsBtn" class="quiet" type="button" aria-controls="sendFilterDialog" aria-expanded="false" hidden>设置</button></div></div>
-  <div class="top-actions" role="group" aria-label="工作台与账号"><button id="toggleAI" class="quiet" type="button" aria-pressed="true">AI 助手</button><button id="workflowToggle" class="accent-btn">分镜工作流</button><button id="importBtn" class="quiet">↥ 导入图片</button><span class="save-status" id="saveStatus">本地工作台</span><button id="mobileConnectBtn" type="button" class="quiet" aria-controls="mobileConnectDialog" aria-haspopup="dialog" title="开启/管理手机与安卓端扫码直连">📱 手机端</button><button id="appGuideBtn" aria-label="功能速览与从零开始" class="quiet app-guide-btn" type="button" aria-expanded="false" aria-controls="appGuidePopover" title="从零开始 · 分步定位和功能速览">？速览</button><select id="uiLanguage" title="界面语言" aria-label="界面语言" disabled>
+  <div class="top-actions" role="group" aria-label="工作台与账号"><button id="toggleAI" class="quiet" type="button" aria-pressed="true">AI 助手</button><button id="workflowToggle" class="accent-btn" aria-controls="workflowPanel workflowEditor">漫画流</button><button id="topMangaBtn" class="quiet" aria-haspopup="dialog" aria-controls="mangaStudioDialog">📖 漫画拼页</button><button id="importBtn" class="quiet">↥ 导入图片</button><span class="save-status" id="saveStatus">本地工作台</span><button id="mobileConnectBtn" type="button" class="quiet" aria-controls="mobileConnectDialog" aria-haspopup="dialog" title="开启/管理手机与安卓端扫码直连">📱 手机端</button><button id="appGuideBtn" aria-label="功能速览与从零开始" class="quiet app-guide-btn" type="button" aria-expanded="false" aria-controls="appGuidePopover" title="从零开始 · 分步定位和功能速览">？速览</button><select id="uiLanguage" title="界面语言" aria-label="界面语言" disabled>
     <option lang="zh-CN" value="zh-CN">简体中文</option>
     <option lang="ja" value="ja">日本語</option>
     <option lang="en" value="en">English</option>
@@ -48,7 +48,29 @@
 <main class="workspace">
   <aside class="left-sidebar panel" id="leftSidebar" data-tab="chat" data-workspace-pane="ai">
     <button type="button" class="workspace-pane-handle" draggable="true" data-pane-grip="ai" title="拖到另一栏交换位置 · 左右方向键调换" aria-label="拖动 AI 助手栏换位">⠿ AI 助手<span>拖动换位</span></button>
-    <nav class="segmented sidebar-tabs" role="tablist" aria-label="左侧面板"><button type="button" data-left-tab="chat" class="active" role="tab" aria-selected="true">AI 助手</button><button type="button" data-left-tab="story" id="leftStoryTab" role="tab" aria-selected="false">分镜</button></nav>
+    <div class="manga-assist-nav">
+      <nav class="segmented sidebar-tabs" role="tablist" aria-label="左侧面板"><button type="button" data-left-tab="chat" class="active" role="tab" aria-selected="true">AI 助手</button><button type="button" data-left-tab="story" id="leftStoryTab" role="tab" aria-selected="false">漫画流</button></nav>
+      <button type="button" id="mangaAssistBtn" popovertarget="mangaAssist" title="配置气泡留白、画风与防乱码策略" data-short="📖 构图辅助"><span>📖 漫画构图辅助</span></button>
+    </div>
+    <section id="mangaAssist" popover="auto" aria-label="漫画构图辅助">
+      <header><label><input type="checkbox" id="mangaAssistEnabled">📖 漫画构图辅助</label><output id="mangaAssistStatus"></output></header>
+      <label>气泡位置<select id="mangaSafeSpace">
+        <option value="auto">自动避开脸部</option><option value="upper_right">右上留白</option><option value="upper_left">左上留白</option>
+        <option value="top">顶部留白</option><option value="bottom">底部留白</option><option value="sides">双侧留白</option>
+      </select></label>
+      <label>漫画风格<select id="mangaStyle">
+        <option value="original">保持原画风</option><option value="mono">黑白网点（点阵明暗）</option>
+        <option value="color">全彩日漫</option><option value="action">热血动作</option><option value="shojo">少女柔光</option>
+      </select></label>
+      <label>出图策略<select id="mangaStrategy">
+        <option value="clean">纯净无字画面（推荐）</option><option value="blank">V5 空气泡框架</option><option value="panels">V5 原生多格分镜</option>
+      </select></label>
+      <div id="mangaPanelOptions" hidden>
+        <label>格数<select id="mangaPanelCount"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
+        <label><input type="checkbox" id="mangaDiagonal">斜切分格</label>
+      </div>
+      <small id="mangaAssistNote"></small>
+    </section>
     <section id="chatPanel" class="chat-panel">
       <div id="aiChatMode" class="segmented" role="group" aria-label="AI 对话模式">
         <button type="button" data-chat-mode="prompt" class="active" aria-pressed="true" title="根据当前画稿写提示词，沿用原有填入设置">提示词</button>
@@ -83,12 +105,12 @@
       <section class="chat-conversations" aria-label="独立对话"><div class="chat-conversation-toolbar"><button type="button" id="chatConversationToggle" class="chat-conversation-toggle" aria-expanded="false" aria-controls="chatConversationActions chatConversationList"><span id="chatCurrentConversationLabel"><span id="chatConversationTitle">新对话</span></span><span aria-hidden="true">⌄</span></button>
           <button type="button" id="chatRename" class="text-btn" title="重命名当前对话" aria-controls="chatConversationList">改名</button>
         </div>
-        <div id="chatConversationActions" class="chat-conversation-toolbar" hidden>
-          <button type="button" id="chatNewReplaceOldToggle" class="quiet chat-new-replace-toggle" role="switch" aria-checked="false" aria-label="开新窗口自动去掉旧窗口" title="开启后，点「＋」新开窗口会自动去掉上一个旧对话窗口（减少旧历史重复耗 Token）">开新删旧</button>
+        <div id="chatConversationActions" hidden>
+          <nav id="chatConversationList" class="chat-conversation-list" aria-label="选择历史对话" hidden></nav>
         </div>
-        <nav id="chatConversationList" class="chat-conversation-list" aria-label="选择历史对话" hidden></nav></section>
+      </section>
       <section id="concisePromptFeed" class="concise-prompt-feed" aria-label="本次指令与进度">
-        <header><strong>本次指令与进度</strong><span id="concisePromptContext"></span></header>
+        <header><div class="manga-assist-compact"><strong>本次指令与进度</strong><button type="button" id="conciseCoordsBtn" class="coords-quick" aria-controls="characterCoordsPanel">🎯 人物站位</button><button type="button" popovertarget="mangaAssist" title="漫画构图辅助 · 气泡留白与防乱码" data-short="📖 构图辅助"><span>📖 漫画构图辅助</span></button></div><span id="concisePromptContext"></span></header>
         <div class="concise-chat-bar">
           <select id="conciseChatPicker" aria-label="切换 AI 对话窗口"></select>
           <button type="button" id="conciseChatNew" class="quiet" title="无痕新开空白 AI 对话窗口（保留当前输入框提示词与旧窗口记录）">＋新窗</button><button type="button" id="conciseChatNewReplaceOldToggle" class="quiet chat-new-replace-toggle" role="switch" aria-checked="false" aria-label="开新窗口自动去掉旧窗口" title="开启后，点「＋」新开窗口会自动去掉上一个旧对话窗口（减少旧历史重复耗 Token）">删旧</button>
@@ -109,15 +131,17 @@
         <details><summary>返回详情</summary><div id="aiRequestTimeline"></div><div id="aiRequestUsage"></div><pre id="aiResponseText"></pre></details>
         </div>
       </section>
-      <div id="chatEmptyState" class="chat-empty-state" hidden>开始这段对话</div>
-      <div id="chatMessages" class="chat-messages" aria-label="AI 对话"></div>
+      <div id="chatLog">
+        <div id="chatEmptyState" class="chat-empty-state" hidden>开始这段对话</div>
+        <div id="chatMessages" class="chat-messages" aria-label="AI 对话"></div>
+      </div>
       <div id="aiAttachments" class="ai-attachments" hidden></div>
       <div id="v2AIActiveFlowBar" hidden>
         <span id="v2AIActiveFlowStatus"></span>
         <label id="aiUseEditSourceLabel"><input type="checkbox" id="aiUseEditSourceToggle">AI 看改图底图</label>
         <span id="aiEditVisionHint" hidden></span>
       </div>
-      <button type="button" class="quiet" id="mobileAiTools" aria-expanded="false">快捷指令 · 连续出图 · 反推 ▾</button>
+      <button type="button" class="quiet" id="mobileAiTools" aria-expanded="true">收起快捷工具 ▴</button>
       <div class="chat-controls ai-composer-tools">
         <button type="button" id="aiAttach" class="text-btn" aria-label="添加附件" title="添加附件">附件</button>
         <button type="button" id="chatFixedPrompt" class="text-btn" title="查看和编辑 AI 助手的系统提示词">系统提示词</button>
@@ -136,20 +160,25 @@
       </div>
       <div id="conciseAttachments" class="ai-attachments" aria-label="待发送附件" hidden></div>
       <div id="aiReferenceCards" aria-label="引用资料卡" hidden></div>
-      <textarea id="chatInput" aria-label="告诉 AI 画面需求" spellcheck="false" placeholder="用中文说想画什么，或哪里要改。例如：保留构图，把白天改成傍晚。"></textarea>
+      <div id="chatToolStrip" role="group" aria-label="AI 创作工具">
+        <button type="button" id="chatExampleOpen" class="quiet" aria-expanded="false" aria-controls="reversePromptPanel">示例图反推</button>
+        <div id="chatStatus" class="chat-status" role="status" aria-live="polite"></div>
+      </div>
+      <div id="chatComposerResize" role="separator" aria-label="拖动调整输入框高度，双击复位" title="拖动调整输入框高度 · 双击复位" aria-controls="chatInput" aria-orientation="horizontal" aria-valuemin="56" aria-valuemax="130" tabindex="0"></div>
+      <textarea id="chatInput" rows="2" aria-label="告诉 AI 画面需求" spellcheck="false" placeholder="用中文描述画面。如：保留构图，改成傍晚。"></textarea>
       <button type="button" id="chatInputClear" aria-label="清空 AI 输入" title="只清空文字，保留附件">清空</button>
-      <div id="chatStatus" class="chat-status" role="status" aria-live="polite"></div>
       <button type="button" id="aiWorkspaceRetry" class="quiet" hidden>重试加载 AI 工作区</button>
       <button type="button" id="chatManualApply" class="quiet" hidden>填入对应任务</button>
       <div class="chat-send-row">
         <button type="button" id="chatSend" class="primary" title="Ctrl+Enter" disabled>发送并替换提示词</button>
         <button type="button" id="chatNew" class="quiet" title="新建对话" aria-label="新建对话">＋ 新建对话</button>
+        <button type="button" id="chatNewReplaceOldToggle" class="quiet chat-new-replace-toggle" role="switch" aria-checked="false" aria-label="开新窗口自动去掉旧窗口" title="开启后，点「＋」新开窗口会自动去掉上一个旧对话窗口（减少旧历史重复耗 Token）">删旧</button>
       </div>
     </section>
 
 
   <section id="workflowPanel" class="workflow-panel">
-    <div class="panel-heading"><h2>故事分镜</h2><button id="newWorkflow" class="text-btn">＋ 新故事</button></div>
+    <div class="panel-heading"><h2>📖 漫画流</h2><button id="newWorkflow" class="text-btn">＋ 新故事</button></div>
     <select id="workflowSelect" aria-label="选择故事"></select>
     <nav id="sceneList" class="scene-list" aria-label="分镜列表"></nav>
     <section class="previous-card">
@@ -159,7 +188,7 @@
       <details><summary class="record-label">上一镜提示词</summary><div id="previousPrompts" class="previous-state"></div></details>
     </section>
     <div class="workflow-actions"><button id="finishScene" class="quiet">本镜定稿</button><button id="nextScene" class="accent-btn">＋ 下一镜</button><button id="workflowFolder" class="text-btn">故事文件夹 ↗</button></div>
-    <button id="workflowMangaBtn" class="quiet" aria-haspopup="dialog" aria-controls="mangaStudioDialog">📖 漫画/分镜预览</button>
+    <button id="workflowMangaBtn" class="quiet" aria-haspopup="dialog" aria-controls="mangaStudioDialog">📖 导入全部已出图分镜</button>
   </section>
   </aside>
   <div id="leftDivider" class="workspace-divider" role="separator" aria-orientation="vertical" aria-label="调整左侧宽度" title="拖动调整宽度 · 双击复位" tabindex="0"></div>
@@ -300,13 +329,45 @@
       <span id="draftContextTag" class="draft-context-tag">独立新画稿</span>
     </div>
     <section id="workflowEditor" class="workflow-editor">
+      <nav class="manga-views" aria-label="漫画流视图">
+        <button id="mangaScenesView" type="button" aria-pressed="true" aria-controls="workflowPanel">分镜编排<span>（逐格生图）</span></button>
+        <button id="mangaCanvasView" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="mangaStudioDialog">📖 漫画拼页画布<span>（调框与气泡）</span></button>
+      </nav>
       <div class="workflow-heading"><span id="sceneNumber" class="counter">第 1 镜</span><input id="sceneTitle" aria-label="分镜名称" placeholder="分镜名称"><span id="sceneStatus" class="counter">草稿</span></div>
+      <details id="mangaCastBible">
+        <summary>🎭 漫画角色锁档案 <small>Cast Bible</small> <span id="mangaCastHealth" class="cast-health"></span></summary>
+        <div class="cast-tools">
+          <label class="advanced-prompts-toggle"><input id="mangaConsistencyLock" type="checkbox" role="switch" checked><span class="advanced-prompts-track" aria-hidden="true"></span>跨格继承 · AI 连贯</label>
+          <select id="mangaCastSource" aria-label="提取档案来源">
+            <option value="frame">本格画稿</option><option value="draft">普通画稿</option><option value="gallery">图库选中图</option>
+          </select>
+          <button type="button" id="mangaCastLock" class="accent-btn">🔒 从当前画稿/图库锁定角色档案与画风</button>
+        </div>
+        <p>从提示词本地提取，重新提取将替换档案。新格和空格自动继承；重名按顺序匹配。</p>
+        <div class="cast-fields">
+          <label>统一画风 · 画师串头<textarea id="mangaCastStylePositive" rows="2" placeholder="artist:…, manga, clean lineart"></textarea></label>
+          <label>统一默认负面词<textarea id="mangaCastStyleNegative" rows="2" placeholder="blurry, watermark"></textarea></label>
+        </div>
+        <div id="mangaCastActors"></div>
+        <div class="cast-tools">
+          <button type="button" id="mangaCastAdd" class="quiet">＋ 添加角色档案</button>
+          <button type="button" id="mangaCastAlign" class="accent-btn">🔧 一键对齐全页角色与画风</button>
+        </div>
+        <p>对齐会补全整个漫画流的角色与画风词，保留分镜内容，不会重绘已出图。</p>
+        <label class="cast-reference advanced-prompts-toggle"><input id="mangaCastReference" type="checkbox" role="switch"><span class="advanced-prompts-track" aria-hidden="true"></span>参考图锚定角色 <output id="mangaCastCost"></output></label>
+        <p>仅本格 · 每张不同参考图每次生图 +5 点/张。绑定不扣点，更换绑定会关闭各格档案参考，手动精确参考另计。</p>
+      </details>
+      <section id="mangaLooks" aria-label="漫画风格">
+        <header><strong>NovelAI V4.5 / V5</strong><label title="本镜启用左栏漫画构图辅助，按所选策略补充构图与排除词，不改变角色或锁定基础"><input type="checkbox" id="mangaClean" checked>🛡 <span id="mangaStrategyLabel">纯净画面（禁 AI 乱码字）</span></label></header>
+        <div id="mangaStylePresets" role="group" aria-label="一键附加漫画风格"></div>
+        <div class="manga-frame-job"><output id="mangaFrameInfo"></output><button type="button" id="mangaGenerateFrame" class="accent-btn" title="按当前模型和本格尺寸生成 1 张，可能扣点；请先核对预计点数">生成本格 · 1 张</button></div>
+      </section>
       <button id="basisBtn" class="basis-summary"><strong id="basisLabel">🔒 角色基础与画风已锁定</strong><span id="basisSummary"></span><small>查看基础 ↗</small></button>
       <section class="workflow-scene-input"><div class="section-heading"><h2>本镜场景 · 构图</h2></div><div class="prompt-grid">
         <div class="prompt-parts"><label class="prompt positive"><span>正面<button type="button" class="copy" data-copy="scenePositive">复制</button></span><textarea id="scenePositive" spellcheck="false" placeholder="地点、时间、镜头…"></textarea></label></div>
         <div class="prompt-parts"><label class="prompt negative"><span>负面<button type="button" class="copy" data-copy="sceneNegative">复制</button></span><textarea id="sceneNegative" spellcheck="false" placeholder="本镜排除…"></textarea></label></div>
       </div></section>
-      <section class="workflow-action-input"><div class="section-heading"><h2>本镜动作 · 表情</h2><button id="workflowAddCharacter" class="text-btn">管理角色 ↗</button></div><div id="workflowCharacterTabs" class="character-tabs"></div><div class="prompt-grid">
+      <section class="workflow-action-input"><div class="section-heading"><h2>本镜动作 · 表情</h2><button id="workflowCoordsBtn" type="button" class="coords-quick" aria-controls="characterCoordsPanel">🎯 人物站位</button><button id="workflowAddCharacter" class="text-btn">管理角色 ↗</button></div><div id="workflowCharacterTabs" class="character-tabs"></div><div class="prompt-grid">
         <div class="prompt-parts"><label class="prompt positive"><span>角色正面<button type="button" class="copy" data-copy="actionPositive">复制</button></span><textarea id="actionPositive" spellcheck="false" placeholder="动作、表情、临时服饰…"></textarea></label></div>
         <div class="prompt-parts"><label class="prompt negative"><span>角色负面<button type="button" class="copy" data-copy="actionNegative">复制</button></span><textarea id="actionNegative" spellcheck="false" placeholder="本镜角色排除…"></textarea></label></div>
       </div></section>
@@ -321,10 +382,14 @@
       
     </section>
     <section class="character-section">
-      <div class="section-heading"><h2><span class="section-number">02</span>角色</h2><div class="inline-actions"><button id="removeCharacter" class="text-btn">移出画面</button><button id="addCharacter" class="text-btn">＋ 添加</button></div></div>
+      <div class="section-heading"><h2><span class="section-number">02</span>角色</h2><button id="characterCoordsQuickBtn" type="button" class="coords-quick" aria-expanded="false" aria-controls="characterCoordsPanel">🎯 人物站位</button><div class="inline-actions"><button id="removeCharacter" class="text-btn">移出画面</button><button id="addCharacter" class="text-btn">＋ 添加</button></div></div>
       <div id="characterTabs" class="character-tabs"></div>
       <div class="character-name"><input id="characterName" placeholder="角色名称" aria-label="角色名称"><button id="characterCoordsToggle" class="quiet" type="button" aria-expanded="false" aria-controls="characterCoordsPanel">站位：AI 自动</button><button id="saveCharacter" class="text-btn">存入角色库 ↗</button></div>
       <section id="characterCoordsPanel" aria-label="角色站位" hidden>
+        <div class="coords-header">
+          <button id="stageCoordsToggleBtn" type="button" class="coords-quick" aria-pressed="false" aria-controls="stageCoordsLayer">📍 在主图上直接拖站位</button>
+          <button id="characterCoordsClose" type="button">收起</button>
+        </div>
         <div class="coords-modes">
           <button type="button" data-coords-mode="auto" aria-pressed="true">AI 自动站位</button>
           <button type="button" data-coords-mode="manual" aria-pressed="false">手动 5×5 站位</button>
@@ -332,19 +397,22 @@
         <label class="coords-reference"><input id="characterCoordsShowPreview" type="checkbox" checked>叠加当前预览图作参考</label>
         <div id="characterCoordsStage" role="group" aria-label="拖动角色锚点调整站位，按住 Shift 精调">
           <img id="characterCoordsPreview" alt="" draggable="false" hidden>
+          <div class="coords-safe-space" aria-label="💬 气泡留白区" hidden>💬 气泡留白区</div>
         </div>
         <div id="characterCoordsReadout" aria-live="polite"></div>
         <p class="panel-plain-tip">拖动彩点，或点画布给当前角色定位。默认吸附格心（如左 B3、右 D3），按住 Shift 可精调。</p>
         <div class="coords-presets">
-          <button type="button" data-layout="C3" title="当前角色居中">居中 (C3)</button>
-          <button type="button" data-layout="B3 D3" title="前两位角色 · B3 / D3">双人左右</button>
-          <button type="button" data-layout="A3 C3 E3" title="前三位角色 · A3 / C3 / E3">三人横排</button>
+          <button type="button" data-layout="B3" data-space="upper_right">左人右留白（配右上气泡）</button>
+          <button type="button" data-layout="D3" data-space="upper_left">右人左留白（配左上气泡）</button>
+          <button type="button" data-layout="C3" title="当前角色居中">单人居中</button>
+          <button type="button" data-layout="C2 C4" title="前两位角色 · C2 / C4">双人对峙</button>
+          <button type="button" data-layout="B3 D3" title="前两位角色 · B3 / D3">双人并肩</button>
+          <button type="button" data-layout="B4 D2" title="前两位角色 · B4 / D2">前景/远景</button>
+          <button type="button" data-layout="A3 C3 E3" title="前三位角色 · A3 / C3 / E3">三人站位</button>
           <button type="button" data-layout="A1 E1 A5 E5" title="前四位角色 · A1 / E1 / A5 / E5">四角展开</button>
-          <button type="button" data-layout="B4 D2" title="前两位角色 · B4 / D2">前景+远景</button>
-          <button type="button" data-layout="B3 D4" title="前两位角色 · B3 / D4">左主右辅</button>
-          <button type="button" data-layout="C2 C4" title="前两位角色 · C2 / C4">上下对峙</button>
         </div>
         <div id="characterCoordsGrid" role="group" aria-label="点选当前角色的站位"></div>
+        <button type="button" data-layout="B3 D4" title="前两位角色 · B3 / D4">微调 · 左主右辅</button>
       </section>
       <div class="prompt-grid">
         <div class="prompt-parts"><label class="prompt core-inline positive"><span>角色核心正面<button type="button" class="core-lock" id="lockcharacterCorePositive"></button></span><textarea id="characterCorePositive" spellcheck="false"></textarea></label><label class="prompt positive"><span><span class="prompt-help-caption"><span class="prompt-help-text">角色正面</span><button type="button" class="feature-help-mark" data-help-id="characterPositive" aria-label="查看角色正面说明"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.9 2.9 0 0 1 5.6 1c0 2-2.8 2.5-2.8 4"/><circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none"/></svg></button></span><button type="button" class="copy" data-copy="characterPositive">复制</button></span><textarea id="characterPositive" placeholder="外貌、服装、动作…" spellcheck="false"></textarea></label></div>
@@ -395,6 +463,35 @@
         <div class="starter-empty-actions"><button id="emptyImport" class="quiet">导入图片</button><button type="button" id="emptyStart" aria-controls="starterPane">从零开始</button></div>
       </div>
       <img id="mainImage" alt="当前图片" hidden>
+      <div id="stageCoordsLayer" role="group" aria-label="在主图上拖动人物锚点，按住 Shift 吸附格心" hidden>
+        <div class="coords-safe-space" aria-label="💬 气泡留白区" hidden>💬 气泡留白区</div>
+      </div>
+      <div id="stageMangaLayer" hidden>
+        <div id="stageMangaPage" tabindex="-1" aria-label="漫画直改 · 双击气泡改字，拖动金色尾尖指向角色">
+          <canvas id="stageMangaBase"></canvas>
+        </div>
+      </div>
+      <div id="stageMangaBar" role="group" aria-label="本图加气泡" hidden>
+        <div id="stageMangaBubbleTools"></div>
+        <div class="stage-manga-settings">
+          <select id="stageMangaFrame" aria-label="漫画外框" title="漫画外框 · 出血即画面延伸到纸边">
+            <option value="none">出血无框</option><option value="black">黑框</option><option value="double">双框</option>
+          </select>
+          <select id="stageMangaPaper" aria-label="导出底色" title="导出底色 · 默认跟随主图背景">
+            <option value="transparent">透明</option><option value="#ffffff">纯白</option>
+            <option value="#f7f2e6">米白漫画纸</option><option value="#000000">纯黑</option>
+          </select>
+          <button type="button" id="stageMangaUndo" title="撤回 Ctrl+Z">↶</button>
+          <button type="button" id="stageMangaRedo" title="重做 Ctrl+Y">↷</button>
+          <button type="button" id="stageMangaMore" aria-expanded="false" aria-controls="stageMangaBubbleTools">属性</button>
+        </div>
+        <div class="stage-manga-actions">
+          <button type="button" id="stageMangaCoordsBtn" class="coords-quick" aria-controls="characterCoordsPanel">🎯 人物站位</button>
+          <button type="button" id="stageMangaAI" title="发送 448px 缩略图给当前看图模型，可能产生 AI 费用">✨ AI 配台词气泡</button>
+          <button type="button" id="stageMangaTransfer" title="📖 带气泡转入多格拼页" data-short="📖 转入拼页"><span>📖 带气泡转入多格拼页</span></button>
+          <button type="button" id="stageMangaSave" class="primary" title="💾 另存漫画成品入图库" data-short="💾 另存入图库"><span>💾 另存漫画成品入图库</span></button>
+        </div>
+      </div>
       <div id="stageInpaintLayer" hidden>
         <div class="stage-inpaint-surface">
           <img id="stageInpaintBase" draggable="false" alt="局部重绘底图">
@@ -437,6 +534,10 @@
     <div class="image-toolbar" role="group" aria-label="查看图片、改图、载入与再次生成">
       <div class="image-edit-row">
         <span id="imageSummary">—</span>
+        <select id="stageCoordsPreset" aria-label="套用人物站位构图" hidden><option value="">套用站位…</option></select>
+        <button type="button" id="stageCoordsShortcutBtn" class="coords-quick" aria-controls="stageCoordsLayer" aria-pressed="false" title="📍 在主图上直接拖站位">📍 站位</button>
+        <button type="button" id="stageMangaToggleBtn" class="accent-btn" aria-pressed="false" aria-controls="stageMangaLayer stageMangaBar" title="原图直改 · 拖动气泡和金色尾尖，双击改字，再按一次退出">💬 本图加气泡</button>
+        <button type="button" id="viewerMangaBtn" class="quiet" aria-haspopup="dialog" aria-controls="mangaStudioDialog">📖 漫画拼页</button>
       </div>
       <button id="reuseBtn" class="accent-btn" disabled>载入 ↗</button><button type="button" id="quickRegenBtn" class="quiet" title="用当前画稿再生成 1 张；保留原张数与费用确认" aria-label="再来一张">再来<span class="viewer-detail">一张</span></button>
       <button id="previewEditBtn" type="button" class="quiet more-trigger" popovertarget="previewEditMenu" aria-controls="previewEditMenu" aria-expanded="false">改图/放大</button>
@@ -657,7 +758,7 @@
 <dialog id="stepCostDialog" class="step-cost-dialog"><div class="modal-content"><div class="modal-heading"><h2>Steps 费用对照 · 点击应用</h2><button class="close" data-close="stepCostDialog" aria-label="关闭">×</button></div><p id="stepCostContext" class="subtle"></p><div id="stepCosts" class="step-costs"></div><p class="subtle">预计点数按当前账号计算；V5 额度耗尽后按点数计费。</p></div></dialog>
 <dialog id="trashDialog" class="trash-dialog"><div class="modal-content"><div class="modal-heading"><h2>清空旧回收站</h2><button class="close" data-close="trashDialog" aria-label="关闭">×</button></div><div id="trashList" class="trash-list"></div><div class="modal-actions"><button id="emptyTrashBtn" class="quiet danger">全部永久删除</button></div></div></dialog>
 <dialog id="deleteDialog"><div class="modal-content"><div class="modal-heading"><h2 id="deleteDialogTitle">永久删除这张图片？</h2></div><p id="deleteTarget" class="delete-target"></p><div id="deletePreviewList" class="delete-preview-list"></div><p class="subtle">同时删除图片、提示词参数和缩略图，不保留副本，无法撤销。</p><div class="modal-actions"><button id="deleteCancel" class="quiet">取消</button><button id="deleteConfirm" class="primary danger-solid">永久删除</button></div></div></dialog>
-<dialog id="newWorkflowDialog"><form class="modal-content"><div class="modal-heading"><h2>新建故事</h2><button type="button" class="close" data-close="newWorkflowDialog" aria-label="关闭">×</button></div><label>故事名称<input id="workflowName" maxlength="64" required autocomplete="off"></label><label class="workflow-check"><input id="workflowFromImage" type="checkbox">用当前图片作为第 1 镜</label><p class="subtle advanced-prompts-only">核心独立保留，场景和动作分别编辑。</p><div class="modal-actions"><button id="createWorkflow" type="submit" class="primary">创建工作流</button></div></form></dialog>
+<dialog id="newWorkflowDialog"><form class="modal-content"><div class="modal-heading"><h2>新建漫画流</h2><button type="button" class="close" data-close="newWorkflowDialog" aria-label="关闭">×</button></div><label>故事名称<input id="workflowName" maxlength="64" required autocomplete="off"></label><label class="workflow-check"><input id="workflowFromImage" type="checkbox">用当前图片作为第 1 镜</label><p class="subtle advanced-prompts-only">核心独立保留，场景和动作分别编辑。</p><div class="modal-actions"><button id="createWorkflow" type="submit" class="primary">创建漫画流</button></div></form></dialog>
 <dialog id="basisDialog" class="basis-dialog"><div class="modal-content"><div class="modal-heading"><h2>本镜角色基础与画风</h2><button class="close" data-close="basisDialog" aria-label="关闭">×</button></div><div class="basis-lockbar"><span id="basisLockState"></span><button id="toggleBasisLock" class="accent-btn">解锁修改</button></div>
 <h3 class="record-label">固定画风</h3><div class="basis-preset"><select id="stylePreset" aria-label="画风预设"></select><button id="applyStylePreset" class="quiet">套用</button></div><div class="prompt-grid"><label class="prompt positive"><span>画风正面</span><textarea id="basisPositive" spellcheck="false"></textarea></label><label class="prompt negative"><span>通用负面</span><textarea id="basisNegative" spellcheck="false"></textarea></label></div>
 <h3 class="record-label">固定角色</h3><div class="basis-preset"><select id="basisCharacterSelect" aria-label="选择基础角色"></select><button id="addBasisCharacter" class="quiet">＋</button><button id="removeBasisCharacter" class="quiet">移除</button></div><div class="basis-preset"><input id="basisCharacterName" aria-label="角色名称" placeholder="角色名称"><select id="characterPreset" aria-label="角色预设"></select><button id="applyCharacterPreset" class="quiet">套用</button></div><div class="prompt-grid"><label class="prompt positive"><span>角色基础正面</span><textarea id="basisCharacterPositive" spellcheck="false"></textarea></label><label class="prompt negative"><span>角色基础负面</span><textarea id="basisCharacterNegative" spellcheck="false"></textarea></label></div><p class="subtle basis-footnote">动作在主面板填写；修改基础只影响本镜，下一镜继承。</p></div></dialog>
@@ -850,49 +951,75 @@
 </dialog>
 <dialog id="mangaStudioDialog" aria-labelledby="mangaHeading">
   <header>
-    <h2 id="mangaHeading">漫画与分镜预览工坊</h2><span>本地排版 · 0 点</span>
-    <button id="mangaClose" class="quiet" autofocus>返回 ×</button>
+    <h2 id="mangaHeading">📖 漫画流</h2>
+    <div class="segmented" role="group" aria-label="漫画流工作区">
+      <button id="mangaReturnScene" aria-pressed="false">分镜编排（逐格生图）</button>
+      <button class="active" aria-pressed="true">📖 漫画拼页画布（调框与气泡）</button>
+    </div>
+    <button class="quiet" id="mangaUndo" title="撤销 Ctrl+Z">↶ 撤销</button>
+    <button class="quiet" id="mangaRedo" title="重做 Ctrl+Shift+Z">↷ 重做</button>
+    <button id="mangaClose" class="quiet" autofocus>关闭 ×</button>
   </header>
   <aside>
-    <h3>版式</h3>
+    <h3>页面模板<select id="mangaOrder" aria-label="阅读方向"><option value="rtl">RTL 日漫 ←</option><option value="ltr">LTR →</option></select></h3>
     <div id="mangaTemplateGrid" role="group" aria-label="漫画模板"></div>
+    <h3>纸张与墨线</h3>
     <div class="manga-paper">
-      <label>底色<select id="mangaPaper"><option value="#ffffff">白纸</option><option value="#f7f2e6">暖漫纸</option><option value="#141416">黑底</option></select></label>
-      <label>页边距<input id="mangaMargin" type="range" min="0" max="160" value="48"></label>
-      <label>格间距<input id="mangaGap" type="range" min="0" max="96" value="20"></label>
-      <label>黑框<input id="mangaBorder" type="range" min="0" max="24" value="5"></label>
+      <label>底色<select id="mangaPaper"><option value="#ffffff">纯白</option><option value="#f7f2e6">米白漫画纸</option><option value="#000000">纯黑</option><option value="transparent">透明</option></select></label>
+      <label>框线<select id="mangaInk"><option value="#000000">黑</option><option value="#38383e">深灰</option><option value="#ffffff">白</option><option value="none">无框</option><option value="double">双框</option></select></label>
+      <label>页边距<input id="mangaMargin" type="range" min="0" max="48" value="28"><output></output></label>
+      <label>格间距<input id="mangaGap" type="range" min="0" max="28" value="14"><output></output></label>
+      <label>线宽<input id="mangaBorder" type="range" min="0" max="8" value="4"><output></output></label>
+      <label>斜切<input id="mangaAngle" type="range" min="-22" max="22" value="12"><output></output></label>
     </div>
-    <h3>分镜顺序 <small id="mangaCount"></small></h3>
+    <h3>拖图入格 <button class="quiet" id="mangaImport">导入全部分镜</button></h3>
     <div class="manga-append">
       <select id="mangaSource" aria-label="选择当前图库中的图片"></select>
-      <button id="mangaAppend" class="quiet">＋ 从当前图库加图</button>
+      <button id="mangaAppend" class="quiet">＋ 加图</button>
     </div>
+    <div id="mangaLibrary" aria-label="分镜与图库，拖动缩略图或点击替换选中格"></div>
+    <h3>分镜顺序 <small id="mangaCount"></small></h3>
     <div id="mangaSlotList"></div>
   </aside>
   <section class="manga-preview">
-    <div class="manga-tools">
-      <button id="mangaAddEllipse" class="quiet">＋ 椭圆对白</button>
-      <button id="mangaAddRect" class="quiet">＋ 方形旁白</button>
-      <button id="mangaAddBurst" class="quiet">＋ 尖刺喊话</button>
-      <select id="mangaDirection" aria-label="文字方向"><option value="horizontal">横排</option><option value="vertical">竖排</option></select>
-      <label>字号<input id="mangaFont" type="range" min="28" max="92" value="52"></label>
-      <label>尖角<select id="mangaTail"><option value="bl">左下</option><option value="br">右下</option><option value="tl">左上</option><option value="tr">右上</option><option value="none">无</option></select></label>
-      <button id="mangaRemoveBubble" class="quiet">删除气泡</button>
-      <textarea id="mangaBubbleText" rows="1" maxlength="360" aria-label="气泡文字" placeholder="新增或双击气泡后，在这里编辑台词。回车换行。"></textarea>
+    <div class="manga-knives" role="group" aria-label="分割与调框">
+      <button class="quiet" data-cut="y" title="✂ 横向一分为二">✂ 横切</button>
+      <button class="quiet" data-cut="x" title="✂ 纵向一分为二">✂ 纵切</button>
+      <button class="quiet" data-cut="d">✂ 斜切一刀</button>
+      <button class="quiet" id="mangaAddCell" title="⊕ 新增分镜格">⊕ 加格</button>
+      <button class="quiet" id="mangaDeleteCell" title="✕ 删除分镜格">✕ 删格</button>
+      <button class="quiet" id="mangaSwap" aria-pressed="false">⇄ 拖拽换格</button>
     </div>
     <div id="mangaViewport">
       <div id="mangaPage">
         <canvas id="mangaCanvas" aria-label="漫画拼页画布"></canvas>
         <div id="mangaHighlight" hidden></div>
+        <div id="mangaGuides"></div>
       </div>
-      <p id="mangaEmpty">还没有出图的分镜，请从左侧图库加图。</p>
+      <p id="mangaEmpty">点击格子选中 · 从左侧拖入图片，或为本格生图</p>
     </div>
-    <p>拖动画面调焦点 · 滚轮缩放 · 双击格子还原全图 · 拖动气泡定位 · 双击气泡改词</p>
+    <div class="manga-cell-tools">
+      <strong id="mangaCurrent"></strong>
+      <select id="mangaFit" aria-label="适配模式"><option value="contain">完整不裁切</option><option value="cover">填满</option></select>
+      <label>缩放<input type="range" id="mangaZoom" min=".5" max="3" step=".01"><output></output></label>
+      <button class="quiet" id="mangaFlip" aria-pressed="false">↔ 镜像</button>
+      <button class="quiet" id="mangaReset">复位</button>
+    </div>
+    <div class="manga-cell-tools">
+      <button class="quiet" id="mangaAI" title="向看图模型发送当前格的 448px 缩略图，可能产生 AI 费用">✨ AI 配台词气泡</button>
+      <button type="button" id="mangaCoordsBtn" class="coords-quick" aria-controls="characterCoordsPanel" title="回到本格编排人物站位">🎯 人物站位</button>
+      <button class="accent-btn" id="mangaGenerate">✨ 用 NovelAI V5 为本格生图</button>
+      <label><input type="checkbox" id="mangaSaver" checked>≤1MP 省点</label>
+      <span id="mangaSize"></span>
+    </div>
+    <p>拖动分隔柄调比例 · 格内拖移或滚轮缩放 · 双击复位 · 金色圆点拖尾巴</p>
   </section>
+  <aside class="manga-tools" id="mangaBubbleTools" aria-label="气泡与排字"></aside>
   <footer>
     <span id="mangaStatus" role="status"></span>
+    <label>倍率<select id="mangaScale"><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
     <label>存入<select id="mangaFolder"></select></label>
-    <button id="mangaExport" class="quiet">💾 导出高清 PNG</button>
+    <button id="mangaExport" class="quiet">导出高清 PNG</button>
     <button id="mangaSave" class="primary">📥 一键存入图库</button>
   </footer>
 </dialog>

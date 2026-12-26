@@ -201,7 +201,7 @@ body.workspace26.workspace-v2.ui-polish :is(
   #aiConnectCard :is(#aiSettings,#apiRefreshModels,#aiRecentModels button),
   #chatPanel :is(#chatNew,#chatConversationToggle,.continuous-launch,.chat-new-replace-toggle,
                  .concise-chat-bar button,.concise-mini-toggle,.concise-audit-row button,
-                 .post-review-controls button,.ai-auto-generation,.ai-composer-tools :is(button,label)),
+                 .post-review-controls button,.ai-auto-generation,.ai-composer-tools :is(button,label),#chatExampleOpen),
   .editor-actions>button,.parameters button,#characterCoordsToggle,
   #artistPanel :is(.panel-heading,.artist-search-row,.artist-actions,.artist-preview-actions) button:where(:not([data-artist-ai],#artistPreviewAI)),
   #preciseReferencePanel :is(#preciseReferenceTabs,.reference-tile-actions,.precise-reference-toolbar,
@@ -502,3 +502,230 @@ body.ui-polish .prompt-tools [data-prompt-clear].is-armed{
   color:var(--muted);background:var(--panel-2);font-size:11px;line-height:1.3
 }
 #chatInputClear:is(:hover,:focus-visible){color:var(--danger);background:var(--error-bg)}
+
+/* 对话记录与输入底坞。滚动位置仍由 chatMessages 管理。 */
+#chatLog{display:flex;flex-direction:column;flex:1 1 0;min-height:36px;min-width:0}
+#chatPanel #chatLog>:is(#chatMessages,#chatEmptyState){flex:1 1 0;min-height:0;min-width:0;overflow:auto}
+#chatPanel .chat-conversation-toolbar{flex-wrap:nowrap;min-width:0}
+#chatPanel #chatConversationToggle{white-space:nowrap}
+#chatPanel #chatConversationActions{min-width:0}
+body.concise-mode-on :is(#chatLog,#chatNewReplaceOldToggle){display:none}
+
+/* 7 条指令 + 1 个独立开关；窄列让开关占最后两列。 */
+@container (width < 160px){
+  #chatQuickActions [data-v2-ai-action=lighting]{grid-column:1/-1}
+}
+@container (160px <= width < 265px){
+  #chatPanel #chatQuickActions #v2ReplaceCleanToggle{grid-column:2/-1}
+}
+@container (160px <= width < 210px){
+  body:not(.concise-mode-on) #chatPanel #chatQuickActions #v2ReplaceCleanToggle{grid-column:1/-1}
+  body:not(.concise-mode-on) #chatPanel #chatQuickActions [data-v2-ai-action=lighting]{grid-column:1/-1}
+}
+@container (265px <= width < 500px){
+  #chatPanel #chatQuickActions #v2ReplaceCleanToggle{grid-row:auto}
+}
+@container (width >= 500px){
+  #chatPanel:lang(zh) #chatQuickActions{grid-template-columns:repeat(7,minmax(max-content,1fr)) max-content;column-gap:2px}
+}
+@container (500px <= width < 540px){
+  #chatPanel #chatQuickActions :is(button,#v2ReplaceCleanToggle){font-size:11px;padding-inline:1px}
+}
+@media(min-width:769px){
+  body.workspace26.workspace-v2.ui-polish:not(.concise-mode-on) #leftSidebar #chatPanel {
+    gap:2px;
+    & #aiChatMode{padding-block:0}
+    & #aiConnectCard{
+      display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+      align-items:center;min-width:0;gap:1px 3px;padding:0 3px
+    }
+    & #aiConnectCard>:is(#apiModelControls,#chatModelControls,#aiRecentModels,#aiSettingsDetails){grid-column:1/-1;min-width:0}
+    & #aiConnectCard:has(#aiRecentModels:not([hidden])){
+      & #aiRecentModels{grid-area:3 / 2;align-self:start;z-index:1}
+      & #aiSettingsDetails{grid-area:3 / 1 / 4 / -1;align-self:start}
+      & #aiSettingsDetails>summary{width:40%;min-height:23px;gap:2px;padding-inline:0}
+      & #aiSettingsSummary{font-size:0;letter-spacing:0;word-spacing:0}
+      & #aiSettingsSummary::before{content:'ⓘ';font-size:11px}
+      & .ai-settings-label{font-size:10px}
+    }
+    & #aiConnectCard #aiQuickSwitcherBtn{height:24px;min-height:24px;gap:2px;padding-inline:3px}
+    & #aiConnectCard #aiQuickTiers{display:none}
+    & #aiSettingsDetails>summary{min-height:21px;padding-block:0}
+    & .chat-send-row{gap:3px;flex-wrap:nowrap}
+    & .chat-send-row :is(#chatSend,#chatNew,#chatNewReplaceOldToggle){
+      padding:0 4px;height:32px;min-height:32px;font-size:11px;white-space:nowrap;text-wrap:nowrap
+    }
+    & #chatNewReplaceOldToggle{min-width:30px}
+  }
+  @container (width < 280px){
+    body.workspace26.workspace-v2.ui-polish:not(.concise-mode-on) #leftSidebar #chatPanel .chat-send-row :is(#chatSend,#chatNew,#chatNewReplaceOldToggle){
+      font-size:10.5px;padding-inline:1px;letter-spacing:-.2px
+    }
+    body:not(.concise-mode-on) #chatPanel #chatSend[data-short]{font-size:0!important}
+    body:not(.concise-mode-on) #chatPanel #chatSend[data-short]::before{content:attr(data-short);font-size:11px}
+  }
+  @container (width < 208px){
+    body:not(.concise-mode-on) #chatPanel:lang(zh) .chat-send-row :is(#chatSend,#chatNew){font-size:0!important}
+    body:not(.concise-mode-on) #chatPanel:lang(zh) #chatSend:not([data-short])::before{content:'发送并写入';font-size:11px}
+    body:not(.concise-mode-on) #chatPanel:lang(zh) #chatNew::before{content:'＋新建';font-size:11px}
+    body:not(.concise-mode-on) #chatPanel:lang(zh) #chatNew.is-replacing::before{content:'＋新删旧'}
+  }
+  #chatPanel:lang(en){
+    --chat-send:'Send';--chat-new:'＋ New';--chat-replace:'＋ Replace';--chat-delete:'Del old'
+  }
+  #chatPanel:lang(ja){
+    --chat-send:'送信';--chat-new:'＋ 新規';--chat-replace:'＋ 置換';--chat-delete:'前を削除'
+  }
+  @container (width < 380px){
+    body:not(.concise-mode-on) #chatPanel:not(:lang(zh)) .chat-send-row{
+      & button{font-size:0!important}
+      & button::before{font-size:11px}
+      & #chatSend::before{content:var(--chat-send)}
+      & #chatSend[data-short]::before{content:attr(data-short)}
+      & #chatNew::before{content:var(--chat-new)}
+      & #chatNew.is-replacing::before{content:var(--chat-replace)}
+      & #chatNewReplaceOldToggle::before{content:var(--chat-delete)}
+    }
+  }
+}
+
+/* 创作入口和快捷词直接展示。状态文字是正常布局中的一行，不与拖柄共用定位。 */
+#leftSidebar #chatPanel #mobileAiTools{display:none}
+body.ui-polish #leftSidebar #chatPanel{
+  & .v2-ai-composer{gap:2px;padding:2px 0 0}
+  & .continuous-launch-bar{gap:3px;order:-2}
+  & .continuous-launch-bar .continuous-launch{height:28px;min-height:28px;padding-block:0;border-radius:9px}
+  & #chatQuickActions{gap:2px}
+  & #chatQuickActions button{height:26px;min-height:26px;padding-block:0;border-radius:999px}
+  & #chatToolStrip{
+    display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,.9fr);
+    gap:2px;align-items:center;min-width:0;flex:none
+  }
+  & #chatToolStrip .ai-composer-tools{grid-column:1/-1;gap:2px}
+  & #chatToolStrip :is(#aiAttach,#chatFixedPrompt,#chatExampleOpen,label,.post-review-controls button){
+    min-height:26px;height:26px;gap:2px;padding:0 2px;white-space:nowrap
+  }
+  & #chatToolStrip label:has(:checked){color:var(--gold);border-color:var(--gold-line);background:var(--accent-soft)}
+  & #chatToolStrip .ai-auto-generation{grid-column:1}
+  & #chatExampleOpen{grid-column:3;min-width:0;font-size:11px}
+  &:is([data-chat-mode=pure_chat],:not(:has(#reversePromptPanel))) #chatExampleOpen{display:none}
+  & #chatToolStrip .review-gear{width:18px;flex:none;padding:0}
+  & #v2AITarget,& #chatStatus{min-width:0;font-size:10.5px;line-height:14px}
+  & #v2AITarget{grid-column:1/3;order:1}
+  & #chatStatus{order:2}
+  & #chatStatus:not(.error){
+    text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+  }
+  & #chatStatus.error{grid-column:1/-1}
+  & #chatComposerResize{
+    display:grid;place-items:center;flex:none;width:100%;height:6px;order:1;
+    background:linear-gradient(var(--line),var(--line)) center/100% 1px no-repeat;
+    touch-action:none;cursor:ns-resize;user-select:none
+  }
+  & #chatComposerResize::before{
+    content:"";width:18%;height:4px;background:var(--btn-border-strong);border-radius:4px
+  }
+  & #chatComposerResize:is(:hover,:focus-visible)::before{background:var(--gold)}
+  & #chatInput{
+    order:2;
+    field-sizing:content;resize:none;flex:none;box-sizing:border-box;
+    height:auto;min-height:var(--chat-height);max-height:130px;
+    width:100%;padding:7px 8px;line-height:20px;overflow:auto;scrollbar-width:thin
+  }
+  & #chatInput:placeholder-shown{field-sizing:fixed;height:var(--chat-height)}
+  & #chatInput:not(:placeholder-shown){padding-right:50px}
+  & :is(#chatManualApply,#aiWorkspaceRetry,.chat-send-row){order:3}
+}
+body.ui-polish:not(.concise-mode-on) #leftSidebar #chatPanel #chatToolStrip{
+  & .ai-prompt-tools{display:contents!important}
+  & .post-review-controls{grid-column:2;min-width:0}
+  &:has(#postGenReviewToggle[aria-pressed=true]){grid-template-columns:auto minmax(0,1fr) minmax(64px,.5fr)}
+  &:has(#chatStatus:empty) #v2AITarget{grid-column:1/-1}
+}
+body.ui-polish:not(.concise-mode-on) #leftSidebar #chatPanel[data-chat-mode=pure_chat] #chatToolStrip .post-review-controls{
+  grid-column:2/-1
+}
+body.ui-polish.concise-mode-on #leftSidebar #chatPanel:not([data-chat-mode=pure_chat]){
+  & #chatToolStrip{display:flex;flex-wrap:wrap;gap:2px;min-width:0}
+  & #chatToolStrip .ai-composer-tools{display:contents!important}
+  & #chatToolStrip :is(#aiAttach,.ai-composer-tools label){display:none}
+  & #chatToolStrip :is(#chatFixedPrompt,#chatExampleOpen){flex:none;padding-inline:6px}
+  & #chatToolStrip #chatStatus{flex:1 1 0}
+  & #chatToolStrip #chatStatus.error{flex-basis:100%}
+  & #reversePromptPanel[open]{display:block!important}
+  &[data-chat-mode=strict] #chatToolStrip :is(.ai-prompt-tools,#v2AITarget){display:block!important;min-width:0}
+}
+body.ui-polish.concise-mode-on #leftSidebar #chatPanel[data-chat-mode=pure_chat] #chatToolStrip{
+  grid-template-columns:minmax(0,1fr)
+}
+@container (width < 295px){
+  #chatToolStrip #aiAttach svg{display:none}
+  body.ui-polish #leftSidebar #chatPanel #chatToolStrip :is(button,label){font-size:10.5px;padding-inline:1px}
+}
+@container (width < 270px){
+  body.ui-polish:not(.concise-mode-on) #leftSidebar #chatPanel #chatToolStrip{
+    & #v2AITarget{grid-column:1}
+    & #chatStatus{grid-column:2/-1}
+    &:has(#postGenReviewToggle[aria-pressed=true]){
+      grid-template-columns:auto minmax(0,1fr);
+      & #chatExampleOpen{grid-column:1}
+      & #v2AITarget{grid-column:2}
+      & #chatStatus{grid-column:1/-1}
+    }
+  }
+}
+@container (width < 216px){
+  body.ui-polish:not(.concise-mode-on) #leftSidebar #chatPanel #chatToolStrip{
+    & .ai-auto-generation span,& #chatExampleOpen,& #postGenReviewToggle{
+      font-size:10px;letter-spacing:-.15px;word-spacing:-1px
+    }
+    & .ai-auto-generation span::before{content:none}
+  }
+}
+
+/* 窄栏图片资料的四项操作保持两排，给发送行留出空间。 */
+#leftSidebar #chatPanel:has(.ai-image-card) #chatLog{min-height:0}
+@container (width < 190px){
+  #chatPanel #aiReferenceCards .ai-image-tools{gap:2px}
+  #chatPanel #aiReferenceCards .ai-image-tools :is(select,.quiet){font-size:10px;padding:0 1px;letter-spacing:-.15px}
+  #chatPanel #aiReferenceCards .ai-image-tools select{flex-basis:50%}
+  #chatPanel #aiReferenceCards .ai-image-card .reference-notice{font-size:10px;padding-top:2px}
+}
+
+/* 从底部向上借用记录区；切换面板不再复用折叠时的输入框高度。 */
+body.workspace26.workspace-v2.ui-polish #leftSidebar #chatPanel:is(:not([data-chat-mode=pure_chat]),.concise-mode-on #chatPanel) {
+  &:has(>.v2-ai-composer>.continuous-panel:not([hidden])),
+  &:not([data-chat-mode=pure_chat]):has(#reversePromptPanel[open]){
+    & :is(#chatLog,#concisePromptFeed){min-height:0}
+  }
+  &>.v2-ai-composer:has(>.continuous-panel:not([hidden])){
+    flex:0 1 calc(64vh + 34px);min-height:334px;
+    &>.continuous-panel{min-height:300px;max-height:64vh}
+    &>#reversePromptPanel{display:none!important}
+  }
+  &:not([data-chat-mode=pure_chat])>.v2-ai-composer:has(>#reversePromptPanel[open]):not(:has(>.continuous-panel:not([hidden]))){
+    flex:0 1 calc(64vh + 136px);min-height:434px;
+    &>:is(#chatQuickActions,.concise-audit-row,.concise-quick-options,#conciseAttachments,#aiReferenceCards){display:none}
+    &>#chatToolStrip{display:contents}
+    &>#chatToolStrip>:not(#chatStatus){display:none!important}
+    &>#chatToolStrip>#chatStatus{order:0;flex:none;text-align:left}
+  }
+}
+#chatPanel #reversePromptPanel{
+  &:not([open]){display:none}
+  &[open]{
+    order:-1;flex:1 1 0;min-height:300px;max-height:64vh;min-width:0;padding:0 7px 7px;
+    background:var(--panel-2);border:1px solid var(--line);border-top:2px solid var(--gold);
+    overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+    &>summary{position:sticky;top:0;z-index:1;min-height:32px;gap:4px;font-size:12px;white-space:nowrap;background:var(--panel-2)}
+    &>summary::after{content:var(--collapse,"收起");margin-left:auto;padding:2px 6px;color:var(--gold);border:1px solid var(--gold-line);border-radius:6px}
+    & .reverse-summary-badge{min-width:0}
+    & .reverse-thumb{height:clamp(112px,25vh - 68px,280px);width:100%}
+    & .reverse-thumb img{object-fit:contain}
+    & .reverse-prompt-drop{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+    & .reverse-prompt-drop button{padding-inline:2px;font-size:11px}
+    & .reverse-prompt-actions button{flex:1 1 auto;white-space:nowrap}
+  }
+}
+#reverseResearchDialog #studyClose{font-size:0}
+#reverseResearchDialog #studyClose::before{content:var(--collapse,"收起");font-size:13px}

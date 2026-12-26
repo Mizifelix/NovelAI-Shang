@@ -294,7 +294,7 @@ class ContinuousGeneration:
         if not isinstance(selection['model'], str) or not selection['model'].strip():
             raise ValueError('请选择分镜模型')
         if 'workflow' in draft:
-            raise ValueError('请在普通图片工作区启动连续出图，原分镜工作流保持独立')
+            raise ValueError('请在普通图片工作区启动连续出图，原漫画流保持独立')
         if source_id is not None and (not isinstance(source_id, str) or not source_id):
             raise ValueError('来源图片标识无效')
         if config['precise_ref_mode'] != 'off' and not supports_precise_reference(draft['model']):

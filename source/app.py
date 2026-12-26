@@ -34,6 +34,7 @@ import zipfile
 from PIL import Image, ExifTags
 import gallery_png
 import image_edit
+import workflow_core
 from mobile_server import MobileServer
 from send_filter import filter_prompt_tags
 from network_transport import open_response
@@ -46,7 +47,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.136'
+VERSION = '2.0.138'
 PUBLIC_VERSION = VERSION + '-public.1'
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
 AI_CHAT_MODES = ('prompt', 'strict', 'pure_chat')
@@ -1500,6 +1501,7 @@ class Workflows:
         if not rows:
             raise ValueError('故事工作流不存在')
         project = json.loads(rows[0]['payload'])
+        workflow_core.cast_defaults(project)
         for scene in project['scenes']:
             scene['parameters'].setdefault('use_coords', False)
             scene['parameters'].setdefault('precise_references', [])
@@ -1511,6 +1513,7 @@ class Workflows:
         return copy.deepcopy(project)
 
     def validate(self, project):
+        workflow_core.validate_cast(project)
         if not isinstance(project['name'], str) or not project['name'].strip() or len(project['name']) > 64:
             raise ValueError('故事名称限 1–64 字')
         ids = [scene['id'] for scene in project['scenes']]
@@ -1542,6 +1545,7 @@ class Workflows:
     def create(self, name, draft, image_id=None):
         pid = secrets.token_hex(12)
         scene = workflow_scene(draft, '开场')
+        workflow_core.detach_cast_references(scene)
         folder = '故事_' + re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name.strip())[:45].rstrip(' .') + '_' + pid[:6]
         project = {'version': 1, 'id': pid, 'name': name.strip(), 'folder': folder, 'active': scene['id'], 'scenes': [scene]}
         self.validate(project)
@@ -1551,7 +1555,7 @@ class Workflows:
         self.store.folder_path(folder).mkdir()
         return self.write(project)
 
-    def save(self, project, enabled):
+    def save(self, project, enabled, align_cast=None):
         self.validate(project)
         with self.store.lock:
             stored = self.get(project['id'])
@@ -1564,10 +1568,32 @@ class Workflows:
                 before = old[scene['id']]
                 from prompt_core import validate_core_change, variable_basis
                 validate_core_change(before['basis'], scene['basis'], enabled)
-                if before['locked'] and scene['locked'] and variable_basis(scene['basis']) != variable_basis(before['basis']):
-                    raise ValueError('角色基础和画风已锁定，请先解锁')
+                if before['locked'] and scene['locked']:
+                    old_basis, new_basis = variable_basis(before['basis']), variable_basis(scene['basis'])
+                    for role in old_basis['characters'] + new_basis['characters']:
+                        role.pop('centers', None)
+                    # Dragging changes composition, not identity. The first pin may
+                    # create only the default empty role, not arbitrary locked text.
+                    if (not old_basis['characters']
+                            and new_basis['characters'] == [dict(name='角色 1', positive='', negative='')]):
+                        new_basis['characters'].clear()
+                    if old_basis != new_basis:
+                        raise ValueError('角色基础和画风已锁定，请先解锁')
                 for key in ('images', 'image_id', 'status'):
                     scene[key] = before[key]
+            if align_cast is not None:
+                scenes = incoming['scenes']
+                if align_cast != 'page':
+                    scenes = [s for s in scenes if s['id'] == align_cast]
+                    if not scenes:
+                        raise ValueError('分镜不存在，请重新选择')
+                    scene = scenes[0]
+                    if (not incoming['consistency_lock'] or scene['images'] or scene['state'].strip()
+                            or any(item[key].strip() for item in [scene, *scene['actions']]
+                                   for key in ('positive', 'negative'))):
+                        scenes = []
+                for scene in scenes:
+                    workflow_core.align_cast(incoming, scene)
             return self.write(incoming)
 
     def next_scene(self, pid, source_id):
@@ -1580,6 +1606,9 @@ class Workflows:
                          actions=[{'positive': '', 'negative': ''} for _ in source['basis']['characters']],
                          images=[], image_id=None, status='draft')
             scene['parameters']['seed'] = ''
+            workflow_core.detach_cast_references(scene)
+            if project['consistency_lock'] and workflow_core.has_cast(project):
+                workflow_core.align_cast(project, scene)
             project['scenes'].insert(index + 1, scene)
             project['active'] = scene['id']
             return self.write(project)
@@ -1795,6 +1824,8 @@ class Api:
                 'draft': self._store.get('draft', DEFAULT),
                 'drag_export_base': self._drag_export_base,
                 'prompt_autocomplete': self._store.get('prompt_autocomplete', True),
+                'chat_dock': self._store.get('chat_dock', None),
+                'manga_language': self._store.get('manga_language', 'dual'),
                 'prompt_preferences': self._store.get('prompt_preferences', None),
                 'director_budget_mode': self._store.get('director_budget_mode', 'saver'),
                 'advanced_prompts_enabled': self._store.get('advanced_prompts_enabled', False),
@@ -1890,6 +1921,11 @@ class Api:
             raise ValueError('Tag 联想开关须为布尔值')
         self._store.put('prompt_autocomplete', enabled)
         return enabled
+
+    def save_chat_dock(self, drawer, height):
+        if drawer not in ('', 'chatQuickToggle', 'chatCreationToggle') or not isinstance(height, int) or not 48 <= height <= 240:
+            raise ValueError('对话底坞设置无效')
+        self._store.put('chat_dock', {'drawer': drawer, 'height': height})
 
     def save_prompt_preferences(self, view, layout):
         # Each launch uses a new loopback port. Keep the UI preferences (never
@@ -2258,10 +2294,22 @@ class Api:
         # Token budgets are advisory for both editing and local generation.
         return self.ai_prompt_budget(draft)
 
+    def _manga_turn(self, frame, draft, settings):
+        from assistant_settings import manga_continuity, validate_manga_context
+        layout = validate_manga_context(frame)
+        if 'workflow' in draft:
+            target = draft['workflow']
+            project = self._workflows.get(target['project_id'])
+            continuity = manga_continuity(project, target['scene_id'], settings)
+            if continuity:
+                return dict(layout or {}, manga_continuity=continuity)
+        return layout
+
     def ai_ask(self, pid, message, model, context, reasoning, attachment_ids, request_id,
                current_image_id=None, budget_draft=None, send_filter=None, conversation_id=None, chatgpt_profile_id=None, workspace_id=None, reverse_images=None, skills=None, references=None, image_modes=None, pure_chat=None, chat_mode=None,
                transient_edit_image=None):
-        from assistant_settings import ACTIVE_EDIT_TURN, STRICT_TURN, validate_active_edit_context
+        from assistant_settings import (ACTIVE_EDIT_TURN, ACTIVE_MANGA_TURN, STRICT_TURN,
+                                        validate_active_edit_context)
         from ai_attachments import decode_attachment, reference_attachments, _clean_image, MAX_BYTES, MAX_TOTAL
         from send_filter_settings import reference_protection
         from prompt_core import compose_prompt_cores
@@ -2291,6 +2339,8 @@ class Api:
         # Both transports validate a fixed legacy envelope before assistant_input.
         # Keep the optional edit data request-local until the outbound filter runs.
         active_edit = validate_active_edit_context(context.pop('active_edit_context', None))
+        manga = context.pop('active_manga_context', None)
+        active_manga = self._manga_turn(manga, budget_draft, send_filter) if chat_mode == 'prompt' else None
         if pure_chat:
             skills = None
         else:
@@ -2366,6 +2416,7 @@ class Api:
             # Shared with the subscription client and reference formatter; scoped to this request.
             requests.callback(STRICT_TURN.reset, STRICT_TURN.set(chat_mode == 'strict'))
             requests.callback(ACTIVE_EDIT_TURN.reset, ACTIVE_EDIT_TURN.set(active_edit))
+            requests.callback(ACTIVE_MANGA_TURN.reset, ACTIVE_MANGA_TURN.set(active_manga))
             if pid == 'local_agy':
                 stop = threading.Event()
                 with self._ai.lock:
@@ -2921,9 +2972,9 @@ class Api:
     def create_workflow(self, name, draft, image_id=None):
         return self._workflows.create(name, draft, image_id)
 
-    def save_workflow(self, project, advanced_enabled=None):
+    def save_workflow(self, project, advanced_enabled=None, align_cast=None):
         enabled = self._store.get('advanced_prompts_enabled', False) if advanced_enabled is None else advanced_enabled
-        return self._workflows.save(project, enabled)
+        return self._workflows.save(project, enabled, align_cast)
 
     def save_workflow_core(self, project, scene_id, image_id):
         if not isinstance(image_id, str) or not image_id:
@@ -3276,6 +3327,10 @@ class Api:
         from ai_attachments import reference_attachments
         from prompt_core import compose_prompt_cores
         settings = validate_send_filter(settings)
+        if 'workflow' in draft and self.ai_chat_mode() == 'prompt':
+            frame = self._manga_turn(context.get('active_manga_context'), draft, settings)
+            if frame:
+                context = dict(context, active_manga_context=frame)
         result = {'context': filter_outbound_context(context, settings),
                   'draft': compose_prompt_cores(draft)}
         if references is not None:
@@ -4662,8 +4717,40 @@ class Api:
         sidecar = base64.b64decode(sidecar_encoded, validate=True) if sidecar_encoded is not None else None
         return self._store.archive(data, Path(filename).stem, folder=self._store.get('archive_folder', None), sidecar=sidecar)
 
-    def save_composed_image(self, image_data, title='漫画拼页', folder=''):
+    def manga_project(self, project_id):
+        return self._store.get('manga_page:' + project_id, None)
+
+    def save_manga_language(self, mode):
+        from ai_providers import MANGA_LANGUAGES
+        if not isinstance(mode, str) or mode not in MANGA_LANGUAGES:
+            raise ValueError('无效的漫画语言')
+        self._store.put('manga_language', mode)
+
+    def ai_suggest_manga_bubbles(self, image_id, style_hint, lang_mode):
+        from ai_providers import MANGA_LANGUAGES
+        from image_naming import image_input
+        from post_gen_review import _filters
+        if (not isinstance(image_id, str) or not image_id
+                or not isinstance(style_hint, str) or len(style_hint) > 200
+                or not isinstance(lang_mode, str) or lang_mode not in MANGA_LANGUAGES):
+            raise ValueError('请指定图库图、200 字以内的风格和有效的气泡语言')
+        workspace = 'image:' + image_id
+        with self._store.lock:
+            pixels = self._gallery_image_path(image_id).read_bytes()
+            settings = _filters(self._store, image_id, None)
+        _, images = image_input(pixels)
+        return self._ai.suggest_manga_bubbles(workspace, images, style_hint, lang_mode, settings)
+
+    def save_manga_project(self, project_id, page):
+        # Store transforms and gallery IDs, never duplicate the original images.
+        if not isinstance(page, dict) or not all(isinstance(page.get(k), list)
+                                                  for k in ('trees', 'slots', 'bubbles')):
+            raise ValueError('漫画拼页工程无效')
+        self._store.put('manga_page:' + project_id, page)
+
+    def save_composed_image(self, image_data, title='漫画拼页', folder='', parent_id=None):
         from gallery_folders import archive_destination
+        from image_lineage import capture_parent
         from PIL import ImageOps
         if not isinstance(title, str) or not title.strip() or len(title) > 160:
             raise ValueError('拼页标题须为 1–160 个字符')
@@ -4691,10 +4778,21 @@ class Api:
                 source.save(png, format='PNG')
         except (OSError, Image.DecompressionBombError) as error:
             raise ValueError('拼页图片损坏或尺寸过大') from error
-        snapshot = dict(DEFAULT, title=title, composed_manga=True, width=width, height=height)
+        pixels = png.getvalue()
+        fields = dict(title=title, composed_manga=True, width=width, height=height)
         with self._store.lock:
             folder = archive_destination(self._store, folder)
-            image_id = self._store.archive(png.getvalue(), title, snapshot, folder=folder)
+            if parent_id is None:
+                snapshot = dict(DEFAULT, **fields)
+            else:
+                # Copy the archived generation, never the editor's currently active prompt branch.
+                capture_parent(self._store, parent_id)
+                row, = self._store.run('SELECT snapshot,metadata FROM images WHERE id=?', (parent_id,))
+                snapshot = dict(json.loads(row['snapshot']), **fields)
+                pixels = image_with_snapshot(pixels, snapshot, json.loads(row['metadata']), title)
+            image_id = self._store.archive(pixels, title, snapshot, folder=folder, parent_id=parent_id)
+            if parent_id is not None:
+                inherit_workspace_send_filters(self._store, 'image:' + parent_id, [image_id])
         return {'id': image_id, 'title': title, 'folder': folder}
 
     def export_image(self, iid):
@@ -5350,7 +5448,7 @@ def main():
         # Do not permanently close the generation queue on a failed final save.
         try:
             saved = api._window.evaluate_js("""
-                typeof draft === 'undefined' ? true : Promise.all([flush(), promptPreferenceWrite]).then(([result]) => {
+                typeof draft === 'undefined' ? true : Promise.all([flush(), promptPreferenceWrite, chatDockWrite, mangaProjectWrite]).then(([result]) => {
                     if (result === false) throw Error('画稿尚未保存');
                     return true;
                 }).catch(error => {reportSaveFailure(error); return false;})

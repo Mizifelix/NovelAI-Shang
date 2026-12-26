@@ -222,14 +222,20 @@ def has_outbound_protection(draft, settings=None):
 
 
 def filter_outbound_context(context, settings=None):
-    from assistant_settings import ACTIVE_EDIT_TURN
+    from assistant_settings import ACTIVE_EDIT_TURN, ACTIVE_MANGA_TURN
     settings = validate_send_filter(settings)
     edit = ACTIVE_EDIT_TURN.get()
     if edit is not None:
         context = {**context, 'active_edit_context': edit}
+    manga = ACTIVE_MANGA_TURN.get()
+    if manga is not None:
+        context = {**context, 'active_manga_context': manga}
     result = copy.deepcopy(context)
     if not settings['enabled']:
         return result
+    if 'active_manga_context' in result:
+        result['active_manga_context'] = filter_outbound_structure(
+            result['active_manga_context'], settings, context['characters'])
     if 'active_edit_context' in result:
         # A gallery title can occur twice when the base is also a precise reference.
         names = list(result['active_edit_context']['precise_references'])

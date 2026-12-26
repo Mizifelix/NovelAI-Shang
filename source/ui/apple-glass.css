@@ -5,56 +5,58 @@
   --apple-radius-lg: 18px;
   --apple-pill: 999px;
   --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --apple-surface-card: light-dark(rgba(255, 255, 255, 0.84), rgba(28, 30, 38, 0.80));
-  --apple-hairline: light-dark(#20294629, #e2e9ff36);
-  --apple-glass-border: light-dark(#38446630, #e5edff42);
-  --apple-glass-bg: light-dark(#ffffffa8, #1e212ecc);
-  --apple-glass-strong: light-dark(#fafbffd9, #212430e0);
+  --apple-surface-card: light-dark(rgba(255, 253, 249, 0.86), rgba(34, 28, 23, 0.84));
+  --apple-hairline: light-dark(#52391d29, #ffe6c236);
+  --apple-glass-border: light-dark(#68462d30, #ffdfbd42);
+  --apple-glass-bg: light-dark(#ffffffa8, #241e19cc);
+  --apple-glass-strong: light-dark(#fffbf5d9, #28211ce0);
   --apple-filter: blur(22px) saturate(185%);
   --apple-gloss: linear-gradient(155deg, light-dark(#ffffff80, #ffffff12), transparent 54%);
   --apple-highlight: inset 0 1px 0 light-dark(rgba(255,255,255,0.72), rgba(255,255,255,0.14));
-  --apple-shadow-soft: var(--apple-highlight), 0 1px 3px light-dark(#15193609, #0003),
-    0 6px 16px -10px light-dark(#19204429, #0007);
-  --apple-shadow-pop: var(--apple-highlight), 0 2px 8px light-dark(#161f4312, #0004),
-    0 16px 40px -12px light-dark(#151d423d, #000a);
-  --apple-track: light-dark(#dce0ec91, #02030a57);
-  --apple-slider: light-dark(#fff, #434856);
-  --apple-raised: var(--apple-highlight), 0 1px 2px #070c2324, 0 2px 6px #070c2314;
+  --apple-shadow-soft: var(--apple-highlight), 0 1px 3px light-dark(#351d0b09, #0003),
+    0 6px 16px -10px light-dark(#54300c29, #0007);
+  --apple-shadow-pop: var(--apple-highlight), 0 2px 8px light-dark(#43231212, #0004),
+    0 16px 40px -12px light-dark(#3d210c3d, #000a);
+  --apple-track: light-dark(#e9ded091, #08040257);
+  --apple-slider: light-dark(#fff0d7, #68452a);
+  --apple-raised: var(--apple-highlight), 0 1px 2px #321d0824, 0 2px 6px #321d0814;
 }
 
 /* L0 · 环境画布。背景光仅绘制一次，不放在滚动内容上。 */
 body.workspace26.workspace-v2.ui-polish {
-  --bg: light-dark(#f2f2f5, #0c0d11);
+  --bg: light-dark(#f6f3ee, #110f0d);
   --panel: var(--apple-surface-card);
-  --panel-2: light-dark(#edf0f7b8, #242735bd);
-  --field: light-dark(#fcfdffdc, #2d313ed9);
-  --overlay: light-dark(#fafbff, #212430);
+  --panel-2: light-dark(#f5eee5b8, #2b241ebd);
+  --field: light-dark(#fffcf7dc, #322a22d9);
+  --overlay: light-dark(#fffbf5, #28211c);
   --line: var(--apple-hairline);
-  --line-soft: light-dark(#2029461c, #e2e9ff24);
-  --btn-border-strong: light-dark(#818798, #858fa5);
-  --text: light-dark(#1c1d24, #f1f2f8);
+  --line-soft: light-dark(#52391d1c, #ffe6c224);
+  --btn-border-strong: light-dark(#9b8269, #b39577);
+  --text: light-dark(#2b211a, #faf1e4);
   --ink: var(--text);
-  --muted: light-dark(#555966, #bcc1d0);
+  --muted: light-dark(#655548, #d0beac);
   --ink-2: var(--muted);
-  --thumb: light-dark(#a3a9ba, #636a7d);
-  --focus: light-dark(#0064cf, #76baff);
-  --ring: light-dark(#007aff66, #5caaff99);
-  --gold: light-dark(#764604, #ffcb7b);
-  --gold-line: light-dark(#af7e35, #c59d5f);
+  --thumb: light-dark(#b6a18c, #806d5a);
+  --focus: light-dark(#a95916, #ffc174);
+  --ring: light-dark(#d4832a66, #e09b4699);
+  --gold: light-dark(#79430f, #ffcf8e);
+  --gold-line: light-dark(#ae712f, #cc995c);
   --gold-soft: light-dark(#d88c151c, #f9bc5021);
   --accent: var(--gold);
   --accent-soft: light-dark(#fff2da, #413526);
-  --main-bg: light-dark(#0062cc, #94c8ff);
-  --main-fg: light-dark(#fff, #001d3e);
-  --primary-bg: light-dark(#253351, #d6e3ff);
-  --primary-fg: light-dark(#fff, #10192c);
-  --green: light-dark(#17634b, #88e4c5);
-  --success-bg: light-dark(#e8f7f0, #203a37);
+  --main-bg: light-dark(#984917, #f3b86d);
+  --main-fg: light-dark(#fff, #301907);
+  --primary-bg: light-dark(#81481f, #efc38b);
+  --primary-fg: light-dark(#fff, #2d1b0f);
+  --green: var(--gold); /* legacy success token */
+  --switch-off: light-dark(rgba(120,102,82,.22), rgba(255,236,210,.16));
+  --switch-on: linear-gradient(light-dark(#d4832a, #e09b46), light-dark(#c4721d, #e09b46));
+  --success-bg: light-dark(#faebd6, #41301e);
   --rose: light-dark(#913952, #ffadc3);
   --danger: light-dark(#ad2434, #ff9ca2);
   --error-bg: light-dark(#ffedef, #462832);
-  --backdrop: light-dark(#131c383d, #04051080);
-  --shadow-1: var(--apple-highlight), 0 1px 2px light-dark(#1519360c, #0003);
+  --backdrop: light-dark(#301d0b3d, #09050280);
+  --shadow-1: var(--apple-highlight), 0 1px 2px light-dark(#351d0b0c, #0003);
   --shadow-2: var(--apple-shadow-pop);
   --r-sm: var(--apple-radius-sm);
   --r-md: var(--apple-radius-md);
@@ -65,7 +67,7 @@ body.workspace26.workspace-v2.ui-polish {
   font-variant-numeric: tabular-nums;
   color: var(--text);
   background: radial-gradient(ellipse 82% 62% at 8% 0%, light-dark(#fffefa, #6e483023), transparent),
-    radial-gradient(ellipse 68% 64% at 92% 0%, light-dark(#dbe6ffb3, #33477d42), transparent), var(--bg);
+    radial-gradient(ellipse 68% 64% at 92% 0%, light-dark(#ffdfae61, #9a5a211c), transparent), var(--bg);
 }
 body.ui-polish :is(button, input, select, textarea, output, .counter, .prompt-meter, .cost-panel) {
   font-variant-numeric: tabular-nums;
@@ -152,7 +154,7 @@ body.workspace26.workspace-v2.ui-polish :is(
   &.topbar { border-width: 0 0 1px; border-radius: 0 }
   &:is(dialog) { border-radius: var(--r-lg); overscroll-behavior: contain }
   &:is(#stageOverlayBar, .stage-backdrop-switch, #mobileBottomNav) { border-radius: var(--apple-pill) }
-  &.editor-footer { box-shadow: var(--apple-highlight), 0 -4px 16px light-dark(#24365e0d, #0003), 0 2px 5px #0001 }
+  &.editor-footer { box-shadow: var(--apple-highlight), 0 -4px 16px light-dark(#4e32160d, #0003), 0 2px 5px #0001 }
   &#aiQuickSwitcherBtn {
     border-color: var(--gold-line); border-radius: var(--r-sm);
     &:is(:hover, [aria-expanded=true]) { border-color: var(--gold) }
@@ -173,14 +175,14 @@ body.workspace26.workspace-v2.ui-polish :is(
   background: var(--apple-track);
   border: 1px solid var(--line-soft);
   border-radius: var(--apple-pill);
-  box-shadow: inset 0 1px 3px light-dark(#101f4614, #0005);
+  box-shadow: inset 0 1px 3px light-dark(#4b2c0e14, #0005);
   & > button {
     background: transparent; color: var(--muted); border: 1px solid transparent;
     border-radius: var(--apple-pill); box-shadow: none;
   }
   & > button:enabled:hover { background: var(--field); color: var(--text); border-color: var(--line) }
   & > button:is(.active, [aria-pressed=true], [aria-selected=true]) {
-    background: var(--apple-slider); color: var(--text); border-color: var(--line-soft);
+    background: var(--apple-slider); color: var(--gold); border-color: var(--gold-line);
     font-weight: 600; box-shadow: var(--apple-raised);
     &:not(:focus-visible) { outline: none }
   }
@@ -209,20 +211,53 @@ body.workspace26.workspace-v2.ui-polish {
   }
   & :is(.quiet, .text-btn, details > summary):not(:disabled):hover { border-color: var(--gold-line) }
   & .advanced-prompts-track {
-    background: var(--apple-track); border-color: var(--line);
+    background: var(--switch-off); border-color: transparent;
     transition: background-color .18s var(--apple-ease), border-color .18s var(--apple-ease);
   }
-  & .advanced-prompts-track::after { background: #fff; transition: transform .18s var(--apple-ease) }
-  & .advanced-prompts-toggle input:checked + .advanced-prompts-track { background: #248651; border-color: var(--green) }
+  & .advanced-prompts-toggle input:checked + .advanced-prompts-track {
+    background: var(--switch-on); border-color: transparent;
+  }
+  & .advanced-prompts-toggle input + .advanced-prompts-track::after,
+  & .advanced-prompts-toggle input:checked + .advanced-prompts-track::after {
+    background: #ffffff; box-shadow: 0 1px 3px rgba(60,35,10,0.28);
+    transition: transform .18s var(--apple-ease);
+  }
   & :is(#chatSend, #accountBtn, #viewerPreview #reuseBtn, #imageEmpty #emptyImport, .primary:not(.danger-solid), .generate-bar > #generateBtn) {
     border-radius: var(--apple-pill);
-    box-shadow: inset 0 1px 0 #ffffff42, 0 2px 5px #1429511c;
+    box-shadow: inset 0 1px 0 #ffffff42, 0 2px 5px #5126071c;
   }
-  & .generate-bar > #generateBtn {
+  & .generate-bar > #generateBtn, & #chatPanel #chatSend:enabled {
     background: linear-gradient(#ffffff17, transparent), var(--main-bg);
     border-color: var(--main-bg); color: var(--main-fg);
-    box-shadow: inset 0 1px 0 #ffffff5c, 0 3px 10px -2px light-dark(#0062cc52, #0006);
+    box-shadow: inset 0 1px 0 #ffffff5c, 0 3px 10px -2px light-dark(#98491752, #0006);
   }
+  & :is(#generateBtn,#chatSend):enabled:hover { filter: brightness(1.06) }
+  & :is(input,progress) { accent-color: light-dark(#bd6a1f,#e09b46) }
+  & progress::-webkit-progress-value { background: var(--switch-on) }
+  & .prompt-meter:not(.over-limit) {
+    background: linear-gradient(to right,var(--gold-line) var(--token-fill,0%),transparent 0) left bottom/100% 2px no-repeat, var(--field);
+  }
+  & .character-tabs .empty-tab { color: var(--muted) }
+  & :is(.v2-workspace-tab,.v2-workspace-context,.basis-summary,.chat-plan,.prompt-compare-field) {
+    background: var(--panel-2); color: var(--text); border-color: var(--line);
+  }
+  & :is(.v2-workspace-tab.active,.filter-pill.on,.send-filter-ai-card.on,.scene-card.active,
+        .continuous-step-card.is-done,.continuous-step-card.is-done .continuous-step-state,
+        .ai-request-panel[data-status=applied],.ai-filter-diff.after pre,.prompt-compare-cell ins) {
+    background: var(--accent-soft); border-color: var(--gold-line); color: var(--gold);
+  }
+  & .v2-workspace-tab.active { box-shadow: inset 0 -2px var(--gold-line) }
+  & :is(.v2-workspace-select,.v2-workspace-close):hover { background: var(--gold-soft); color: var(--gold) }
+  & :is(.ai-request-panel[data-status=applied] strong,.basis-summary strong) { color: var(--gold) }
+  & :is(.artist-ai-image-toggle.is-on,.artist-codex-btn) {
+    color: var(--gold) !important; background: var(--accent-soft) !important; border-color: var(--gold-line) !important;
+  }
+  & #artistRollPanel {
+    --roll-slot-2: light-dark(#834728,#f5aa81);
+    --roll-slot-3: light-dark(#713547,#f2a5ba);
+  }
+  & .prompt-tag[data-kind=character] { --tag-tint: light-dark(#994321,#eb9c76) }
+  & .prompt-tag[data-kind=camera] { --tag-tint: light-dark(#996434,#e6c4a1) }
   & :is(.danger, .danger-solid, .thumb-delete, .chat-conversation-delete, .chat-conversation-remove,
         .folder-delete-btn, .ai-skill-del-btn, #theaterDelete, #removeCharacter):not(.is-armed, .is-armed-mirror, .is-active-stop) {
     color: var(--text) !important;
@@ -277,22 +312,54 @@ body.ui-polish .advanced-prompts-toggle input:focus-visible + .advanced-prompts-
   :root {
     --apple-filter: none;
     --apple-gloss: none;
-    --apple-surface-card: light-dark(#fff, #171922);
-    --apple-glass-bg: light-dark(#fff, #191b24);
+    --apple-surface-card: light-dark(#fff, #1d1915);
+    --apple-glass-bg: light-dark(#fff, #211c17);
     --apple-glass-strong: var(--apple-glass-bg);
-    --apple-glass-border: light-dark(#596073, #a2a9be);
+    --apple-glass-border: light-dark(#75634e, #baab97);
     --apple-hairline: var(--apple-glass-border);
-    --apple-track: light-dark(#dce1ec, #080a11);
+    --apple-track: light-dark(#ebe0d1, #0a0806);
     --apple-highlight: inset 0 0 0 transparent;
   }
   body.workspace26.workspace-v2.ui-polish {
     --line-soft: var(--line);
-    --panel-2: light-dark(#edf0f7, #242735);
-    --field: light-dark(#fafbff, #252835);
-    --text: light-dark(#08090d, #fff);
-    --muted: light-dark(#373c48, #dee5f2);
+    --panel-2: light-dark(#f5eee5, #2b241e);
+    --field: light-dark(#fffbf5, #302821);
+    --text: light-dark(#1e150e, #fff);
+    --muted: light-dark(#4d3c2e, #f1e2d0);
     --ring: var(--focus);
     background: var(--bg);
   }
   body.workspace26.workspace-v2.ui-polish .generate-bar > #generateBtn { background-image: none }
+}
+
+/* Keep the viewing surround distinct from pure black ink on the exported page. */
+body:has([data-stage-backdrop="black"]) #mangaViewport{background-color:#0d0d0f}
+
+/* Keep the two assistant layouts on their existing rows. */
+#leftSidebar .manga-assist-nav, #leftSidebar .manga-assist-compact {
+  display:flex; gap:4px; align-items:center; justify-content:space-between; min-width:0; flex:none;
+}
+#leftSidebar .manga-assist-nav { margin-bottom:8px }
+#leftSidebar .manga-assist-nav .sidebar-tabs { flex:1; min-width:0; margin:0 }
+body.concise-mode-on:not(.workflow-on) #leftSidebar .manga-assist-nav,
+body.workflow-on #leftSidebar .manga-assist-compact button { display:none }
+#leftSidebar [popovertarget=mangaAssist] { font-size:11px; padding:2px 5px; color:var(--muted); border-color:var(--line) }
+#leftSidebar #mangaAssistBtn { min-height:32px }
+#leftSidebar [popovertarget=mangaAssist].is-on { color:var(--gold); background:var(--accent-soft); border-color:var(--gold-line) }
+@container assistant (max-width:255px) {
+  #leftSidebar [popovertarget=mangaAssist] span { display:none }
+  #leftSidebar [popovertarget=mangaAssist]::before { content:attr(data-short) }
+  #leftSidebar [popovertarget=mangaAssist] { padding-inline:2px }
+  #leftSidebar .manga-assist-compact strong { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+}
+#mangaAssist {
+  inset:auto; margin:0; width:min(310px,calc(100vw - 16px)); max-height:min(360px,calc(100vh - 16px));
+  top:clamp(8px,anchor(bottom),max(8px,100vh - 368px)); left:clamp(8px,anchor(left),max(8px,100vw - 318px));
+  padding:14px; font-size:12px; overflow:auto;
+  &:popover-open { display:grid; gap:10px }
+  & header, & label, & #mangaPanelOptions { display:flex; gap:6px; align-items:center }
+  & header, & #mangaPanelOptions { justify-content:space-between }
+  & select { flex:1; padding:6px }
+  & output { color:var(--gold) }
+  & small { font-size:11px; color:var(--muted) }
 }

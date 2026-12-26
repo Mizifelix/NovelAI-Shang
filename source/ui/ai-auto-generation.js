@@ -120,6 +120,8 @@ async function maybeAutoGenerateAI(request){
     });
     task={id:++generationJobSerial,imageId:request.target.kind==='image'?request.target.image_id:null,
       autoGeneration:true,maxCost:receipt.maxCost??0,
+      // Use the original request's layout even if the user has switched scenes.
+      manga:request.context?.active_manga_context,
       reviewSelection:{pid:request.pid,model:request.model,reasoning:request.reasoning,workspace_id:request.workspaceId,chatgpt_profile_id:request.profileId},
       reviewGoal:request.instructionText,
       sourceWorkspace:receipt.sourceWorkspace,sourceLocalFilter:clone(receipt.sourceLocalFilter),

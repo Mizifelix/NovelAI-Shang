@@ -613,7 +613,7 @@ DeskI18n.add({
   "参考上一张": ["Use previous","前の画像を参照"],
   "接入当前图": ["Use current image","現在の画像を使用"],
   "正在载入…": ["Loading…","読み込み中…"],
-  "示例图反推": ["Reverse from sample","作例を画像解析"],
+  "示例图反推": ["Image tags","作例解析"],
   "导入示例图": ["Import sample","作例を取り込む"],
   "使用当前图": ["Use current image","現在の画像を使用"],
   "按对比调整": ["Refine by comparison","比較して調整"],

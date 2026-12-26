@@ -114,6 +114,7 @@ async function setup(lang,theme) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === brand,'Studio name')
+  check($('.brand').title === brand + ' · 2.0.138','Android version')
   check($('nav span').textContent === {'zh-CN':'写词',en:'Prompt',ja:'プロンプト'}[lang],'Translation')
   check($('nav').children.length === 4,'Four tabs')
   for (const tab of ['ai','gallery','edit','write']) {
@@ -179,8 +180,9 @@ function checkMaterials(theme,solid) {
     return
   }
   const dark = theme === 'dark'
-  check(css('body').backgroundColor === (dark ? 'rgb(12, 13, 17)' : 'rgb(242, 242, 245)'),'Ambient canvas')
-  const group = dark ? 'rgba(28, 30, 38, 0.8)' : 'rgba(255, 255, 255, 0.84)'
+  check(css('body').backgroundColor === (dark ? 'rgb(21, 19, 16)' : 'rgb(248, 246, 241)'),'Ambient canvas')
+  check(css('nav .active').color === (dark ? 'rgb(255, 203, 123)' : 'rgb(118, 70, 4)'),'Amber accent')
+  const group = dark ? 'rgba(37, 32, 28, 0.8)' : 'rgba(255, 255, 255, 0.84)'
   for (const s of ['.editor','#people>div','.filters']) {
     check(css(s).backgroundColor === group && css(s).backdropFilter === 'none',s + ' grouped material')
   }
@@ -195,7 +197,7 @@ async function generateAndEdit() {
   check(calls.last?.action === 'generate' && $('#photo').naturalHeight === 1216,'Generated PNG shown')
   const center = calls.last.parameters.v4_prompt.caption.char_captions[0].centers[0]
   check(Math.abs(center.x - .72) < .02 && Math.abs(center.y - .34) < .02,'Dragged position sent')
-  for (const [bg,color] of Object.entries({grid:null,white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',gray:'rgb(178, 181, 188)'})) {
+  for (const [bg,color] of Object.entries({grid:null,white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',gray:'rgb(181, 181, 181)'})) {
     click('#backgrounds [data-bg=' + bg + ']')
     const style = getComputedStyle($('#preview'))
     check(localStorage.background === bg,'Persist background')

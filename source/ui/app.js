@@ -429,6 +429,8 @@ function previewContextText(context,settings=effectiveSendFilter()) {
   const sections=[referenceFilterStatus(settings),chatOutputText(context), '【提示词块 · 画面】\n正面：'+context.readonly.style.positive+'\n负面：'+context.readonly.style.negative,
     ...context.readonly.characters.map(c=>'【提示词块 · '+c.name+'】\n正面：'+c.positive+'\n负面：'+c.negative)];
   if(context.readonly.basis)sections.push('【分镜基础】\n'+chatOutputText(context.readonly.basis));
+  if(context.active_manga_context?.manga_continuity)
+    sections.push(DeskI18n.translate('【漫画跨格连贯】')+'\n'+JSON.stringify(context.active_manga_context.manga_continuity,null,2));
   return sections.join('\n\n');
 }
 async function showSendFilterPreview() {
@@ -1371,6 +1373,7 @@ function renderFolders() {
 }
 function clearImage() {
   clearArmedDelete('gallery');
+  stageManga.close();
   ++gallerySelectionRevision;++reversePromptEpoch;++reversePreviewEpoch;
   selected = null;syncGalleryActiveSelection();
   syncFavoriteButton();
@@ -1815,13 +1818,14 @@ async function selectImage(id,keepContinuousWindow=false,revision=++gallerySelec
   const image = await cachedGalleryImage(id);
   if(revision!==gallerySelectionRevision)return false;
   const continuousPanel = $('continuousPanel'), novelPanel = $('novelGenPanel');
+  if(selected?.id!==id||image.missing)stageManga.close();
   if(!keepContinuousWindow&&selected?.id!==id&&((continuousPanel&&!continuousPanel.hidden)||(novelPanel&&!novelPanel.hidden)))setContinuousPanelVisible(false);
   selected = image;
   if(favoriteWrites.has(id))selected.favorite=favoriteWrites.get(id).value;
   if(galleryFolder===null||galleryFolder===image.folder)galleryFolderSelections.set(galleryFolder,id);
   renderDraftContext();
   if (!selected.missing) $('mainImage').src = selected.image;
-  $('mainImage').draggable = !selected.missing && $('stageInpaintLayer').hidden;
+  $('mainImage').draggable = !selected.missing && $('stageInpaintLayer').hidden && $('stageMangaLayer').hidden;
   $('mainImage').hidden = selected.missing; $('imageEmpty').hidden = !selected.missing;
   syncCharacterCoordsStage();
   $('zoomImageBtn').disabled = $('imageEditTools').disabled = selected.missing;
@@ -2533,6 +2537,7 @@ async function updateDisplayedCost(serial) {
   }
 }
 function scheduleCost() {
+  if(workflowActive)$('mangaFrameInfo').textContent=$('model').selectedOptions[0].textContent+' · '+draft.width+' × '+draft.height;
   if(imageEdit?.mode==='director'){
     clearTimeout(costTimer);
     scheduledCost=displayedCost=null;
@@ -2634,7 +2639,7 @@ async function confirmGenerationRetry() {
   const {task:before,maxCost}=generationRetryTarget;
   generationRetryTarget=null;$('generationRetryDialog').close();
   before.inFlight=true;renderFailedGenerationJobs();
-  const task={id:++generationJobSerial,imageId:before.imageId,editPixels:before.editPixels,sourceWorkspace:before.sourceWorkspace,sourceLocalFilter:clone(before.sourceLocalFilter),job:clone(before.job),filter:clone(before.filter),folder:before.folder,
+  const task={id:++generationJobSerial,imageId:before.imageId,editPixels:before.editPixels,manga:before.manga,sourceWorkspace:before.sourceWorkspace,sourceLocalFilter:clone(before.sourceLocalFilter),job:clone(before.job),filter:clone(before.filter),folder:before.folder,
     ...(before.generateFrame?{generateFrame:before.generateFrame,characterSortOptions:null}:{}),frames:before.frames.map(clone),count:before.frames.length,started:0,completed:0,cancelled:false,pending:new Set(),states:{},failed:[],maxCost};
   try{return await runGenerationTask(task,false);}
   finally{
@@ -2735,6 +2740,7 @@ async function generate(customCount = null) {
   });
   const task = {id:++generationJobSerial, imageId:workflowActive?null:draftImageId, ...captureWorkspaceSendFilter(), job, filter:effectiveSendFilter(), frames,
     folder:archiveFolder, count, started:0, completed:0, cancelled:false,pending:new Set(),states:{},failed:[]};
+  if($('mangaAssistEnabled').checked)task.manga=activeMangaContext(job);
   if(imageEdit)captureImageEdit(task);
   return runGenerationTask(task,true);
 }
@@ -2777,7 +2783,8 @@ async function runGenerationTask(task,saveDraft) {
       try{
         task.pending.add(requestId);watchGenerationStatus();renderGenerationJobs();
         // Only the outgoing request gets pixels; quotes, checkpoints and retry frames stay small.
-        const outgoing=task.editPixels?{...frame,image_edit:{...frame.image_edit,...task.editPixels}}:frame;
+        const output=task.manga?mangaRequestDraft(frame,task.manga):frame;
+        const outgoing=task.editPixels?{...output,image_edit:{...output.image_edit,...task.editPixels}}:output;
         const parent=task.editPixels?task.imageId:task.imageId??task.job.workflow?.scene.image_id??null;
         const result=task.generateFrame?await task.generateFrame(frame,approved,requestId):await api.generate(outgoing, approved, task.filter, {folder:task.folder},requestId,parent,characterSortOptions);
         task.pending.delete(requestId);delete task.states[requestId];
@@ -2828,7 +2835,7 @@ async function runGenerationTask(task,saveDraft) {
     throw new Error(message, {cause:error});
   } finally {
     generationJobs.delete(task.id);
-    if(task.failed.length&&!task.continuous)failedGenerationJobs.set(task.id,{id:task.id,imageId:task.imageId,editPixels:task.editPixels,sourceWorkspace:task.sourceWorkspace,sourceLocalFilter:clone(task.sourceLocalFilter),job:clone(job),filter:clone(task.filter),folder:task.folder,generateFrame:task.generateFrame,frames:task.failed,inFlight:false});
+    if(task.failed.length&&!task.continuous)failedGenerationJobs.set(task.id,{id:task.id,imageId:task.imageId,editPixels:task.editPixels,manga:task.manga,sourceWorkspace:task.sourceWorkspace,sourceLocalFilter:clone(task.sourceLocalFilter),job:clone(job),filter:clone(task.filter),folder:task.folder,generateFrame:task.generateFrame,frames:task.failed,inFlight:false});
     if(![...generationJobs.values()].some(task=>task.pending.size)){clearTimeout(generationStatusTimer);generationStatusTimer=null;generationStatusError='';}
     renderGenerationJobs(message);
     scheduleCost();
@@ -3090,6 +3097,7 @@ function bind() {
     if(inStory!==workflowActive||(!inLineage&&lineageBrowserOpen))closeEditorOverlays();
     inStory=workflowActive;inLineage=lineageBrowserOpen;
   }).observe(document.body,{attributeFilter:['class']});
+  stageManga.bindCommand();
   bindUISeamless();
   bindConciseAuditPeek();
   $('chatUseCurrentImage').onchange=syncConciseUseCurrentImage;
@@ -3721,6 +3729,7 @@ window.addEventListener('pywebviewready',async()=>{
   bindV2InputComposition();
   bindChatDraftInput();
   const initial=await api.bootstrap();
+  if(!document.body.classList.contains('remote-web-client'))setMangaLanguage(initial.manga_language);
   directorBudgetMode=initial.director_budget_mode;
   dragExportBase=initial.drag_export_base;
   DeskI18n.init(initial.ui_language,api);
@@ -3764,6 +3773,10 @@ window.addEventListener('pywebviewready',async()=>{
   bindWorkbench();
   bindV2EditorFocus();
   bindAIStatus();
+  // Desktop loopback ports change on restart; rehydrate this origin's dock.
+  if(initial.chat_dock&&!document.body.classList.contains('remote-web-client')){
+    localStorage.setItem('nai_chat_input_height',initial.chat_dock.height);
+  }
   bindV2AIComposer();
   $('saveStatus').textContent='● 已保存到本地';
   const currentImage=draftImageId??images[0]?.id;
@@ -3797,7 +3810,7 @@ window.addEventListener('pywebviewready',async()=>{
   bgInits.push(safeInit('工作区标签',bindV2Workspace));
   bgInits.push(safeInit('连续出图',bindContinuousGeneration));
   if(initial.connected)bgInits.push(safeInit('账号连接',connect));
-  bgInits.push(safeInit('分镜工作流',()=>bindWorkflow(initial)));
+  bgInits.push(safeInit('漫画流',()=>bindWorkflow(initial)));
   bgInits.push(safeInit('AI 快捷工具',bindAIQuickTools));
   bgInits.push(safeInit('界面整理',bindUITidy));
   bgInits.push(safeInit('AI 出图审核',bindPostGenReview));

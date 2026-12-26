@@ -16,9 +16,6 @@ body.workspace26.workspace-v2.ui-polish #chatPanel>.v2-ai-composer{
   margin:0;padding:8px 2px 2px;max-height:none;overflow:visible;box-shadow:none
 }
 body.workspace26.workspace-v2.ui-polish.concise-mode-on #chatPanel>.v2-ai-composer{padding:6px 0 0}
-body.workspace26.workspace-v2.ui-polish:not(.concise-mode-on) #chatPanel>.v2-ai-composer:has(#aiReferenceCards:not([hidden])){
-  max-height:none;overflow:visible
-}
 #chatPanel>#aiChatMode{
   order:-3;flex:none;min-width:0;padding:2px;gap:2px;
 }
@@ -160,8 +157,7 @@ body.workspace26.workspace-v2.concise-mode-on #chatPanel[data-chat-mode=pure_cha
 .chat-panel .chat-conversations .chat-conversation-list{max-height:112px;overflow:auto;margin-top:6px}
 
 /* 紧凑对话入口：历史列表按需展开，模型/账号快捷预设保持独立。 */
-.chat-panel .chat-conversations{flex-shrink:0;padding:0;border:0;background:none}
-.chat-conversation-toolbar{display:flex;align-items:center;gap:6px}
+.chat-conversation-toolbar{display:flex;align-items:center;gap:4px}
 .chat-conversation-toolbar .chat-conversation-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;min-width:0;height:32px;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 10px;font-size:12px}
 #chatCurrentConversationLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #chatConversationActions[hidden]{display:none}
@@ -297,7 +293,7 @@ body.workspace26.workspace-v2.ui-polish #aiQuickPresetBar .ai-quick-row>*{min-wi
 body.workspace26.workspace-v2.ui-polish #aiQuickPresetBar #aiQuickPreset{width:100%}
 body.workspace26.workspace-v2.ui-polish #aiQuickPresetBar #aiSkillToggle{display:flex;align-items:center;justify-content:center}
 #chatPanel .chat-conversation-toolbar>:is(#chatConversationToggle,#chatRename,#chatNewReplaceOldToggle){
-  height:29px;min-height:29px;display:flex;align-items:center
+  display:flex;align-items:center
 }
 #chatPanel .chat-conversation-toolbar #chatConversationToggle{background:var(--field);color:var(--text);padding-inline:7px}
 #chatPanel>.chat-conversations{padding:0;border:0;background:transparent}

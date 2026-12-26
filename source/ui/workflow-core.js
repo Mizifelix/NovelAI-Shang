@@ -1,4 +1,250 @@
 'use strict';
+// Parse individual leaves so a weighted group can keep its artist and clothing
+// tags without locking the current expression, shot or action along with them.
+const castStyleTag=/^(?:artist|style)\s*[:：]|\b(?:style|artstyle|medium|illustration|manga|comic|monochrome|greyscale|grayscale|screentone|halftone|lineart|ink lines|ink wash|watercolou?r|painting|digital art|pixel art|traditional media|sketch|painterly|shading|anime coloring|full color|ukiyo-e)\b|画风|画师|水彩|线稿|网点|漫画/;
+const castOutfitTag=/\b(?:outfit|costume|clothes|clothing|uniform|dress|skirt|pants|trousers|jeans|shorts|suit|coat|jacket|vest|shirt|blouse|t-shirt|hoodie|sweater|scarf|necktie|bowtie|hat|cap|boots|shoes|stockings|socks|gloves|armor|kimono|yukata|sleeves|collar|cape|cloak|belt|apron)\b|衣|服|衫|裙|裤|装束|外套|围巾|领带|鞋|靴|帽/;
+const castIdentityTag=/\b(?:hair|eyes?|irises|pupils|eyebrows|eyelashes|bangs|ponytails?|braids?|twintails|ahoge|hairband|hairclip|ears?|horns?|tail|wings?|skin|freckles|moles?|scars?|tattoos?|glasses|eyepatch|earrings?|hairpin|necklace|ribbon|heterochromia|beard|mustache|build|height|physique|muscular|slim|tall|girl|boy|woman|man|elf)\b|发色|发型|[长短金银红黑棕白蓝粉紫灰绿]发|瞳|眼|刘海|马尾|雀斑|耳朵|肤色|蝴蝶结/;
+function extractCastBible(source,imageId){
+  const composed=composePromptCores(source);
+  const styleCore=new Set(coreAtoms(source.core.positive));
+  const style=sendTagLeaves(composed.positive).filter(tag=>styleCore.has(coreKey(tag.raw))||castStyleTag.test(tag.key));
+  const cast=composed.characters.map((role,i)=>{
+    const core=new Set(coreAtoms(source.characters[i].core.positive));
+    const tags=sendTagLeaves(role.positive);
+    const identity=tags.filter(tag=>!castOutfitTag.test(tag.key)&&(core.has(coreKey(tag.raw))||
+      (castIdentityTag.test(tag.key)&&!/\b(?:closed|open|winking|crying|windblown)\b/.test(tag.key))));
+    return {name:role.name||'角色 '+(i+1),identity_tags:renderSendTags(identity),negative_tags:role.negative,
+      outfit_tags:renderSendTags(tags.filter(tag=>castOutfitTag.test(tag.key))),ref_image_id:imageId};
+  });
+  return {cast_bible:cast,unified_style:{positive:renderSendTags(style),negative:composed.negative},consistency_lock:true};
+}
+
+// Check the effective prompt, including enabled chunks, read-only bases and
+// per-panel edits. Match by name, not character order after a rearrangement.
+const castColour=/^(?:(?:light|dark|pale) )?(?:black|white|grey|gray|silver|brown|blonde?|red|blue|green|purple|pink|orange|yellow|gold|golden|aqua|teal|violet|amber) (hair|eyes)$/;
+function castDrift(scene,project=workflow){
+  const missing=[];
+  function check(label,owner,variable,positive,negative,actor=false){
+    const fields={};
+    for(const side of ['positive','negative']){
+      fields[side]=new Set(coreAtoms([ownerProtectedText(owner,side),owner[side],variable[side]].join(', ')));
+    }
+    for(const [side,tags,opposite] of [['positive',positive,'negative'],['negative',negative,'positive']]){
+      const desired=new Set(coreAtoms(tags));
+      const colours=new Set();
+      for(const tag of desired){
+        if(!fields[side].has(tag)||fields[opposite].has(tag))missing.push(label+' · '+tag);
+        const slot=actor&&side==='positive'&&castColour.exec(tag);
+        if(slot)colours.add(slot[1]);
+      }
+      if(colours.size)for(const tag of fields[side]){
+        if(colours.has(castColour.exec(tag)?.[1])&&!desired.has(tag))missing.push(label+' · 冲突：'+tag);
+      }
+    }
+  }
+  check('画风',scene.basis,scene,project.unified_style.positive,project.unified_style.negative);
+  const roles=scene.basis.characters,available=new Set(roles.keys());
+  const matches=project.cast_bible.map(actor=>{
+    const index=roles.findIndex((role,i)=>available.has(i)&&actor.name&&role.name===actor.name);
+    available.delete(index);
+    return index;
+  });
+  project.cast_bible.forEach((actor,i)=>{
+    let index=matches[i];
+    const name=actor.name||'角色 '+(i+1);
+    if(index<0){
+      index=available.has(i)?i:available.values().next().value;
+      if(actor.name||index===undefined)missing.push(name+' · 角色');
+      if(index===undefined)return;
+      available.delete(index);
+    }
+    check(name,roles[index],scene.actions[index],joinPrompts(actor.identity_tags,actor.outfit_tags),actor.negative_tags,true);
+  });
+  return missing;
+}
+function showCastHealth(badge,missing){
+  badge.textContent=missing.length?'⚠ 特征漂移（缺 '+missing.length+' 项）':'✅ 角色一致';
+  badge.title=missing.length?missing.join('\n'):'档案中的外貌、服装及画风词均已包含';
+}
+function syncCastHealth(scene,index=workflow.scenes.indexOf(scene)){
+  const missing=castDrift(scene);
+  const row=$('sceneList').children[index];
+  if(row)showCastHealth(row.querySelector('.cast-health'),missing);
+  if(workflow.active===scene.id){
+    showCastHealth($('mangaCastHealth'),missing);
+    syncCastReference();
+  }
+}
+
+function castImageIds(){
+  return [...new Set(workflow.cast_bible.map(actor=>actor.ref_image_id).filter(Boolean))];
+}
+let castReferenceJob=null;
+function castMountedRefs(scene,source){
+  // A manually retargeted or removed reference is no longer owned by the cast.
+  return preciseReferences(source).filter(ref=>ref.type==='character'&&scene.cast_reference_ids?.includes(ref.id));
+}
+function reconcileCastReferences(scene){
+  const mounted=castMountedRefs(scene,scene.parameters);
+  if(mounted.length)scene.cast_reference_ids=mounted.map(ref=>ref.id);
+  else delete scene.cast_reference_ids;
+}
+function syncCastReference(){
+  const scene=workflowScene(),bound=castImageIds().length;
+  if(castReferenceJob?.scene!==scene)castReferenceJob=null;
+  const enabled=castMountedRefs(scene,draft).filter(ref=>ref.enabled).length;
+  const control=$('mangaCastReference');
+  control.checked=enabled>0;
+  control.disabled=!!castReferenceJob||(!bound&&!enabled);
+  $('mangaCastCost').textContent=castReferenceJob?'正在更新参考图…':enabled?'已启用 · +'+(enabled*5)+' 点/张':
+    bound?'开启后最多 +'+(bound*5)+' 点/张':'先绑定图库图';
+}
+function unmountCastReferences(scene){
+  if(!scene.cast_reference_ids?.length)return;
+  const target=scene===workflowScene()?draft:scene.parameters;
+  const mounted=castMountedRefs(scene,target);
+  target.precise_references=preciseReferences(target).filter(ref=>!mounted.includes(ref));
+  if(target===draft)scene.parameters.precise_references=clone(target.precise_references);
+  delete scene.cast_reference_ids;
+}
+async function toggleCastReference(){
+  const enable=$('mangaCastReference').checked,scene=workflowScene(),ids=castImageIds();
+  const job=castReferenceJob={scene,model:draft.model};
+  syncCastReference();
+  try{
+    if(enable){
+      if(!draft.model.startsWith('nai-diffusion-4-5-')&&!draft.model.startsWith('nai-diffusion-5-'))
+        throw Error('角色参考需要 V4.5 或 V5 模型');
+      const refs=new Map();
+      for(const id of ids){
+        const ref=await api.precise_reference_from_image(id);
+        if(castReferenceJob!==job||!workflowActive||workflowScene()!==scene||draft.model!==job.model)
+          throw Error('分镜、模型或档案已切换，未启用角色参考');
+        refs.set(ref.id,{...ref,type:'character',enabled:true,prefer_same_outfit:false});
+      }
+      const mounted=castMountedRefs(scene,draft);
+      if(preciseReferences().some(ref=>refs.has(ref.id)&&!mounted.includes(ref)))
+        throw Error('绑定图已在手动精确参考中，请先调整手动参考，避免重复计费');
+      unmountCastReferences(scene);
+      scene.cast_reference_ids=[...refs.keys()];
+      draft.precise_references.push(...refs.values());
+    }else unmountCastReferences(scene);
+    commitReferenceList();
+    await flush();
+  }finally{
+    if(castReferenceJob===job)castReferenceJob=null;
+    if(workflowActive)syncCastReference();
+  }
+}
+
+async function alignMangaCast(sceneId=null){
+  const project=workflow,saved=flush(),editor=$('workflowEditor');
+  editor.inert=true;
+  try{
+    await queueDocumentWrite(async()=>{
+      if(await saved===false)throw Error('当前分镜未保存，无法对齐');
+      const aligned=await api.save_workflow(clone(project),null,sceneId||'page');
+      const byId=new Map(aligned.scenes.map(scene=>[scene.id,scene]));
+      for(const scene of project.scenes){
+        if(sceneId&&scene.id!==sceneId)continue;
+        const next=byId.get(scene.id);
+        for(const key of ['basis','actions','positive','negative'])scene[key]=next[key];
+      }
+      if(!workflowActive||workflow!==project)return;
+      renderWorkflowEditor();
+      if(!sceneId){
+        const drift=project.scenes.filter(scene=>castDrift(scene).length);
+        toast(drift.length?'已补齐可编辑项，仍有 '+drift.length+' 格冲突，请检查核心或提示词块':'已对齐 '+project.scenes.length+' 格角色与画风');
+      }
+    });
+  }finally{editor.inert=false;}
+}
+
+function renderCastBible(){
+  $('mangaConsistencyLock').checked=workflow.consistency_lock;
+  $('mangaCastStylePositive').value=workflow.unified_style.positive;
+  $('mangaCastStyleNegative').value=workflow.unified_style.negative;
+  $('mangaCastActors').innerHTML=workflow.cast_bible.map((actor,index)=>`
+    <section class="cast-actor" data-cast-index="${index}">
+      <div class="cast-tools">
+        <input type="text" data-cast-field="name" value="${escapeHTML(actor.name)}" aria-label="角色 ${index+1} 名称" placeholder="角色 ${index+1}">
+        <button type="button" class="quiet" data-cast-bind title="选中一张图库图后点击，绑定本角色的参考图，不自动启用">绑定选中图</button>
+        ${actor.ref_image_id?`<button type="button" class="quiet" data-cast-unbind title="解绑参考图 ${escapeHTML(actor.ref_image_id)}">解绑 · ${escapeHTML(actor.ref_image_id.slice(0,6))}</button>`:''}
+        <button type="button" class="quiet" data-cast-remove aria-label="移除角色档案 ${index+1}">移除</button>
+      </div>
+      <div class="cast-fields">
+        <label>外貌特征<textarea data-cast-field="identity_tags" rows="2" placeholder="silver hair, blue eyes">${escapeHTML(actor.identity_tags)}</textarea></label>
+        <label>服装<textarea data-cast-field="outfit_tags" rows="2" placeholder="blue jacket">${escapeHTML(actor.outfit_tags)}</textarea></label>
+        <label>角色负面词<textarea data-cast-field="negative_tags" rows="2">${escapeHTML(actor.negative_tags)}</textarea></label>
+      </div>
+    </section>`).join('');
+  $('mangaCastAdd').disabled=workflow.cast_bible.length>=22;
+  $('mangaCastAlign').disabled=!hasMangaCast();
+  if(!hasMangaCast())$('mangaCastHealth').textContent='未建档';
+  syncCastReference();
+}
+function editCastBible({rebuild=false,rebind=false}={}){
+  if(rebind){
+    castReferenceJob=null;
+    workflow.scenes.forEach(unmountCastReferences);
+    renderPreciseReferences();scheduleCost();
+  }
+  if(rebuild)renderCastBible();
+  $('mangaCastAlign').disabled=!hasMangaCast();
+  if(!hasMangaCast()){
+    $('mangaCastHealth').textContent='未建档';
+    $('mangaCastHealth').title='';
+  }
+  renderWorkflowTimeline();persist(false);
+}
+function bindCastBible(){
+  $('mangaConsistencyLock').onchange=event=>{
+    workflow.consistency_lock=event.target.checked;
+    persist(false);
+  };
+  $('mangaCastLock').onclick=()=>{
+    const origin=$('mangaCastSource').value;
+    if(origin==='gallery'&&(!selected||selected.missing||!selected.snapshot?.characters))
+      return toast('请先选中带提示词的图库图片',true);
+    const source=origin==='gallery'?ensurePromptCores(archivedPromptDraft(selected.snapshot)):
+      origin==='draft'?normalDraft:composeWorkflowDraft();
+    const imageId=origin==='gallery'?selected.id:origin==='frame'?workflowScene().image_id:'';
+    const archive=extractCastBible(source,imageId||'');
+    if(!archive.cast_bible.length&&!archive.unified_style.positive&&!archive.unified_style.negative)
+      return toast('未识别到角色或画风，请换一张画稿或手动添加',true);
+    Object.assign(workflow,archive);
+    editCastBible({rebuild:true,rebind:true});
+    toast('已锁定 '+archive.cast_bible.length+' 位角色与画风，请核对提取结果');
+  };
+  $('mangaCastAdd').onclick=()=>{
+    workflow.cast_bible.push({name:'角色 '+(workflow.cast_bible.length+1),identity_tags:'',negative_tags:'',outfit_tags:'',ref_image_id:''});
+    editCastBible({rebuild:true});
+    $('mangaCastActors').lastElementChild.querySelector('input').select();
+  };
+  $('mangaCastActors').onclick=event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    const index=Number(button.closest('[data-cast-index]').dataset.castIndex);
+    const before=castImageIds().join(',');
+    if(button.hasAttribute('data-cast-remove'))workflow.cast_bible.splice(index,1);
+    else if(button.hasAttribute('data-cast-bind')){
+      if(!selected||selected.missing)return toast('请先选中一张可用的图库图片',true);
+      workflow.cast_bible[index].ref_image_id=selected.id;
+    }else workflow.cast_bible[index].ref_image_id='';
+    editCastBible({rebuild:true,rebind:castImageIds().join(',')!==before});
+  };
+  $('mangaCastActors').oninput=event=>{
+    const slot=event.target.closest('[data-cast-index]');
+    workflow.cast_bible[slot.dataset.castIndex][event.target.dataset.castField]=event.target.value;
+    editCastBible();
+  };
+  for(const [id,side] of [['mangaCastStylePositive','positive'],['mangaCastStyleNegative','negative']]){
+    $(id).oninput=event=>{workflow.unified_style[side]=event.target.value;editCastBible();};
+  }
+  $('mangaCastAlign').onclick=()=>alignMangaCast().catch(error=>toast('对齐失败：'+error.message,true));
+  $('mangaCastReference').onchange=()=>toggleCastReference().catch(error=>toast('角色参考：'+error.message,true));
+}
+
 const workflowCoreJobs=new Map();
 let workflowCoreReview=null;
 const workflowCoreKey=(projectId,sceneId,imageId)=>JSON.stringify([projectId,sceneId,imageId]);

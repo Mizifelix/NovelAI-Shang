@@ -2,8 +2,6 @@
 
 import re
 import struct
-import subprocess
-import sys
 import unittest
 import xml.etree.ElementTree as ET
 import zlib
@@ -33,17 +31,16 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = subprocess.check_output(
-            [sys.executable, "-I", "-S", "-B", MOBILE.parent / "tools/package_release.py", "--version"],
-            encoding="utf-8",
-        ).strip()
+        # Android's versionName is independent of the desktop release suffix.
+        version = "2.0.138"
+        self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
             self.assertRegex(root, rf'id\("{re.escape(plugin)}"\) version "\d+\.\d+\.\d+" apply false')
             self.assertIn(f'id("{plugin}")', app)
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200136", "versionName": f'"{version}"',
+            "versionCode": "200138", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -153,7 +150,8 @@ class AndroidProject(unittest.TestCase):
                       '"Pictures/NovelAI-Shang/"', "getExternalFilesDir", "MediaScannerConnection.scanFile",
                       'File(activity.cacheDir, "shared")', "FileProvider.getUriForFile", "Intent.ACTION_SEND",
                       "Intent.FLAG_GRANT_READ_URI_PERMISSION", "Intent.createChooser", "isAppearanceLightStatusBars",
-                      "isAppearanceLightNavigationBars", 'put("standalone", true)', 'put("platform", "android")',
+                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#151310" else "#f8f6f1")',
+                      'put("standalone", true)', 'put("platform", "android")',
                       'put("version", BuildConfig.VERSION_NAME)', 'put("sdk", Build.VERSION.SDK_INT)'):
             self.assertIn(entry, source)
 
@@ -209,7 +207,20 @@ class AndroidProject(unittest.TestCase):
         self.assertEqual(java, "uses: actions/setup-java@v4\n        with:\n"
                          "          distribution: temurin\n          java-version: '17'\n")
         self.assertEqual(gradle, "uses: gradle/actions/setup-gradle@v4\n        with:\n          gradle-version: '8.10.2'\n")
-        self.assertIn("        run: cd mobile/android && gradle assembleDebug --no-daemon --stacktrace\n", build)
+        self.assertEqual(build.splitlines(), [
+            "name: Build debug APK",
+            "        shell: bash",
+            "        working-directory: mobile/android",
+            "        run: |",
+            "          for attempt in 1 2 3; do",
+            "            if gradle assembleDebug --no-daemon --stacktrace; then",
+            "              break",
+            "            fi",
+            '            if [ "$attempt" -eq 3 ]; then exit 1; fi',
+            '            echo "Gradle attempt $attempt failed. Retrying in 10 seconds..."',
+            "            sleep 10",
+            "          done",
+        ])
         prefix = "mobile/android/app/build/outputs/shang"
         self.assertIn("        id: package\n        shell: bash\n        run: |\n", package)
         commands = dedent(package.split("        run: |\n")[1]).splitlines()

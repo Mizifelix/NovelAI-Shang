@@ -116,12 +116,50 @@ class LocaleTests(unittest.TestCase):
 
     def test_manga_templates_and_position_presets(self):
         manga = (UI / 'manga-studio.js').read_text('utf-8')
-        templates = re.findall(r"\w+:\['([^']+)',\d,\d,", manga)
-        presets = re.findall(r'data-layout="[^"]+" title="([^"]+)">([^<]+)</button>',
-                             (UI / 'index.html').read_text('utf-8'))
-        self.assertEqual(len(templates), 8)
-        self.assertEqual(len(presets), 7)
-        for label in templates + [value for pair in presets for value in pair]:
-            # Coordinate lists after the separator are data, shared by all languages.
-            key = label.split(' · ')[0]
-            self.assertTrue(key in self.messages, key)
+        workflow = (UI / 'workflow.js').read_text('utf-8')
+        html = (UI / 'index.html').read_text('utf-8')
+        templates = re.findall(r"\w+:\['([^']+)',\d{3,4},", manga)
+        bubbles = re.findall(r":\['\w+','([^']+)','([^']*)',\d+,\d+,'([^']+)'\]", manga)
+        sounds = re.findall(r"^  \['[^']+','[^']+','([^']+)'\]", manga, re.M)
+        styles = re.findall(r"^  \w+:\['([^']+)',", workflow.split('const mangaNoText')[0], re.M)
+        strategies = re.findall(r"^  \w+:\['([^']+)','([^']+)'\]", workflow, re.M)
+        grid = html.split('<div class="coords-presets">')[1].split('</div>')[0]
+        presets = re.findall(r'data-layout="[^"]+"[^>]*>([^<]+)</button>', grid)
+        titles = re.findall(r'data-layout="[^"]+" title="([^"]+)"', html)
+        self.assertEqual(len(templates), 15)
+        self.assertEqual(len(bubbles), 10)
+        self.assertEqual(len(sounds), 12)
+        self.assertEqual(len(styles), 5)
+        self.assertEqual(len(strategies), 3)
+        self.assertEqual(len(presets), 8)
+        self.assertEqual(self.messages['漫画流'], ['Manga Flow', 'マンガ流'])
+        labels = templates + sounds + styles + presets + ['微调 · 左主右辅']
+        # The coordinates after the separator are data, shared by all languages.
+        labels.extend(title.split(' · ')[0] for title in titles)
+        for label, example, hint in bubbles:
+            labels.extend((label, f'{label}（{hint}）'))
+            if example:
+                labels.append(example)
+        for label, note in strategies:
+            labels.extend((label, note + ' 随画幅调整构图，留白避开人脸。'))
+        for key in labels:
+            with self.subTest(source=key):
+                en, ja = self.messages[key]
+                self.assertNotRegex(en, r'[一-鿿]')
+                self.assertNotEqual(ja, key)
+
+    def test_manga_dialogue_and_cast(self):
+        for key in (
+            '💬 本图加气泡', '✨ AI 配台词气泡', '🎯 人物站位', '🎭 漫画角色锁档案',
+            '日文 + 中文小注', '纯日文', '纯中文', '中文旁注 / 副标题（可选）',
+            '💬 气泡留白区', '📍 在主图上直接拖站位', '【漫画跨格连贯】',
+            '⚠ 特征漂移（缺 {0} 项）', '✅ 角色一致', '角色 {0} 名称', '冲突：{0}',
+            '开启后最多 +{0} 点/张', '已启用 · +{0} 点/张', '已对齐 {0} 格角色与画风',
+            'AI 配台词失败：{0}', 'AI 配台词须返回 1–3 个气泡', 'AI 气泡回复不完整，未重发或贴入',
+            '请先在 AI 助手选择看图模型', '当前模型不支持图片，请换用看图模型',
+            '角色参考：{0}', '角色参考需要 V4.5 或 V5 模型', '漫画角色参考绑定无效',
+        ):
+            with self.subTest(source=key):
+                en, ja = self.messages[key]
+                self.assertNotRegex(en, r'[一-鿿]')
+                self.assertNotEqual(ja, key)

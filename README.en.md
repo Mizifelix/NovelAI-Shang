@@ -6,24 +6,27 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT License](LICENSE.md)　|　[Check
 
 Edit prompts beside a preview, plan shots and organize a gallery on Windows. On Android, write prompts, generate images and retouch them **without a PC or a pairing code**. The APK has its own gallery. The optional LAN browser mode is for accessing your PC’s gallery instead.
 
-**[Windows portable ZIP](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-win-x64.zip)** · **[Standalone Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-android.apk)** · [Checksums](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/SHA256SUMS.txt) · [Release v2.0.136-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.136-public.1)
+**[Windows portable ZIP](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-win-x64.zip)** · **[Standalone Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-android.apk)** · [Checksums](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/SHA256SUMS.txt) · [Release v2.0.138-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1)
 
 [Release notes](docs/RELEASE_NOTES.md#english) · [Getting started](docs/GETTING_STARTED.md#english) · [Feature guide](docs/FEATURE_GUIDE.md#english) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
 
-## Release highlights · 2.0.136-public.1
+## Windows highlights · 2.0.138-public.1
 
-- **Frosted glass and instant tags.** In Blocks, try `cat，lake,`. Both comma styles and `Enter` instantly create color-coded tags in the Apple-inspired interface.
-- **Four preview backgrounds.** Switch between checkerboard, white, black and soft gray in the preview, lightbox or comparison view. Check cutout edges without changing the image.
-- **One API hub.** Choose from 21 provider presets and six protocol options. Add custom headers or use a local server without a key. Press `Alt+M` to filter by provider and browse grouped cards; empty providers collapse at the bottom.
-- **Lower token use.** Naming, sorting and filing use JPEGs up to 448 px on the long edge or concise positive tags, with less or no reasoning where supported. Estimated token savings for naming are **77–96%**, depending on inputs and model. Desktop image-to-prompt analysis still uses up to 1024 px.
-- **Standalone Android APK.** Import photos, write prompts with AI, inpaint and compare images on your phone. Generation and cloud AI still require a network connection and are billed separately.
-- **Desktop tools from 2.0.135.** Paint masks on the preview, choose a lower-cost Director Tools preset, drag character markers, review the large gallery and lay out a comic page.
+- **💬 Add bubbles.** Drag a bubble on the main preview and double-click to edit its text. Save a new gallery image at the original resolution without overwriting the source. The first page template preserves the aspect ratio. Insert any of 12 sound effects in Japanese, Chinese or Japanese with a Chinese gloss.
+- **Leave room for dialogue.** Pick a balloon area and request text-free art, empty V5 balloons or a multi-panel layout. **✨ AI dialogue** sends a thumbnail of the image or current panel (up to 448 px on the long edge) to your vision model and places editable balloons. AI charges may apply.
+- **🎯 Positions.** Open the canvas from the Characters section, Simple mode or Manga Flow. If there are no characters, the app creates the first one. Drag markers on the preview, use the dashed balloon guides or choose one of eight layouts.
+- **🎭 Cast lock (Cast Bible).** Extract appearance, clothing and style tags from a draft or gallery image and carry them across panels. Check for drift and realign prompts across the page without redrawing existing images. Cast references are off by default. Enabling them for the current panel costs 5 extra credits per distinct reference image per generation.
+- **Assistant and themes.** Frequent actions stay visible, tools expand upward and the option to delete the previous chat stays beside Send. Drag the handle above the input to resize it from 56 to 130 px. Warm ivory and obsidian themes use amber switches with white knobs.
 
-## Standalone Android APK
+## Standalone Android app · Preview
 
-[`NovelAI-Shang-2.0.136-public.1-android.apk`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-android.apk)
+On your phone, download `NovelAI-Shang-2.0.138-public.1-android.apk` from [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1) and sideload it. **No PC or pairing code is needed.** The app connects directly to your providers. Image generation and cloud AI still require internet access.
 
-Android 8.0 or later: install the APK and open **Settings** to connect NovelAI. Use **API settings** if you want an assistant. Credentials stay in memory unless you opt to save them in plain text. This APK is debug-signed. A different signature prevents an in-place update, so export images before uninstalling.
+![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
+
+[View the full-size preview online · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.138-public.1/mobile/docs/previews/showcase-sheet.png)
+
+Open **Settings** to connect NovelAI. Use **API settings** if you want an assistant. Credentials stay in memory unless you opt to save them in plain text. This APK is debug-signed. A different signature prevents an in-place update, so export images before uninstalling.
 
 ## Windows interface language
 
@@ -31,7 +34,7 @@ Choose **English**, **日本語** or **简体中文** in the top bar next to the
 
 ## First session on Windows
 
-1. Extract [`NovelAI-Shang-2.0.136-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.136-public.1/NovelAI-Shang-2.0.136-public.1-win-x64.zip) to a new folder and run `NovelAI-Shang.exe`. Microsoft Edge WebView2 is required. Before upgrading, close the app and back up the [active data folder](docs/PRIVACY.md#english). New installs use `%LOCALAPPDATA%\NovelAI-Shang Public`; if only the previous folder exists, the app keeps using it.
+1. Extract [`NovelAI-Shang-2.0.138-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.138-public.1/NovelAI-Shang-2.0.138-public.1-win-x64.zip) to a new folder and run `NovelAI-Shang.exe`. Microsoft Edge WebView2 is required. Before upgrading, close the app and back up the [active data folder](docs/PRIVACY.md#english). New installs use `%LOCALAPPDATA%\NovelAI-Shang Public`; if only the previous folder exists, the app keeps using it.
 2. Choose **English** from the **简体中文** menu beside the account button. Open **? Tour → First steps** to preview a sample prompt without generating an image. Or drop a PNG or WebP into the assistant to inspect available prompts and parameters.
 3. Connect your own NovelAI account for image generation. Configure a separate assistant connection for AI edits. These services meter usage separately. Review the outgoing data and costs before enabling automatic generation. [Data and privacy](docs/PRIVACY.md#english)
 
@@ -126,14 +129,18 @@ Browse root-image cards, direct children and all descendants in a dedicated page
 
 Generation captures its source image automatically. Lineage information is independent of folders, filenames, prompts and conversations.
 
-## Storyboards
+## 📖 Manga Flow
 
 Maintain shared style and character cores, edit each scene, inspect the previous shot, finalize a result and continue to the next shot. AI core recognition works from the shot's linked image, with editable results and a selectable model.
+
+Open the manga page canvas, choose a template and drag in gallery images or import all shots. Need artwork for an empty panel? Select it and choose the NovelAI V5 action to return to the shot editor. The default economy setting caps output at 1 MP and 28 steps. **It does not start generation automatically.**
+
+The five presets cover black-and-white screentones, full-color manga and webtoons, action scenes, soft shōjo shading and multi-panel sketches. Leave text suppression on to reduce unwanted lettering, then add dialogue on the canvas. Double-click a balloon to edit it. Press `Ctrl+Z` to undo or `Ctrl+Shift+Z` to redo.
 
 ## Run
 
 1. Install Microsoft Edge WebView2.
-2. Download and extract [`NovelAI-Shang-2.0.136-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.136-public.1).
+2. Download and extract [`NovelAI-Shang-2.0.138-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.138-public.1).
 3. Run `NovelAI-Shang.exe` and configure your own service connections.
 
 New installs store data under `%LOCALAPPDATA%\NovelAI-Shang Public`. AI and generation requests use the connected services' quotas. Visual tasks use models that accept image input.
@@ -142,6 +149,23 @@ New installs store data under `%LOCALAPPDATA%\NovelAI-Shang Public`. AI and gene
 
 <details>
 <summary><strong>Recent desktop updates</strong></summary>
+
+### 2.0.137-public.1
+
+- **More room for chat.** In the default desktop layout, chat history is about 338 px tall, or 55.8% of the assistant pane. That’s 3.38× its previous height. Shortcuts and creative tools start collapsed. The option to delete the previous chat when starting a new one now sits next to Send. Drag the divider above the input to resize it, or double-click to reset.
+- **📖 Manga Flow.** Switch between planning shots and laying out a page. Start with one of 14 Japanese manga templates and choose right-to-left or left-to-right reading order. Split a panel horizontally, vertically or diagonally, then drag the divider to adjust the proportions.
+- **Prepare a panel for NovelAI V5.** Choose from five manga presets. The default text suppression option adds prompt terms to discourage stray lettering. The editor fits the panel’s aspect ratio using multiples of 64 px. Review the prompts and cost before generating.
+- **Lettering.** Choose from 10 SVG balloon and lettering styles, including sound effects. Drag a corner to resize, the top handle to rotate or the gold tail tip to point in any direction. Set vertical or horizontal text, outlines, opacity and layer order. Undo and redo are available.
+- **Save and export.** The Windows app saves the panel layout, image positions and balloons in a local SQLite database. Export a PNG at 1×, 2× or 3×, or save it straight to the gallery. Assembling a page uses no generation credits.
+
+### 2.0.136-public.1
+
+- **Frosted glass and instant tags.** In Blocks, try `cat，lake,`. Both comma styles and `Enter` instantly create color-coded tags in the Apple-inspired interface.
+- **Four preview backgrounds.** Switch between checkerboard, white, black and soft gray in the preview, lightbox or comparison view. Check cutout edges without changing the image.
+- **One API hub.** Choose from 21 provider presets and six protocol options. Add custom headers or use a local server without a key. Press `Alt+M` to filter by provider and browse grouped cards; empty providers collapse at the bottom.
+- **Lower token use.** Naming, sorting and filing use JPEGs up to 448 px on the long edge or concise positive tags, with less or no reasoning where supported. Estimated token savings for naming are **77–96%**, depending on inputs and model. Desktop image-to-prompt analysis still uses up to 1024 px.
+- **Standalone Android APK.** Import photos, write prompts with AI, inpaint and compare images on your phone. Generation and cloud AI still require a network connection and are billed separately.
+- **Desktop tools from 2.0.135.** Paint masks on the preview, choose a lower-cost Director Tools preset, drag character markers, review the large gallery and lay out a comic page.
 
 ### 2.0.135-public.1
 

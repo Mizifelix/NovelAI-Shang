@@ -13,6 +13,7 @@ function bindV2ReplaceClean(enabled=true) {
 }
 function v2AIInstruction(key) {
   return {
+    lighting:DeskI18n.translate('细化光影：保持角色、动作、画风和构图，只调整主光方向、环境反光、明暗层次与投影，清理矛盾光源，不新增人物或物体。'),
     viewpoint:'换视角：按常驻空间协议拆五要素，强加权置顶新机位透视，重写构图和地平线，四区删旧视角与阻断负面，按角色隔离、不写编号；人称互换时观察者退隐、与目标对调，兼顾本轮其他要求。',
     polish:'优化提示词：按 NovelAI 的画师与画风 → 镜头构图 → 动作交互与视线 → 服饰细节 → 环境光影氛围梳理。合并重复与同义堆叠，将易冲突的冗长散文句拆成清晰英文短标签，压平异常堆叠高权，剔除无效画质词。画面框只留全局构图、环境、公共互动与画风，角色专属特征归入各自 characters[*]。四区核对，删除与正面矛盾的负面词，保留有效权重、正负面分区和锁定内容。保持当前角色身份、核心设定、动作、画风与构图不变，不擅自增删角色。',
     composition:'调整构图：实质改变镜头景别、取景裁切、主体位置与画面占比，按场景选用三分法、对角线、框架或留白，以前后景遮挡和纵深层次突出主体。把新构图与景别标签加权置顶于画面 positive 开头，删净冲突的旧景别和平庸居中词，清除四区阻断目标构图的负面。未另行指定时保留动作、角色身份、外貌服饰、互动与画风，不改剧情。',
@@ -77,14 +78,57 @@ function syncV2AIComposer() {
   target.textContent=target.title=(pure?'纯净模式 · ':strict?'专注执行 · ':'')+label;
   target.dataset.workspace=id;
   for(const button of document.querySelectorAll('[data-v2-ai-action]'))button.disabled=switchingImage;
+  const send=$('chatSend');
   if(!$('chatInput').value.trim()&&aiAttachments.some(usesImageInformation)){
-    $('chatSend').textContent=prefix+(aiAutoGenerateEnabled?'按图信息填入并生成 '+draft.count+' 张':'按图信息发送并填入');
+    send.textContent=prefix+(aiAutoGenerateEnabled?'按图信息填入并生成 '+draft.count+' 张':'按图信息发送并填入');
+    send.dataset.short=aiAutoGenerateEnabled?'填入生图×'+draft.count:'按图填入';
     return;
   }
   const autoGen=aiAutoGenerateEnabled&&(pure||strict||conciseModeEnabled);
-  $('chatSend').textContent=prefix+(autoGen
+  if(autoGen)send.dataset.short='写入并生图';
+  else delete send.dataset.short;
+  send.textContent=prefix+(autoGen
     ?(draftImageId&&!workflowActive?'发送、写入 AI 版并生图':workflowActive?'发送、写入分镜并生图':'发送、写入画稿并生图')
     :(draftImageId&&!workflowActive?'发送并写入本图 AI 版':workflowActive?'发送并写入当前分镜':'发送并写入当前画稿'));
+}
+let chatDockWrite=Promise.resolve();
+function bindChatDock(){
+  const input=$('chatInput'),handle=$('chatComposerResize');
+  const min=Number(handle.ariaValueMin),max=Number(handle.ariaValueMax);
+  function resize(px){
+    const height=Math.min(max,Math.max(min,Math.round(px)));
+    input.style.setProperty('--chat-height',height+'px');
+    handle.setAttribute('aria-valuenow',height);
+  }
+  function save(){
+    const height=+handle.getAttribute('aria-valuenow');
+    localStorage.setItem('nai_chat_input_height',height);
+    if(document.body.classList.contains('remote-web-client')||!api.save_chat_dock)return;
+    const write=()=>api.save_chat_dock('',height);
+    chatDockWrite=chatDockWrite.then(write,write);
+    chatDockWrite.catch(error=>toast('底坞设置未保存：'+error.message,true));
+  }
+  // A pre-2.0.138 height such as 180px should not reopen an oversized empty field.
+  const saved=Number(localStorage.getItem('nai_chat_input_height'));
+  resize(saved>=min&&saved<=max?saved:min);
+  let drag;
+  handle.onpointerdown=event=>{
+    if(event.button!==0)return;
+    if(event.isTrusted)handle.setPointerCapture(event.pointerId);
+    drag={id:event.pointerId,start:event.clientY,height:input.offsetHeight};
+  };
+  handle.onpointermove=event=>{
+    if(drag?.id===event.pointerId)resize(drag.height+drag.start-event.clientY);
+  };
+  handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{
+    if(drag){drag=null;save();}
+  };
+  handle.ondblclick=()=>{resize(min);save();};
+  handle.onkeydown=event=>{
+    if(!['ArrowUp','ArrowDown'].includes(event.key))return;
+    event.preventDefault();
+    resize(input.offsetHeight+(event.key==='ArrowUp'?8:-8));save();
+  };
 }
 function bindV2AIComposer() {
   const panel=$('chatPanel');
@@ -92,14 +136,15 @@ function bindV2AIComposer() {
   const composer=document.createElement('section');
   composer.className='v2-ai-composer';composer.setAttribute('aria-label','当前工作区 AI 输入');
   const target=document.createElement('strong');target.id='v2AITarget';target.className='v2-ai-target';
-  const quick=document.createElement('div');quick.className='v2-ai-quick-actions';
+  const quick=document.createElement('div');quick.id='chatQuickActions';quick.className='v2-ai-quick-actions';
   for(const [key,label,title] of [
     ['polish','优化提示词','优化提示词的层次与表达，合并重复词，保留当前角色、画风与构图（填入后可修改再发送）'],
     ['composition','调整构图','只调整镜头、取景和画面层次，不改角色、动作、剧情与画风（填入后可修改再发送）'],
     ['variation','延展画面','保留角色与画风，延展场景与环境细节生成变体，不改尺寸和生成参数（填入后可修改再发送）'],
     ['style','只换画风','只换成参考的画师与画风并清掉旧文字/水印，保留当前角色、服饰、动作、构图与背景'],
     ['character_swap','只留角色重画','只保留当前角色身份、核心外貌与锁定内容，画风、背景场景、动作构图与旧文字全部按参考重画'],
-    ['viewpoint','换视角','切换人称、机位或景别（如正面/背面/俯视/特写），自动清理打架的旧方向与冲突词']
+    ['viewpoint','换视角','切换人称、机位或景别（如正面/背面/俯视/特写），自动清理打架的旧方向与冲突词'],
+    ['lighting','细化光影','调整主光、环境反光和投影，保留角色动作与构图']
   ]) {
     const button=document.createElement('button');
     button.type='button';button.className='quiet';button.dataset.v2AiAction=key;button.textContent=label;
@@ -130,14 +175,27 @@ function bindV2AIComposer() {
   $('chatUseCurrentImage').addEventListener('change',event=>{
     if(event.target.checked)$('aiUseEditSourceToggle').checked=false;
   });
-  composer.append(target,$('v2AIActiveFlowBar'),quick);
+  composer.append($('v2AIActiveFlowBar'),quick);
   const start=panel.querySelector('.chat-controls');
-  if(start){
-    const nodes=[];for(let node=start;node;node=node.nextElementSibling)nodes.push(node);
-    start.before(composer);composer.append(...nodes);
-  }else{
-    panel.append(composer);
-  }
+  const nodes=[];for(let node=start;node;node=node.nextElementSibling)nodes.push(node);
+  start.before(composer);composer.append(...nodes);
+  $('chatToolStrip').prepend(start,target);
+  const example=$('chatExampleOpen');
+  example.onclick=()=>{
+    const reverse=$('reversePromptPanel');
+    reverse.open=true;
+    reverse.querySelector('summary').focus({preventScroll:true});
+    reverse.scrollIntoView({block:'nearest'});
+  };
+  panel.addEventListener('toggle',event=>{
+    if(event.target.id!=='reversePromptPanel')return;
+    example.ariaExpanded=String(event.target.open);
+    if(!event.target.open&&document.activeElement===event.target.querySelector('summary'))example.focus();
+  },true);
+  composer.addEventListener('click',event=>{
+    if(event.target.closest('.continuous-launch'))$('reversePromptPanel').open=false;
+  },true);
+  bindChatDock();
   syncV2ReplaceClean();
   syncV2AIComposer();
 }

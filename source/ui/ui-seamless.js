@@ -107,13 +107,14 @@ function quickCommandItems(){
     ai('AI 连接与模型管理','接口 API model','aiSettings'),
     ai('系统提示词','固定指令 system instructions','chatFixedPrompt','',needPrompt),
     ai('总过滤设置','发送过滤 filter','topSendFilterSettingsBtn','',()=>$('topSendFilterSettingsBtn').hidden?'请先开启总过滤':''),
-    ai('切换分镜工作流','故事 storyboard workflow','workflowToggle'),
+    ai('切换漫画流','故事 分镜 storyboard workflow','workflowToggle'),
 
     gallery('放大预览当前图','大图 zoom preview','zoomImageBtn','',needImage),
     gallery('载入当前图到编辑器','加载 原词 reuse load','reuseBtn','',()=>!selected?'请先选图':generationReason()),
     gallery('再来一张','重新生成 regen retry','quickRegenBtn','',generationReason),
     gallery('大画廊','浏览 theater gallery','galleryTheaterBtn'),
     gallery('打开漫画与分镜预览工坊','漫画 拼图 拼页 分镜 manga comic storyboard','batchMangaBtn'),
+    gallery('继续漫画拼页','漫画流 拼页 画布 气泡 manga','topMangaBtn'),
     gallery('撤回上次文件夹排序','撤销 拖动排序 folder undo','folderOrderUndoBtn','',
       ()=>folderOrderReason()||(galleryFolderOrderHistory.length?'':'本次没有可撤回的排序')),
     gallery('恢复文件夹初始排序','重置 默认排序 folder reset','folderOrderResetBtn','',
@@ -363,16 +364,6 @@ function bindUISeamless(){
   const total=$('costTotal');
   new MutationObserver(()=>$('costPanel').classList.toggle('free',/^预计 0 点/.test(DeskI18n.original(total))))
     .observe(total,{childList:true});
-  // Capture the actual dock height (including attachments and a resized textarea)
-  // before the layout hides its input controls. Do not remeasure on tab switch.
-  $('chatPanel').addEventListener('click',event=>{
-    if(!event.target.closest('#continuousOpen,#novelGenOpen'))return;
-    const dock=event.target.closest('.v2-ai-composer');
-    if(!dock.querySelector('.continuous-panel:not([hidden])')){
-      const box=dock.getBoundingClientRect(),bottom=$('chatPanel').getBoundingClientRect().bottom;
-      dock.style.setProperty('--sequence-dock-height',Math.min(box.height,bottom-box.top)+'px');
-    }
-  },true);
   bindInlineImageTitle();
   $('chatConversationToggle').addEventListener('dblclick',()=>{
     if(chatConversations.active)$('chatRename').click();

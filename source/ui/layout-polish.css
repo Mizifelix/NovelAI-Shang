@@ -3,8 +3,8 @@
 body.workspace26.workspace-v2.ui-polish{
   --border:var(--line);--muted:#b5b9c2;--text:#eeedf2;
   --gold:#e2bf8e;--gold-soft:#e2b47820;--gold-line:#967959;--focus:#e7be82;
-  --accent:var(--gold);--accent-soft:#42382d;--green:#a6d8c0;--rose:#e6b4c0;--danger:#ffb2a4;
-  --error-bg:#482d2c;--success-bg:#243e37;--primary-bg:#e1bd8b;--primary-fg:#30251b;
+  --accent:var(--gold);--accent-soft:#42382d;--green:#f2c17e;--rose:#e6b4c0;--danger:#ffb2a4;
+  --error-bg:#482d2c;--success-bg:#41301e;--primary-bg:#e1bd8b;--primary-fg:#30251b;
   --main-bg:#dfa77d;--main-fg:#2e211b;--ring:#eabf8145;--thumb:#667272;--backdrop:#101416a6;
   --lift:0 22px 68px -12px #080b0dc4;--tile:#303637;--tile-alt:#272d2e;
   --ctl:30px;
@@ -33,7 +33,7 @@ body.workspace26.workspace-v2.ui-polish{
 .workspace26.workspace-v2.ui-polish .top-actions #workflowToggle{background:#2a2419;border-color:#5f4e31;color:#ecd3a0}
 .workspace26.workspace-v2.ui-polish .top-actions #accountBtn{background:var(--accent-soft);border-color:var(--gold-line);color:#f6e6c4;font-weight:600}
 .workspace26.workspace-v2.ui-polish .top-actions #accountBtn i{box-shadow:0 0 0 3px #ffffff0c}
-.workspace26.workspace-v2.ui-polish .top-actions #accountBtn.connected i{background:var(--green);box-shadow:0 0 0 3px #8fc7ad26}
+.workspace26.workspace-v2.ui-polish .top-actions #accountBtn.connected i{background:var(--green);box-shadow:0 0 0 3px #e09b4626}
 
 /* 顶部任务标签条 */
 .workspace26.workspace-v2.ui-polish .v2-workspace-bar{background:transparent;border-bottom:1px solid var(--line-soft);padding:4px 12px 6px}
@@ -134,7 +134,7 @@ body.workspace26.workspace-v2.ui-polish{
 .workspace26.workspace-v2.ui-polish .prompt-parts:hover{border-color:#4b443a}
 .workspace26.workspace-v2.ui-polish .prompt-parts:focus-within{border-color:var(--gold-line);box-shadow:0 0 0 3px var(--gold-soft)}
 .workspace26.workspace-v2.ui-polish .prompt>span{min-height:34px;padding:0 10px 0 12px;font-size:12px;font-weight:600;letter-spacing:.3px}
-.workspace26.workspace-v2.ui-polish .prompt.positive:not(.core-inline)>span{background:var(--success-bg);color:#9fd0b4;box-shadow:inset 3px 0 #6fae8b}
+.workspace26.workspace-v2.ui-polish .prompt.positive:not(.core-inline)>span{background:var(--success-bg);color:#f2c17e;box-shadow:inset 3px 0 #6fae8b}
 .workspace26.workspace-v2.ui-polish .prompt.negative:not(.core-inline)>span{background:#392d36;color:#d6b1cb;box-shadow:inset 3px 0 #a87b9c}
 .workspace26.workspace-v2.ui-polish .core-inline>span{box-shadow:inset 3px 0 var(--gold)}
 .workspace26.workspace-v2.ui-polish .prompt textarea{background:var(--field);font:12.5px/1.75 'Cascadia Mono',Consolas,'Microsoft YaHei UI',monospace;padding:10px 12px}
@@ -451,10 +451,6 @@ body.workspace26.workspace-v2.concise-mode-on :is(#conciseChatNew,#conciseChatDe
 .workspace26.workspace-v2.ui-polish #chatPanel>.chat-conversations{order:-2}
 #chatPanel>.ai-connect-card{order:-1}
 body:not(.concise-mode-on) #chatPanel:has(#aiSettingsDetails[open],#chatConversationToggle[aria-expanded=true])>.v2-ai-composer{position:static}
-/* 资料卡撑高输入区时，给对话栏、模型卡（含最近使用）和两段间距留出 29 + 130 + 16px。 */
-body:not(.concise-mode-on) #chatPanel>.v2-ai-composer:has(#aiReferenceCards:not([hidden])){
-  max-height:calc(100% - 175px);overflow-y:auto;scrollbar-width:thin
-}
 body:not(.concise-mode-on) #chatPanel>.v2-ai-composer:has(#aiReferenceCards:not([hidden]))>*{flex-shrink:0}
 @media(max-height:790px){
   body:not(.concise-mode-on) #chatPanel>.v2-ai-composer{gap:5px;padding-top:6px}

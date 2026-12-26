@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NovelAI-Shang · 独立安卓端预览</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --paper:#faf7f1; --ink:#30251b; --muted:#706255; --accent:#8e5413;
+      --line:#8355232b; --glow:#f6d3979c; --glass:#ffffff82;
+      --active:#834b10; --on-active:#fffaf1;
+      font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    }
+    :root[data-dark] {
+      color-scheme:dark;
+      --paper:#191512; --ink:#fff7e9; --muted:#c8b9a6; --accent:#f4c786;
+      --line:#f8cc8f3b; --glow:#ab692a66; --glass:#ffdfb00c;
+      --active:#f2c585; --on-active:#39230f;
+    }
+    * {box-sizing:border-box}
+    body {
+      margin:auto; width:min(90%,1160px); min-height:100vh; min-height:100svh;
+      display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto;
+      color:var(--ink); background:var(--paper);
+    }
+    .sky {position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none}
+    .orbit {
+      position:absolute; top:50%; left:min(72.5%,calc(50% + 290px)); translate:-50% -50%;
+      width:min(40vw,614px); aspect-ratio:1; border-radius:50%; border:1px solid var(--line);
+      background:radial-gradient(circle,var(--glow) 0 24%,transparent 70%);
+    }
+    .orbit:before {content:""; position:absolute; inset:8%; border:1px solid var(--line); border-radius:50%}
+    .orbit:after {content:"✦"; position:absolute; top:20%; left:10%; translate:-50% -50%; color:var(--accent); font-size:24px}
+    header,footer,.brand,nav,.actions,.views,.meta,a,button {display:flex; align-items:center}
+    header,footer,.actions {justify-content:space-between}
+    header {padding-block:20px; border-bottom:1px solid var(--line)}
+    .brand {gap:12px; font-weight:650; font-size:19px; letter-spacing:-.5px; line-height:1.2}
+    .brand b {
+      position:relative; display:grid; place-items:center; width:40px; height:40px;
+      border-radius:13px; color:#472c0b; font:italic bold 27px Georgia,serif;
+      background:linear-gradient(135deg,#ffebc4,#ddb064); box-shadow:inset 0 1px 1px #fff8,0 4px 10px #8d53121c;
+    }
+    .brand b:after {content:"✦"; position:absolute; right:3px; top:2px; font:10px sans-serif}
+    .version {font-size:13px; color:var(--muted); font-weight:500; letter-spacing:0; border-left:1px solid var(--line); padding-left:12px}
+    button,a {
+      font:inherit; color:inherit; background:none; cursor:pointer; gap:7px; justify-content:center;
+      border-radius:30px; min-height:44px; border:0; text-decoration:none; white-space:nowrap;
+    }
+    svg {width:1.25em; height:1.25em; stroke:currentColor; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round}
+    .overview {padding:0 16px; border:1px solid var(--line); background:var(--glass); font-size:14px}
+    :focus-visible {outline:3px solid var(--accent); outline-offset:4px}
+    main {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; padding:22px 0}
+    section {width:min(95%,466px); margin:auto}
+    .meta {gap:14px; color:var(--accent); font-weight:600; font-size:14px; letter-spacing:1px}
+    .meta span {font:italic 22px Georgia,serif}
+    .meta:before {content:""; height:1px; width:42px; background:currentColor}
+    h1 {font-size:clamp(34px,4.2vw,56px); letter-spacing:-.02em; line-height:1.25; margin:18px 0 16px}
+    p {margin:0; font-size:clamp(16px,1.25vw,18px); line-height:1.85; min-height:5.55em; color:var(--muted); text-wrap:balance}
+    nav {
+      gap:4px; padding:5px; background:var(--glass); border:1px solid var(--line);
+      border-radius:40px; box-shadow:inset 0 1px 0 #ffffff30,0 8px 26px #6e451109;
+    }
+    nav button {font-weight:600; min-height:48px; flex:1; padding:0}
+    nav [aria-pressed=true] {color:var(--on-active); background:var(--active); box-shadow:0 3px 10px #7c450d26}
+    .actions {margin-top:12px; font-size:14px; color:var(--muted)}
+    .views button {padding:0 11px}
+    .views [aria-pressed=true] {color:var(--accent); background:var(--line); font-weight:600}
+    .original {padding:0 10px; color:var(--accent)}
+    .overview:hover,.original:hover,button[aria-pressed=false]:hover {background:var(--line)}
+    .phone {
+      display:block; margin:auto; padding:8px; cursor:zoom-in;
+      width:min(92%,386px,max(218px,calc((100vh - 210px) * .4621 + 16px)));
+      background:#211c18; border-radius:32px; border:2px solid #c7ae8b;
+      box-shadow:inset 0 0 0 2px #63584a,0 0 0 1px #614929,0 28px 52px -14px #4724034d,0 8px 14px -8px #2c170a66;
+    }
+    .phone img {display:block; width:100%; height:auto; aspect-ratio:390/844; object-fit:contain; border-radius:22px}
+    footer {padding:16px 0; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+    kbd {display:inline-block; font:15px/22px sans-serif; text-align:center; width:28px; border:1px solid var(--line); border-radius:6px; background:var(--glass)}
+    @media (max-width:800px) {
+      body {width:min(92%,500px)}
+      header {padding:12px 0}
+      .brand {gap:8px; font-size:16px}
+      .version {display:block; margin-top:3px; font-size:11px; padding:0; border:0}
+      .overview {padding:0 12px; font-size:13px}
+      main {display:flex; flex-direction:column; gap:14px; padding:18px 0 26px; justify-content:center}
+      section {display:flex; flex-direction:column; width:100%; margin:0}
+      nav {order:-1; margin-bottom:14px}
+      nav button {min-height:44px; font-size:14px; gap:4px}
+      .meta {font-size:12px; gap:8px}
+      .meta span {font-size:16px}
+      h1 {margin:5px 0; font-size:28px}
+      p {font-size:14px; min-height:3.5em; line-height:1.75}
+      .actions {font-size:13px; margin:2px 0 0}
+      .views button,.original {padding:0 7px}
+      .orbit {width:115vw; left:50%; top:70%}
+      .phone {width:min(90%,clamp(234px,calc((100vh - 336px) * .4621),340px)); margin:0}
+      footer {justify-content:center}
+      .keys {display:none}
+    }
+  </style>
+</head>
+<body>
+  <div class="sky" aria-hidden="true"><div class="orbit"></div></div>
+  <header>
+    <div class="brand"><b aria-hidden="true">N</b><div>NovelAI-Shang <span class="version">独立安卓端 · 2.0.138</span></div></div>
+    <a class="overview" href="docs/previews/showcase-sheet.png" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+      四屏总览
+    </a>
+  </header>
+  <main>
+    <section aria-label="界面导览">
+      <div aria-live="polite" aria-atomic="true">
+        <div class="meta"><span id="index"></span><strong id="theme"></strong></div>
+        <h1></h1>
+        <p></p>
+      </div>
+      <nav aria-label="切换界面">
+        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15-1 6 6-1L21 8a3.54 3.54 0 0 0-5-5ZM13 6l5 5"/></svg>写词</button>
+        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9Zm9-2v6m-3-3h6"/></svg>AI</button>
+        <button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m7 21 9-10 5 5"/></svg>图库</button>
+        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c4 0-2-6 4-6h1c6 0 5-12-5-12Z"/><path d="M7 12v.3M9 8v.3M14 7v.3M17 10v.3" stroke-width="2.6"/></svg>改图</button>
+      </nav>
+      <div class="actions">
+        <div class="views" role="group" aria-label="切换细节"></div>
+        <a class="original" target="_blank" rel="noopener">查看原图<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      </div>
+    </section>
+    <a class="phone" target="_blank" rel="noopener"><img width="780" height="1688" alt=""></a>
+  </main>
+  <footer>
+    <span>界面预览 · 离线模拟数据</span>
+    <span class="keys"><kbd>←</kbd> <kbd>→</kbd>　切换界面</span>
+  </footer>
+  <script>
+    const pages = [
+      [
+        ['写词', '01-home-light', '提示词与角色站位', '用逗号把提示词分成标签，点按加减号调整权重。拖动编号，安排角色在画面中的位置。']
+      ],
+      [
+        ['AI', '02-ai-light', '万能 AI 助手', '可选 21 个平台预设和 6 种协议。用中文描述画面，确认 AI 草稿后，一键填入提示词和角色。']
+      ],
+      [
+        ['图库', '03-gallery-light', '本地图库', '按标题或提示词搜索作品，收藏喜欢的画面。选两张图并排对比，或从详情载入生成参数。'],
+        ['棋盘格', '05-checker-light', '检查透明边缘', '从图库打开图片，点「改图」进入画布。切换到棋盘格，查看透明区域和轮廓边缘。'],
+        ['纯白底', '06-white-light', '预览白底效果', '在改图画布下方选择白色，检查图片在浅色背景上的效果。切换底色不会改动原图。']
+      ],
+      [
+        ['局部重绘', '04-edit-dark', '涂抹与局部重绘', '用手指涂出要修改的区域，用橡皮擦修整边缘。调整笔刷大小和重绘强度，再补上提示词。'],
+        ['导演工具', '07-director-dark', '省点导演工具', '选择抠图、去杂物或提取线稿等操作。开启省点选项后，查看底部的点数估算。抠图另计费。']
+      ]
+    ]
+    const $ = selector => document.querySelector(selector)
+    const tabs = [...document.querySelectorAll('nav button')]
+    const views = $('.views')
+    let page = 0
+
+    function showView(index) {
+      const [label, file, title, description] = pages[page][index]
+      for (const [i, button] of [...views.children].entries()) {
+        button.setAttribute('aria-pressed', i === index)
+      }
+      $('h1').textContent = title
+      $('p').textContent = description
+      $('.phone img').alt = 'NovelAI-Shang · ' + label + '界面，点击查看原图'
+      $('.phone img').src = $('.phone').href = $('.original').href = 'docs/previews/' + file + '.png'
+    }
+
+    function showPage(index) {
+      page = index
+      const dark = page === 3
+      document.documentElement.toggleAttribute('data-dark', dark)
+      $('#index').textContent = '0' + (page + 1) + ' / 04'
+      $('#theme').textContent = dark ? '深色 · 暖黑曜' : '浅色 · 暖瓷白'
+      tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', i === page))
+      views.replaceChildren()
+      if (pages[page].length > 1) {
+        pages[page].forEach(([label], i) => {
+          const button = document.createElement('button')
+          button.textContent = label
+          button.onclick = () => showView(i)
+          views.append(button)
+        })
+      }
+      showView(0)
+    }
+    tabs.forEach((tab, i) => tab.onclick = () => showPage(i))
+    document.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      event.preventDefault()
+      showPage((page + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length)
+      tabs[page].focus({preventScroll:true})
+    })
+    showPage(0)
+  </script>
+</body>
+</html>

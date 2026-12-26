@@ -35,6 +35,164 @@ class WorkflowTests(OfflinePromptTests):
     def save(self):
         self.project = self.api.save_workflow(self.project)
 
+    def lock_cast(self):
+        self.project.update(cast_bible=[dict(name='角色甲', identity_tags='silver hair, amber eyes',
+            negative_tags='black hair', outfit_tags='red coat', ref_image_id=self.iid)],
+            unified_style=dict(positive='artist:lake, watercolor', negative='lowres'))
+        self.save()
+
+    def test_cast_migration_inheritance_and_page_repair(self):
+        self.assertTrue(self.project['consistency_lock'])
+        self.assertEqual(self.project['cast_bible'], [])
+        for key in ('cast_bible', 'unified_style', 'consistency_lock'):
+            del self.project[key]
+        self.api._workflows.write(self.project)
+        self.project = self.api.workflow(self.project['id'])
+        self.assertTrue(self.project['consistency_lock'])
+        self.lock_cast()
+        self.assertEqual(Api(self.temp.name).workflow(self.project['id']), self.project)
+        second = self.next()
+        basis = second['basis']
+        self.assertEqual(basis['positive'], 'artist:lake, watercolor')
+        self.assertEqual(basis['negative'], 'lowres, photorealistic')
+        self.assertEqual(basis['characters'][0]['positive'], 'silver hair, amber eyes, red coat')
+        self.assertEqual(second['parameters']['precise_references'], [])
+        second['actions'][0].update(positive='black hair, blue eyes, walking', negative='amber eyes')
+        second['positive'] = 'garden'
+        self.save()
+        self.assertEqual(self.api.save_workflow(self.project, align_cast=second['id']), self.project)
+        repaired = self.api.save_workflow(self.project, align_cast='page')
+        self.assertEqual(repaired['scenes'][0]['image_id'], self.iid)
+        for scene in repaired['scenes']:
+            self.assertEqual(scene['basis'], basis)
+            self.assertTrue(scene['locked'])
+        self.assertEqual(repaired['scenes'][1]['actions'], [dict(positive='walking', negative='')])
+        self.assertEqual(repaired['scenes'][1]['positive'], 'garden')
+        self.assertEqual(repaired, self.api.save_workflow(repaired, align_cast='page'))
+
+    def test_cast_blank_panel_only_and_no_paid_inheritance(self):
+        self.lock_cast()
+        self.project['consistency_lock'] = False
+        self.save()
+        second = self.next()
+        self.assertEqual(second['basis']['positive'], 'watercolor')
+        self.project['consistency_lock'] = True
+        self.save()
+        self.project = self.api.save_workflow(self.project, align_cast=second['id'])
+        first, current = self.project['scenes']
+        self.assertEqual(first['basis']['positive'], 'watercolor')
+        self.assertIn('amber eyes', current['basis']['characters'][0]['positive'])
+        ref = dict(self.api.precise_reference_from_image(self.iid), type='character', enabled=True)
+        manual = dict(ref, id='a'*64, type='style')
+        current['parameters']['precise_references'] = [manual, ref]
+        current['cast_reference_ids'] = [ref['id']]
+        self.save()
+        copy_project = self.api.create_workflow('副本', compose_workflow(self.project, current['id']))
+        for scene in (self.next(), copy_project['scenes'][0]):
+            self.assertNotIn('cast_reference_ids', scene)
+            self.assertEqual(scene['parameters']['precise_references'], [manual])
+
+    def test_cast_alignment_keeps_locked_cores_and_rejects_malformed_archives(self):
+        self.lock_cast()
+        role = self.project['scenes'][0]['basis']['characters'][0]
+        role['core'] = dict(positive='brown hair, long hair', negative='amber eyes',
+                            positive_locked=False, negative_locked=True)
+        aligned = self.api.save_workflow(self.project, align_cast='page')
+        core = aligned['scenes'][0]['basis']['characters'][0]['core']
+        self.assertEqual(core['positive'], 'long hair')
+        self.assertEqual(core['negative'], 'amber eyes')
+        for changes in (dict(consistency_lock=1), dict(cast_bible=[{}]), dict(unified_style='manga')):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, '档案'):
+                self.api.save_workflow(dict(aligned, **changes))
+        self.assertEqual(self.api.workflow(aligned['id']), aligned)
+
+    def test_cast_manga_continuity_on_filtered_prompt_wire_only(self):
+        from continuous_generation import frame_context
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        self.lock_cast()
+        self.project['cast_bible'][0]['identity_tags'] += ', private'
+        first = self.project['scenes'][0]
+        first.update(state='left profile, secret', positive='wide shot')
+        first['actions'][0]['positive'] = 'red coat, private'
+        self.save()
+        self.next()
+        frame = compose_workflow(self.project, self.project['active'])
+        settings = dict(DEFAULT_SEND_FILTER, enabled=True, scene_positive='secret', character_negative='private')
+        context = dict(frame_context(self.draft, True), story=None)
+        self.api._ai.config['profiles'] = [dict(id='relay', provider='compatible', base_url='https://offline.invalid')]
+        with patch.object(self.api._ai, '_request', return_value='{"reply":"ok","base_positive":"sky"}') as wire:
+            for mode in ('prompt', 'strict', 'pure_chat'):
+                self.api.ai_ask('relay', '第二格', 'offline', context, {}, [], mode, budget_draft=frame,
+                                chat_mode=mode, send_filter=settings)
+                sent = wire.call_args.args[2]['messages'][-1]['content'][0]['text']
+                if mode != 'prompt':
+                    self.assertNotRegex(sent, 'manga_continuity|left profile|amber eyes|red coat')
+                    continue
+                self.assertNotRegex(sent, 'private|secret|角色甲|ref_image_id|' + self.iid)
+                data = json.JSONDecoder().raw_decode(sent.split('\n', 1)[1])[0]['active_manga_context']
+                continuity = data['manga_continuity']
+                self.assertEqual(continuity['panel'], 2)
+                self.assertIn('amber eyes', continuity['cast_bible'][0]['identity_tags'])
+                self.assertIn('artist:lake', continuity['unified_style']['positive'])
+                self.assertIn('wide shot', continuity['previous_panel']['composition'])
+                self.assertIn('red coat', continuity['previous_panel']['outfits'][0]['appearance'])
+                preview = self.api.preview_send_filter(context, frame, settings)
+                self.assertEqual(data, preview['context']['active_manga_context'])
+        self.project['consistency_lock'] = False
+        self.save()
+        self.assertIsNone(self.api._manga_turn(None, frame, settings))
+
+    def test_active_manga_context_is_filtered_and_prompt_only(self):
+        from assistant_settings import ACTIVE_MANGA_TURN
+        from continuous_generation import frame_context
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        api = self.api
+        api._ai.config['profiles'] = [dict(id='relay', provider='compatible', base_url='https://offline.invalid')]
+        settings = dict(DEFAULT_SEND_FILTER, enabled=True, scene_positive='secret',
+                        character_rules={'1': {'positive': '', 'negative': 'private'}})
+        frame = dict(safe_space='upper_right', strategy='clean', style='mono', aspect='portrait',
+                     ratio=.625, panel_count=4, diagonal=True, style_hint='secret, private, 角色甲, 14yo, 墨色')
+        context = dict(frame_context(self.draft, True), story=None, active_manga_context=frame)
+        original = copy.deepcopy(context)
+
+        def ask(rid, mode, **changes):
+            ctx = dict(context, active_manga_context=dict(frame, **changes))
+            api.ai_ask('relay', '改构图', 'offline', ctx, {}, [], rid, budget_draft=self.draft,
+                       chat_mode=mode, send_filter=settings)
+            self.assertIsNone(ACTIVE_MANGA_TURN.get())
+            return wire.call_args.args[2]['messages'][-1]['content'][0]['text']
+
+        with patch.object(api._ai, '_request', return_value='{"reply":"ok","base_positive":"sky"}') as wire:
+            for bad in [dict(ratio=0), dict(ratio=True), dict(panel_count=0), dict(aspect='other'),
+                        dict(diagonal=1), dict(style_hint='a' * 201), dict(image_data='payload')]:
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '漫画构图'):
+                    ask('invalid', 'prompt', **bad)
+            wire.assert_not_called()
+            clean = ask('clean', 'prompt')
+            self.assertIn('off-center composition, negative space in upper right, subject on left', clean)
+            self.assertIn('silent comic, no text', clean)
+            self.assertIn('speech bubble, dialogue, text, english text, japanese text, gibberish, comic border, watermark', clean)
+            self.assertIn('竖长条（宽高比 0.625）', clean)
+            self.assertIn('黑白网点', clean)
+            self.assertIn('不要遮挡角色脸', clean)
+            self.assertNotRegex(clean, 'secret|private|角色甲|14yo')
+            sent = json.JSONDecoder().raw_decode(clean.split('\n', 1)[1])[0]
+            self.assertIn('墨色', sent['active_manga_context']['style_hint'])
+            preview = api.preview_send_filter(context, self.draft, settings)
+            self.assertEqual(sent['active_manga_context'], preview['context']['active_manga_context'])
+            blank = ask('blank', 'prompt', strategy='blank', safe_space='upper_left', aspect='original')
+            self.assertIn('blank speech bubble, empty speech bubble, no text', blank)
+            self.assertIn('negative space in upper left, subject on right', blank)
+            self.assertIn('当前图原比例', blank)
+            self.assertNotIn('silent comic', blank)
+            panels = ask('panels', 'prompt', strategy='panels', aspect='diagonal')
+            self.assertIn('斜切特写', panels)
+            self.assertIn('4 panels, dynamic diagonal panels', panels)
+            for mode in ('strict', 'pure_chat'):
+                plain = ask(mode, mode)
+                self.assertNotRegex(plain, 'active_manga_context|漫画构图|墨色|negative space|silent comic')
+        self.assertEqual(context, original)
+
     def test_create_locks_style_and_characters(self):
         s = self.project['scenes'][0]
         self.assertTrue(s['locked'])
