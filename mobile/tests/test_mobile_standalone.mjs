@@ -6,6 +6,26 @@ import { checkImagePipeline, chunk, zip } from './novelai.test.mjs'
 import './ai.test.mjs'
 import { withChrome } from './chrome.mjs'
 import { adjust } from '../web/tag-chips.js'
+import { LEXICON, lookup, suggest, related } from '../web/tag-lexicon.js'
+
+test('Offline lexicon: eight categories, bilingual prefixes and related words', () => {
+  assert.ok(LEXICON.length >= 500 && LEXICON.length <= 650)
+  assert.deepEqual([...new Set(LEXICON.map(entry => entry.cat))].sort(),
+    ['camera','effect','hair_eye','lighting','outfit','pose','scene','style'])
+  assert.equal(new Set(LEXICON.map(entry => entry.en.toLowerCase())).size, LEXICON.length)
+  for (const entry of LEXICON) {
+    assert.ok(entry.en.trim() && entry.zh.trim())
+    assert.equal(lookup(entry.en),entry)
+    const neighbors = related(entry.en)
+    assert.ok(neighbors.length >= 5 && neighbors.length <= 8)
+    assert.ok(neighbors.every(other => other.cat === entry.cat && other.en !== entry.en))
+  }
+  for (const [query,tag] of Object.entries({
+    仰视:'from below', 逆光:'backlighting', 银发:'silver hair', 水彩:'watercolor (medium)', 女仆:'maid',
+    'from ':'from below', backl:'backlighting', silver:'silver hair'
+  })) assert.ok(suggest(query).some(item => item.en === tag),query)
+  assert.equal(lookup('SILVER_HAIR').zh,'银发')
+})
 
 test('Tag weights: standard and numeric syntax', () => {
   assert.equal(adjust('bloom', 1), '{bloom}')
@@ -50,7 +70,10 @@ function installMock(png,archive) {
     for (const item of document.querySelectorAll('button,select,summary')) {
       const r = item.getBoundingClientRect()
       if (!r.width) continue
-      check(r.left >= -1 && r.right <= innerWidth + 1,label + ' clipped: ' + item.outerHTML.slice(0,100))
+      // A rail may scroll its contents, but must itself fit inside the viewport.
+      const rail = item.closest('[data-hscroll]')
+      const bounds = rail && getComputedStyle(rail).overflowX === 'auto' ? rail.getBoundingClientRect() : r
+      check(bounds.left >= -1 && bounds.right <= innerWidth + 1,label + ' clipped: ' + item.outerHTML.slice(0,100))
       check(r.height >= 39.9 && r.width >= 39.9,label + ' touch size: ' + item.outerHTML.slice(0,100))
       check(r.height >= 43.9 && r.width >= 43.9,label + ' HIG touch target: ' + item.outerHTML.slice(0,100))
     }
@@ -91,8 +114,14 @@ function installMock(png,archive) {
     setSystemBars(dark) { calls.dark = dark },
     saveToGallery:out('save'), shareImage:out('share'),
     cancelRequest() { calls.cancel++ },
+    exportJsonAsync(id,file,data) {
+      check(file.endsWith('.json'),'JSON extension')
+      calls.filename = file
+      calls.exported = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(data),c => c.charCodeAt(0))))
+      window.__shangActionCallback(id,JSON.stringify({ok:true}))
+    },
     httpRequest(id,payload) {
-      const {url,body,headers} = JSON.parse(payload)
+      const {url,body,headers,method} = JSON.parse(payload)
       if (url === 'https://example.invalid/cancel') return
       if (headers.authorization === 'Bearer rejected') {
         return queueMicrotask(() => window.__shangHttpCallback(id,JSON.stringify({status:401,body:''})))
@@ -107,6 +136,19 @@ function installMock(png,archive) {
         calls.last = JSON.parse(body)
         return reply(archive)
       }
+      if (url === 'https://api.openai.com/v1/models') {
+        check(method === 'GET' && headers.authorization === 'Bearer ai-offline','Refresh selected provider only')
+        calls.listed = true
+        return reply({data:[{id:'studio-test-model'},{id:'gpt-4o-mini'}]})
+      }
+      if (url.endsWith('/models/gemini-2.5-flash:generateContent')) {
+        check(headers['x-goog-api-key'] === 'gemini-demo','Isolated Gemini connection')
+        const request = JSON.parse(body)
+        calls.gemini = request.generationConfig
+        const text = request.contents[0].parts[0].text === 'Ping' ? 'OK' :
+          JSON.stringify({prompt:'silver hair',negative:'',characters:[]})
+        return reply({candidates:[{content:{parts:[{text}]}}]})
+      }
       check(url === 'https://api.openai.com/v1/chat/completions','Unexpected bridge URL')
       const request = JSON.parse(body)
       if (request.messages[1].content === 'Ping') {
@@ -115,6 +157,7 @@ function installMock(png,archive) {
         return reply({choices:[{message:{content:'OK'}}]})
       }
       const naming = request.max_tokens === 64
+      if (!naming) calls.text = request.messages[1].content
       if (naming) calls.naming = request.messages[1].content
       const content = naming ? 'Blue Lake' : JSON.stringify({
         prompt:'coast',negative:'rain',characters:[{prompt:'red scarf',negative:'hood'}]
@@ -203,22 +246,29 @@ async function setup(lang,theme,first) {
   if (first) check($('#prompt').value === 'last','Draft survived reload')
   input('#prompt','')
   input('#undesired','')
-  for (const remove of document.querySelectorAll('#people button')) remove.click()
+  for (const remove of document.querySelectorAll('#people>div>button')) remove.click()
   if (theme !== document.documentElement.dataset.theme) click('#theme')
   click('#language [lang="' + lang + '"]')
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
-  check(document.title === brand && $('.brand span').textContent === brand,'Studio name')
-  check($('.brand').title === brand + ' · 2.0.139','Android version')
+  check(document.title === brand && $('.brand span').textContent === 'Atelier','Studio name')
+  check($('.brand').title === brand + ' · 2.0.140','Android version')
   check($('nav span').textContent === {'zh-CN':'创作',en:'Create',ja:'作成'}[lang],'Translation')
-  check($('nav').children.length === 3 && $('#polarity').children.length === 4,'Three tabs and four editors')
+  check($('nav').children.length === 4 && $('#polarity').children.length === 4,'Four tabs and four editors')
   check($('#instruction').offsetWidth && !$('#advanced').open && $('#summary').textContent.includes('832×1216'),'Compact home')
-  for (const tab of ['gallery','edit','write']) {
+  check($('#quick').children.length === 5 && [...$('#quick').children].every(button =>
+    getComputedStyle(button).borderWidth === '1px' && getComputedStyle(button).borderRadius === '999px'),'Five outlined actions')
+  for (const tab of ['palette','gallery','edit','write']) {
     click('nav [data-page=' + tab + ']')
     check(document.body.dataset.page === tab && $('#' + tab).offsetWidth,'Tab ' + tab)
     check(document.documentElement.classList.contains('has-run') === !$('#run').hidden,'Run dock ' + tab)
     const blurred = [...document.querySelectorAll('body *')].filter(el => el.offsetWidth && getComputedStyle(el).backdropFilter !== 'none')
     check(blurred.length <= 2 && blurred.every(el => el.matches('header,.bottom-nav')),'At most two backdrop filters')
+    if (tab === 'palette') {
+      click('[data-source=references]')
+      await fit('references')
+      click('[data-source=artists]')
+    }
     await fit(tab)
   }
   click('#settings')
@@ -252,18 +302,57 @@ async function setup(lang,theme,first) {
   check(document.querySelectorAll('#positive .chip').length === 3,'Immediate chips')
   check($('.chip.artist') && $('.chip.camera'),'Semantic classes')
   const tint = kind => getComputedStyle($('.chip.' + kind)).borderColor
-  const tints = ['artist','camera','normal'].map(tint)
-  click('.chip.artist button:nth-child(3)')
+  const tints = ['artist','camera','scene'].map(tint)
+  const act = action => click('#positive .tag-tools [data-action=' + action + ']')
+  click('.chip.artist button')
+  act('more')
   tints.push(tint('weight'))
-  check($('#prompt').value.startsWith('{artist:demo}'),'Weight + text sync')
-  click('.chip.weight button')
-  click('.chip.camera button:nth-child(2)')
+  check($('#prompt').value.startsWith('1.1::artist:demo::'),'Weight + text sync')
+  act('less')
+  click('.chip.camera button')
+  act('editTag')
   input(entry,'wide shot,')
-  click('.chip.normal button:last-child')
+  click('.chip.scene button')
+  act('remove')
   check($('#prompt').value === 'artist:demo, wide shot','Edit / delete / weight')
+  input(entry,'仰视')
+  click('#positive .tag-suggest[data-hscroll] [data-tag="from below"]')
+  const last = '#positive .chip:last-of-type'
+  check($(last).dataset.cat === 'camera' && $(last + ' .chip-zh').textContent.includes('仰视'),'Translated camera chip')
+  click(last + ' button')
+  act('more')
+  act('more')
+  act('swap')
+  const swaps = document.querySelectorAll('#positive .tag-related[data-hscroll] button')
+  check(swaps.length >= 5 && swaps.length <= 8 && [...swaps].every(b => b.dataset.cat === 'camera'),'Camera choices')
+  await fit('swap')
+  const substitute = swaps[0].dataset.tag
+  swaps[0].click()
+  check($('#prompt').value.endsWith('1.2::' + substitute + '::') &&
+    $('.chip-weight').textContent.includes('1.2'),'In-place swap preserves weight')
+  act('left')
+  check($('#prompt').value === 'artist:demo, 1.2::' + substitute + '::, wide shot','Move left')
+  act('right')
+  act('mute')
+  check($('.chip.muted') && $('#prompt').value === 'artist:demo, wide shot','Skip muted tag')
+  click('[data-mode=text]')
+  input('#prompt','artist:demo, wide shot, 1.25::silver hair, v5::')
+  click('[data-mode=chips]')
+  click('.chip.muted button')
+  act('mute')
+  check($('#prompt').value.endsWith('1.2::' + substitute + '::, 1.25::silver hair, v5::'),'Unmute retains position after text edit')
+  act('remove')
+  check(document.querySelectorAll('#positive .chip').length === 3,'One tag for a weighted group')
+  click('#positive .chip.weight button')
+  act('more')
+  check($('#prompt').value.endsWith('1.35::silver hair, v5::'),'Grouped numeric adjustment')
+  act('remove')
   click('[data-for=negative]')
   input('#negative .chip-box input','haze,')
   check($('.chip.negative') && $('#undesired').value === 'haze','Negative tags')
+  input('#negative .chip-box input','backl')
+  click('#negative .tag-suggest [data-tag=backlighting]')
+  check($('#undesired').value === 'haze, backlighting','Negative English completion')
   check(new Set([...tints,tint('negative')]).size === 5,'Five distinct glass chip rims')
   click('[data-for=positive]')
   await fit('chips')
@@ -271,18 +360,28 @@ async function setup(lang,theme,first) {
   click('[data-for=cast]')
   click('#addChar')
   input('#people input','scarf')
+  click('[data-mode=chips]')
+  input('#people [data-field=prompt] .chip-box input','银发')
+  click('#people .tag-suggest [data-tag="silver hair"]')
+  input('#people [data-field=negative] .chip-box input','女仆')
+  click('#people [data-field=negative] .tag-suggest [data-tag=maid]')
+  check($('#people [data-field=negative] .chip.negative') && $('#people .chip.person'),'Character semantics')
+  await fit('cast tags')
+  click('[data-mode=text]')
+  check($('#people input').value === 'scarf, silver hair' && $('#people [data-field=negative]>input').value === 'maid',
+    'Character chips to text')
   $('#advanced').open = true
   await fit('cast')
   input('#steps','30')
   check(!$('#price').textContent.includes(' 0 ') && $('#summary').textContent.includes('30'),'Live step quote')
   input('#steps','28')
   attach('#refImage')
-  check(!$('#refOptions').hidden && $('#price').textContent.includes(' 5 '),'Reference quote')
+  await until(() => !$('#refOptions').hidden && $('#price').textContent.includes(' 5 '),'Reference quote')
   input('#model','nai-diffusion-3')
   check($('#reference').hidden && $('#price').textContent.includes(' 0 '),'V3 disables reference')
   input('#model','nai-diffusion-4-5-full')
   click('#removeRef')
-  check($('#refOptions').hidden && $('#price').textContent.includes(' 0 '),'Reference removed')
+  await until(() => $('#refOptions').hidden && $('#price').textContent.includes(' 0 '),'Reference removed')
   const b = $('#positions').getBoundingClientRect()
   check(Math.abs(b.width / b.height - 832 / 1216) < .001,'Real canvas ratio')
 }
@@ -290,9 +389,9 @@ async function setup(lang,theme,first) {
 function checkMaterials(theme,solid) {
   const css = selector => getComputedStyle($(selector))
   check(!css('body').backgroundAttachment.includes('fixed'),'No fixed scrolling background')
-  check(css('html').getPropertyValue('--spring').replaceAll(' ','') === 'cubic-bezier(0.32,0.72,0,1)','Spring')
+  check(css('html').getPropertyValue('--spring').replaceAll(' ','') === 'cubic-bezier(0.22,1,0.36,1)','Spring')
   check(css('#write').animationDuration === (solid ? '0s' : '0.18s'),'Tab motion')
-  check(getComputedStyle($('#polarity'),'::before').transitionDuration === (solid ? '0s' : '0.24s'),'Segment motion')
+  check(getComputedStyle($('#polarity'),'::before').transitionDuration === (solid ? '0s' : '0.22s'),'Segment motion')
   check(css('.chip button').transitionDuration === '0s','Static satin tags')
   check(css('#config').getPropertyValue('border-top-left-radius') === '26px','Rounded sheet')
   check(getComputedStyle($('#config'),'::before').width === '36px' && getComputedStyle($('#config'),'::before').height === '4px','Handle')
@@ -312,14 +411,14 @@ function checkMaterials(theme,solid) {
     return
   }
   const dark = theme === 'dark'
-  check(css('body').backgroundColor === (dark ? 'rgb(21, 19, 16)' : 'rgb(248, 246, 241)'),'Ambient canvas')
-  check(css('nav .active').color === (dark ? 'rgb(255, 203, 123)' : 'rgb(118, 70, 4)'),'Amber accent')
-  const group = dark ? 'rgba(37, 32, 28, 0.8)' : 'rgba(255, 255, 255, 0.84)'
+  check(css('body').backgroundColor === (dark ? 'rgb(11, 12, 19)' : 'rgb(250, 248, 245)'),'Ambient canvas')
+  check(css('nav .active').color === (dark ? 'rgb(240, 133, 110)' : 'rgb(220, 95, 74)'),'Coral accent')
+  const group = dark ? 'rgb(20, 22, 34)' : 'rgb(255, 255, 255)'
   for (const s of ['.editor','#people>div','.filters']) {
     check(css(s).backgroundColor === group && css(s).backdropFilter === 'none',s + ' grouped material')
   }
   for (const s of ['#price','#balance','#steps','#seed']) check(css(s).fontVariantNumeric === 'tabular-nums',s + ' digits')
-  check(css('.bottom-nav').borderRadius === '999px' && css('#modes .active').boxShadow !== 'none','Floating controls')
+  check(css('.bottom-nav').borderRadius === '999px' && getComputedStyle($('#modes'),'::before').boxShadow !== 'none','Floating controls')
 }
 
 async function generateAndEdit() {
@@ -329,6 +428,8 @@ async function generateAndEdit() {
   await $('#photo').decode()
   check(calls.last?.action === 'generate' && $('#photo').naturalHeight === 1216,'Generated PNG shown')
   const center = calls.last.parameters.v4_prompt.caption.char_captions[0].centers[0]
+  check(calls.last.parameters.v4_prompt.caption.char_captions[0].char_caption === 'scarf, silver hair' &&
+    calls.last.parameters.v4_negative_prompt.caption.char_captions[0].char_caption === 'maid','Character chips to generation')
   check(Math.abs(center.x - .72) < .02 && Math.abs(center.y - .34) < .02,'Dragged position sent')
   for (const [bg,color] of Object.entries({grid:null,white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',gray:'rgb(181, 181, 181)'})) {
     click('#backgrounds [data-bg=' + bg + ']')
@@ -412,6 +513,9 @@ async function afterPaint() {
   click('nav [data-page=write]')
   click('[data-for=ai]')
   click('#chooseAI')
+  check($('#modelSwitcher').open && $('#modelFilters[data-hscroll]'),'Dedicated model sheet')
+  await fit('model switcher')
+  click('#connectPlatform')
   check($('#config').open && $('#preset').length === 21 && $('#protocol').length === 6,'21 presets / 6 protocols')
   check(document.querySelectorAll('[data-provider]').length === 12 && $('#preset').value === 'deepseek','Provider shortcuts')
   check($('#key').offsetWidth && !$('#apiAdvanced').open && !$('#endpoint').offsetWidth &&
@@ -433,12 +537,18 @@ async function afterPaint() {
   await idle()
   check(calls.probed && !$('#config').open && $('#aiModel').textContent === 'gpt-4o-mini','Probe before activation')
   click('#chooseAI')
+  click('#connectPlatform')
   click('[data-provider=gemini]')
   check(!$('#key').value && $('#protocol').value === 'gemini' && $('#modelName').value.includes('gemini'),'Isolated preset')
   input('#preset','groq','change')
   check($('.more span').textContent.includes('Groq'),'Extra provider selection visible')
   click('#config [data-close]')
   check(!localStorage.provider,'Key not saved by default')
+  click('[data-for=positive]')
+  click('[data-mode=chips]')
+  click('#positive .chip button')
+  click('#positive [data-action=mute]')
+  click('[data-for=ai]')
   input('#instruction','海边的少年')
   click('#autoRun')
   click('[data-ai=write]')
@@ -447,6 +557,9 @@ async function afterPaint() {
     'Inline AI to image')
   check($('#prompt').value === 'coast' && $('#undesired').value === 'rain' &&
     $('#people input').value === 'red scarf','Apply positive / negative / character')
+  check(!$('.chip.muted') && $('#positive .chip').textContent.includes('coast') && $('#negative .chip').textContent.includes('rain') &&
+    $('#people .chip').textContent.includes('red scarf'),'AI to all chip editors')
+  click('[data-mode=text]')
   click('[data-for=ai]')
   click('#autoRun')
   attach('#vision')
@@ -566,6 +679,11 @@ async function checkPaging() {
     thumbs.every(img => img.loading === 'lazy' && img.decoding === 'async'),'Lazy async thumbnails')
   check([...document.querySelectorAll('#tiles *')].every(el => getComputedStyle(el).backdropFilter === 'none'),
     'No backdrop filters in paged gallery')
+  for (let n = 72; n < 501; n += 24) {
+    window.scrollTo(0,document.documentElement.scrollHeight)
+    await until(() => count() === Math.min(n + 24,501),'Append thumbnails after ' + n)
+  }
+  check(count() === 501 && originals === 0,'No original reads through the last tile')
   const revoked = new Set(), revoke = URL.revokeObjectURL
   URL.revokeObjectURL = url => { revoked.add(url); revoke.call(URL,url) }
   input('#query','copy 100')
@@ -602,14 +720,14 @@ async function tabLatency() {
   const timings = []
   for (let i=0; i<36; i++) {
     await new Promise(requestAnimationFrame)
-    const page = ['gallery','edit','write'][i%3]
+    const page = ['palette','gallery','edit','write'][i%4]
     const start = performance.now()
     tab(page)
     check($('#' + page).offsetWidth > 0,'Layout ready: ' + page)
     timings.push(performance.now() - start)
   }
   const p95 = timings.sort((a,b) => a-b)[Math.ceil(timings.length * .95)-1]
-  check(p95 < 16,'Tab P95: ' + p95 + ' ms')
+  check(p95 < 10,'Tab P95: ' + p95 + ' ms')
   return p95.toFixed(2)
 }
 
@@ -625,10 +743,401 @@ function checkMotion() {
       if (rule.cssRules) inspect(rule.cssRules)
     }
   }
-  inspect(document.styleSheets[0].cssRules)
+  for (const sheet of document.styleSheets) inspect(sheet.cssRules)
   check([...document.querySelectorAll('*')].every(el => !getComputedStyle(el).backgroundAttachment.includes('fixed')),
     'No fixed background')
 }
+
+async function artistFlow() {
+  const cards = () => document.querySelectorAll('.artist-card').length
+  check(cards() === 10,'10 built-in studies')
+  for (const pair of [['.artist-card [data-action=ai]','.artist-card [data-action=draft]'],['#mixAI','#mixDraft']]) {
+    const [primary,secondary] = pair.map(selector => getComputedStyle($(selector)))
+    check(primary.backgroundImage === getComputedStyle($('#run')).backgroundImage &&
+      secondary.borderWidth === '1px' && secondary.borderRadius === '999px','Coral AI and ink draft actions')
+  }
+  click('#artistNew')
+  input('#artistName','Morning')
+  input('#artistPrompt','artist:atelier, petals')
+  input('#artistNegative','mist')
+  click('#artistStar')
+  click('#artistSave')
+  await until(() => cards() === 11,'Create')
+  click('[data-filter=favorites]')
+  check(cards() === 1,'Favorite filter')
+  click('.artist-card [data-action=favorite]')
+  await until(() => !cards(),'Remove favorite')
+  click('[data-filter=all]')
+  input('#artistSearch','Morning')
+  click('.artist-card [data-action=edit]')
+  input('#artistName','Daybreak')
+  click('#artistSave')
+  await until(() => !cards(),'Edit and re-filter')
+  input('#artistSearch','Daybreak')
+  click('.artist-card [data-action=favorite]')
+  await until(() => $('.artist-card [data-action=favorite]').ariaPressed === 'true','Star')
+  click('#artistExport')
+  await until(() => calls.exported,'Export through Android document callback')
+  const sample = calls.exported.find(item => item.name === 'Daybreak')
+  check(sample.text === 'artist:atelier' && sample.negative === 'mist' && sample.favorite,'Export data')
+  click('.artist-card [data-action=edit]')
+  click('#artistDelete')
+  click('#artistDelete')
+  await until(() => !cards(),'Delete')
+  const files = new DataTransfer()
+  files.items.add(new File([JSON.stringify([...calls.exported, {name:'Studio',text:'artist:test',
+    prompt_data:{positive:'artist:test, mountain',negative:'smoke',characters:[{positive:'scarf'}]}}])],
+    'styles.json',{type:'application/json'}))
+  $('#artistImport').files = files.files
+  $('#artistImport').dispatchEvent(new Event('change'))
+  await until(() => cards() === 12,'Round-trip + desktop import without duplicates')
+  input('#artistSearch','Studio')
+  click('.artist-card [data-action=draft]')
+  click('#artistFull')
+  check($('#prompt').value === 'artist:test, mountain' && $('#undesired').value === 'smoke' &&
+    $('#people input').value === 'scarf','Full draft restored')
+  click('#artistBadge')
+  input('#artistSearch','Daybreak')
+  click('.artist-card [data-action=draft]')
+  click('#artistReplace')
+  check($('#prompt').value === 'mountain, artist:atelier','Replace style, preserve subject')
+  click('#artistBadge')
+  input('#artistSearch','')
+  click('.artist-card [data-action=mix]')
+  check(!$('#mixBoard').hidden && document.querySelectorAll('.mix-slot').length === 2,'Add to mixer')
+  input('#mixCount','5','change')
+  input('.mix-slot input','2.35')
+  const first = $('.mix-slot select').value
+  click('.mix-lock')
+  click('#mixWeights')
+  click('#mixShuffle')
+  check(document.querySelectorAll('.mix-slot').length === 5 && $('.mix-slot select').value === first &&
+    $('.mix-slot input').value === '2.35' && $('.mix-slot input').disabled,'Locked mixer slot')
+  click('#mixBan')
+  const result = $('#mixPreview').value
+  check(result.endsWith('-3::artist collaboration::, -3::artist collaboration::') &&
+    result.split('artist collaboration').length === 3,'Two fusion tags exactly')
+  await fit('mixer')
+  click('#mixSave')
+  await until(() => cards() === 13,'Save mix')
+  click('#mixDraft')
+  click('#artistAppend')
+  check($('#prompt').value.endsWith(result),'Append mix')
+  click('#artistBadge')
+  click('#mixAI')
+  check(!$('#ai').hidden && !$('#detachArtist').hidden,'Attach mix to AI')
+  click('#chooseAI')
+  click('#connectPlatform')
+  input('#preset','openai','change')
+  input('#key','ai-offline')
+  $('#providerForm').requestSubmit()
+  await idle()
+  input('#instruction','sky')
+  click('[data-ai=write]')
+  await idle()
+  check(calls.text.includes(result),'AI receives exact mix')
+  click('[data-for=ai]')
+  click('#detachArtist')
+  check($('#detachArtist').hidden,'Detach AI reference')
+}
+
+async function referenceFlow() {
+  click('#saveRef')
+  await idle()
+  click('#saveArtist')
+  await until(() => document.querySelectorAll('.artist-card').length === 14,'Gallery to style')
+  click('#artistBadge')
+  click('#artistExport')
+  await until(() => calls.exported.length === 14,'Style with gallery cover')
+  const saved = calls.exported[0]
+  check(saved.cover.startsWith('data:image/webp') && saved.favorite && saved.text === 'artist:sora' &&
+    saved.negative === 'rain' && saved.characters[0].prompt === 'hat','Extracted positive, artist, negative, characters and thumbnail')
+  click('[data-source=references]')
+  const count = () => document.querySelectorAll('#refOptions .reference-card').length
+  const sources = () => document.querySelectorAll('#refGrid .reference-card').length
+  check(sources() === 1,'Saved from detail')
+  click('[data-ref-source=gallery]')
+  await until(() => sources() === 2,'Starred gallery source')
+  click('#refGrid .reference-card:nth-child(2) [data-ref-action=star]')
+  await until(() => $('#refGrid .reference-card:nth-child(2) [data-ref-action=star]').ariaPressed === 'true','Save gallery ref')
+  click('#refGrid [data-ref-action=toggle]')
+  await until(() => count() === 1,'Attach gallery reference')
+  input('.ref-type','style')
+  input('.ref-fidelity','.68')
+  click('[data-ref-action=minus]')
+  check($('.ref-strength').value === '0.9','Reduce by 0.1')
+  click('[data-ref-action=plus]')
+  check($('.ref-strength').value === '1','Increase by 0.1')
+  input('.ref-strength','.7')
+  click('#refOptions [data-ref-action=pause]')
+  await until(() => $('#refCost').textContent.startsWith('+0'),'Pause')
+  click('#refOptions [data-ref-action=pause]')
+  await until(() => $('#refCost').textContent.startsWith('+5'),'Enable')
+  click('[data-ref-source=saved]')
+  check(sources() === 2,'Two saved references')
+  for (let i=2; i<=4; i++) {
+    attach('#refImage')
+    await until(() => count() === i,'Attach from photos')
+  }
+  check($('#refCost').textContent.startsWith('+20'),'4 × 5 Anlas')
+  attach('#refImage')
+  await until(() => $('#toast').textContent.includes('4'),'Reject fifth reference')
+  check(count() === 4,'4 reference limit')
+  await fit('four active references')
+  check([...document.querySelectorAll('.artist-card,.reference-card,.tile,.chip')].every(el =>
+    getComputedStyle(el).backdropFilter === 'none'),'No blur on cards')
+  click('nav [data-page=write]')
+  click('#settings')
+  input('#token','offline')
+  $('#credentials').requestSubmit()
+  await idle()
+  click('#config [data-close]')
+  check($('#price').textContent.includes(' 20 ') && $('#refBadge').textContent.includes('4'),'Studio quote and badge')
+  click('#run')
+  await idle()
+  const params = calls.last.parameters
+  check(params.director_reference_images.length === 4 &&
+    params.director_reference_descriptions[0].caption.base_caption === 'style' &&
+    params.director_reference_strength_values[0] === .7 &&
+    Math.abs(params.director_reference_secondary_strength_values[0] - .32) < .001,'Precise Reference sent')
+}
+
+async function persistence() {
+  click('#refBadge')
+  check(document.querySelectorAll('#refOptions .reference-card').length === 4 &&
+    $('.ref-strength').value === '0.7' && $('.ref-fidelity').value === '0.68' &&
+    $('.ref-type').value === 'style','Active references survive reload')
+  click('#refClear')
+  await until(() => $('#refOptions').hidden,'Clear references')
+  click('#refGrid [data-ref-action=toggle]')
+  await until(() => !$('#refOptions').hidden,'Reuse favorite')
+  click('#refGrid [data-ref-action=toggle]')
+  await until(() => $('#refOptions').hidden,'Detach favorite')
+  click('[data-ref-source=recent]')
+  for (let i=0; i<10; i++) {
+    attach('#refImage')
+    await until(() => !$('#refOptions').hidden,'Add recent')
+    click('#removeRef')
+    await until(() => $('#refOptions').hidden,'Remove recent')
+  }
+  check(document.querySelectorAll('#refGrid .reference-card').length === 12,'Keep 12 recent')
+  click('[data-ref-source=saved]')
+  click('#refExport')
+  await until(() => calls.filename === 'Atelier-references.json','Reference JSON download')
+  const saved = calls.exported.find(row => row.type === 'style')
+  check(saved.image.startsWith('data:image/png;base64,') && saved.strength === .7 &&
+    saved.fidelity === .68 && !('id' in saved),'Portable image and reference settings')
+  const files = new DataTransfer()
+  files.items.add(new File([JSON.stringify([{...saved,title:'Import'}])],'ref.json',{type:'application/json'}))
+  $('#refFile').files = files.files
+  $('#refFile').dispatchEvent(new Event('change'))
+  await until(() => document.querySelectorAll('#refGrid .reference-card').length === 3,'Import favorite')
+  check($('#refOptions').hidden,'Import does not enable paid references')
+  click('#artistBadge')
+  click('[data-filter=favorites]')
+  check(document.querySelectorAll('.artist-card').length === 3,'Artist, mix and gallery favorites survive reload')
+}
+
+async function switchModels() {
+  const timings = []
+  click('nav [data-page=write]')
+  click('[data-for=ai]')
+  const open = () => click('#chooseAI')
+  const filter = id => click('#modelFilters [data-filter=' + id + ']')
+  const choose = (group,model) => {
+    const start = performance.now()
+    click('[data-group=' + group + '] [data-model="' + model + '"]')
+    check(!$('#modelSwitcher').open && $('#aiModel').textContent === model && $('#aiModel').offsetWidth,'One tap: ' + model)
+    timings.push(performance.now()-start)
+  }
+  async function connect(id,key) {
+    open()
+    click('#connectPlatform')
+    input('#preset',id,'change')
+    input('#key',key)
+    click('#rememberAI')
+    $('#providerForm').requestSubmit()
+    await idle()
+    check(!$('#config').open && JSON.parse(localStorage.provider).id === id,'Activate ' + id)
+  }
+  await connect('openai','ai-offline')
+  open()
+  check($('#thinkingRow').hidden && $('#effortRow').hidden,'Unsupported controls hidden')
+  check(!$('#modelList details').open,'Empty providers collapsed')
+  input('#modelSearch','dEePsEeK')
+  check($('[data-model="deepseek-chat"]') && !$('[data-group=openai]'),'Provider search')
+  input('#modelSearch','GPT-5-MINI')
+  check($('[data-id=openai][data-model="gpt-5-mini"]') && !$('[data-model="gpt-4o"]'),'Model search')
+  input('#modelSearch','')
+  filter('openai')
+  check(!$('#modelList [data-id=responses]'),'Isolated provider filter')
+  click('[data-star="gpt-5-mini"]')
+  filter('all')
+  check($('#modelList').firstElementChild.dataset.group === 'starred','Pinned at top')
+  filter('starred')
+  check(document.querySelectorAll('#modelList [data-model]').length === 1,'Only starred')
+  choose('starred','gpt-5-mini')
+  open()
+  check($('#thinkingRow').hidden && !$('#effortRow').hidden,'Effort supported')
+  click('[data-effort=medium]')
+  for (const name of ['gpt-4o','gpt-4.1','gpt-5','o3','o4-mini']) {
+    choose('openai',name)
+    open()
+  }
+  filter('recent')
+  const order = [...document.querySelectorAll('#modelList [data-model]')].map(b => b.dataset.model)
+  check(order.join() === 'o4-mini,o3,gpt-5,gpt-4.1,gpt-4o','Five most recent, newest first')
+  filter('openai')
+  click('[data-refresh=openai]')
+  await idle()
+  check(calls.listed && $('[data-model="studio-test-model"]'),'Explicit refresh')
+  choose('openai','studio-test-model')
+  click('#settings')
+  check($('#modelName').value === 'studio-test-model' && $('#key').value === 'ai-offline','Shared connection settings')
+  click('#config [data-close]')
+  await connect('gemini','gemini-demo')
+  open()
+  click('[data-thinking=off]')
+  check($('#effortRow').hidden,'Reasoning disabled')
+  click('[data-thinking=on]')
+  click('[data-effort=high]')
+  await fit('model settings')
+  choose('starred','gpt-5-mini')
+  open()
+  check($('[data-effort=medium]').ariaPressed === 'true','Per-model settings')
+  choose('recent','gemini-2.5-flash')
+  const current = JSON.parse(localStorage.modelRecent)[0]
+  check(current.id === 'gemini' && current.effort === 'high' && current.thinking === 'on','Restore a complete selection')
+  for (const name of ['modelStars','modelRecent','modelOptions']) {
+    check(!/ai-offline|gemini-demo/.test(localStorage[name]),'No key in ' + name)
+  }
+  input('#instruction','银发')
+  click('[data-ai=write]')
+  await idle()
+  check(calls.gemini.thinkingConfig.thinkingBudget === 4096 && $('#prompt').value === 'silver hair','Active model parameters sent')
+  check(Math.max(...timings) < 1000,'Switch within one second')
+  return Math.max(...timings).toFixed(2)
+}
+
+test('Atelier: touch gestures, style library, mixer, gallery and Precise Reference', async t => {
+  const png = portrait()
+  const archive = zip([['output.png',8,png]])
+  await withChrome(async ({evalJS, send, errors, url}) => {
+    const call = (fn,...args) => evalJS('(' + fn + ')(...' + JSON.stringify(args) + ')')
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source:'(' + installMock + ')("' + png.toString('base64') + '","' + archive.toString('base64') + '")'
+    })
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true})
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:720,mobile:true,deviceScaleFactor:1})
+    async function start(id) {
+      await send('Page.navigate',{url:url+'?case='+id})
+      for (let i=0;i<150;i++) {
+        await sleep(20)
+        if (await evalJS('location.search === "?case='+id+'" && document.body?.dataset.ready')) return
+        assert.deepEqual(errors,[])
+      }
+      assert.fail('Atelier did not start')
+    }
+    await start('atelier')
+    await call(() => {
+      window.pillAligned = selector => {
+        const group = $(selector), active = group.querySelector('button.active')
+        const matrix = new DOMMatrix(getComputedStyle(group,'::before').transform)
+        return Math.abs(matrix.e - active.offsetLeft) < .5 && Math.abs(matrix.a*100 - active.offsetWidth) < .5
+      }
+    })
+    async function swipe(selector,dx,dy,page,view) {
+      const at = await call(async (target,dx) => {
+        // Retargeting a pill cancels its previous transition.
+        while (document.getAnimations().length) await Promise.allSettled(document.getAnimations().map(a => a.finished))
+        const box = $(target).getBoundingClientRect()
+        return {x:box.x + box.width * (dx < 0 ? .78 : dx > 0 ? .22 : .5), y:box.y + box.height/2}
+      },selector,dx)
+      const touch = (type,touchPoints) => send('Input.dispatchTouchEvent',{type,touchPoints})
+      await touch('touchStart',[at])
+      await touch('touchMove',[{x:at.x+dx,y:at.y+dy}])
+      await evalJS('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))')
+      if (view) assert.match(await evalJS('$("'+view+'").style.transform'),/^translate3d/,selector + ' follows touch')
+      else assert.equal(await evalJS('$("main").style.transform'),'','Excluded gesture: '+selector)
+      await touch('touchEnd',[])
+      assert.equal(await evalJS('document.body.dataset.page'),page,selector)
+    }
+    await swipe('#instruction',-144,0,'write')
+    await swipe('#quick',-164,0,'write')
+    await evalJS("click('[data-for=positive]'); click('[data-mode=chips]'); input('#positive .chip-box input','from ')")
+    await swipe('#positive .tag-suggest',-128,0,'write')
+    await call(() => until(() => $('#positive .tag-suggest').scrollLeft > 0,'Scroll tag choices'))
+    await evalJS("input('#positive .chip-box input',''); click('[data-mode=text]'); click('[data-for=ai]'); scrollTo(0,0)")
+    await evalJS("click('#chooseAI')")
+    await swipe('#modelFilters',-145,0,'write')
+    await call(() => until(() => $('#modelFilters').scrollLeft > 0,'Scroll models by provider'))
+    await swipe('#modelTitle',0,126,'write','#modelSwitcher')
+    await call(() => until(() => !$('#modelSwitcher').open,'Dismiss switcher'))
+    await swipe('#surface',-90,86,'write')
+    await swipe('#surface',-26,0,'write','main')
+    await swipe('#surface',-146,8,'palette','main')
+    await call(async () => {
+      await until(() => pillAligned('nav') && pillAligned('#sources'),'Navigation and style pill alignment')
+      click('[data-source=references]')
+      await until(() => pillAligned('#sources'),'Reference pill alignment')
+      click('[data-source=artists]')
+    })
+    await call(artistFlow)
+    await call(async () => {
+      const {addImage,saveImage} = await import('./gallery-store.js')
+      const img = $('#photo')
+      await img.decode()
+      const c = document.createElement('canvas')
+      c.width = 320; c.height = 165
+      c.getContext('2d').drawImage(img,0,0,320,165)
+      const png = await new Promise(resolve => c.toBlob(resolve))
+      for (const title of ['A','B']) {
+        const row = await addImage(png,title,{prompt:'sky, artist:sora',negative:'rain',characters:[{prompt:'hat'}]})
+        await saveImage({...row,favorite:true})
+      }
+      click('#artistBadge')
+      click('#artistMixer')
+    })
+    await swipe('#sources',-136,0,'gallery','main')
+    await call(() => until(() => $('.tile:nth-child(2)'),'Gallery loaded'))
+    await swipe('#gallery h1',-118,0,'edit','main')
+    await swipe('#brushSize',-81,0,'edit')
+    await swipe('#tools',140,0,'gallery','main')
+    await evalJS("click('.tile button'); click('#detailExpand')")
+    await swipe('#full',-150,2,'gallery','#full')
+    assert.equal(await evalJS('$("#title").value'),'A')
+    await swipe('#full',150,0,'gallery','#full')
+    assert.equal(await evalJS('$("#title").value'),'B')
+    await swipe('#full',0,124,'gallery','#detail')
+    await call(() => until(() => !$('#detail').open,'Swipe down lightbox'))
+    await evalJS("click('#settings')")
+    await swipe('#config h2',0,120,'gallery','#config')
+    await call(() => until(() => !$('#config').open,'Dismiss settings sheet'))
+    await evalJS("click('.tile button')")
+    await call(referenceFlow)
+    await start('restore')
+    await call(persistence)
+    t.diagnostic('Configured models: selection to updated layout max ' + await call(switchModels) + ' ms')
+    await start('model-reload')
+    await call(() => {
+      click('#chooseAI')
+      check($('#aiModel').textContent === 'gemini-2.5-flash' && $('[data-thinking=on]').ariaPressed === 'true' &&
+        $('[data-effort=high]').ariaPressed === 'true','Active model survives reload')
+      check(document.querySelectorAll('[data-group=recent] [data-model]').length === 5,'History survives reload')
+      click('[data-group=starred] [data-star="gpt-5-mini"]')
+      check(!$('#modelList [data-group=starred]') && !JSON.parse(localStorage.modelStars).length,'Unpin after reload')
+      click('[data-group=recent] [data-model="gpt-5-mini"]')
+      click('#settings')
+      check($('#key').value === 'ai-offline','Restore isolated remembered provider')
+      click('#forgetAI')
+      check(!localStorage.provider && !localStorage.providers.includes('ai-offline'),'Forget removes stored key')
+    })
+    assert.deepEqual(errors,[])
+    t.diagnostic('Models: search, filters, pinned, five recent selections, refresh, settings, request, reload, forget')
+    t.diagnostic('Touch: angle lock, rebound, excluded controls, four pages, gallery swipes, lightbox and sheet dismissal')
+    t.diagnostic('IndexedDB: 10 styles, CRUD, JSON, 5-slot mix, exact ×2, gallery to favorites, 4 refs +20, recent 12, reload')
+  })
+})
 
 test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t => {
   const png = portrait()
@@ -723,6 +1232,6 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
     await call(checkPaging)
     t.diagnostic('36 tab changes, 501 records, 40 tags: click-to-layout P95 ' + await call(tabLatency) + ' ms')
     assert.deepEqual(errors,[])
-    t.diagnostic('501 records: 24 → 48 → 72 tiles, 0 original reads browsing, clean tab / URL reuse and 6-entry LRU')
+    t.diagnostic('501 records: 24 → 48 → 72 → 501 tiles, 0 original reads browsing, clean tab / URL reuse and 6-entry LRU')
   })
 })

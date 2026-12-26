@@ -1,0 +1,542 @@
+import { icon } from './icons.js'
+import { asDataUrl } from './http.js'
+
+// Original style studies: names are localized, prompt text is portable.
+const studies = [
+  ['厚涂光影幻想','Painterly fantasy','幻想の厚塗り','style','impasto, fantasy illustration, volumetric light, dramatic chiaroscuro, rich brush strokes'],
+  ['透明感水彩','Clear watercolor','透明水彩','style','watercolor (medium), translucent color, wet-on-wet, soft edges, pastel palette'],
+  ['电影感黄昏','Cinema at dusk','映画の黄昏','scene','cinematic lighting, sunset, backlighting, long shadows, glowing clouds'],
+  ['赛璐璐清透','Cel clarity','セルの透明感','style','cel shading, crisp lineart, flat color, clear sky, high contrast'],
+  ['复古胶片柔光','Vintage film','フィルムの光','style','retro artstyle, film grain, faded colors, soft focus, light leak'],
+  ['华丽哥特蕾丝','Gothic lace','ゴシックレース','outfit','gothic fashion, layered lace, velvet, ornate embroidery, rose ornament'],
+  ['和风浮世水墨','Ink & woodcut','浮世の墨絵','style','sumi-e, ukiyo-e, ink wash, washi paper texture, muted colors'],
+  ['赛博霓虹夜景','Neon nights','ネオンの夜景','scene','cyberpunk, night city, neon lighting, rainy street, colorful reflections'],
+  ['少年热血网点漫','Action manga','少年漫画','style','manga (medium), monochrome, screentones, speed lines, dynamic angle'],
+  ['柔光少女漫画风','Soft shōjo','少女漫画の光','style','shoujo manga, delicate lineart, soft glow, sparkles, floral border']
+]
+const words = {
+  all:['全部','All','全て'], favorites:['我的收藏','Saved','お気に入り'], artist:['画师','Artist','作家'],
+  style:['风格','Style','画風'], scene:['场景','Scene','背景'], outfit:['服饰','Outfit','衣装'],
+  search:['搜索画师、画风或词条','Search names or tags','作家・画風・タグを検索'],
+  create:['新建画师串','New style','新規作成'], edit:['编辑画师串','Edit style','編集'],
+  import:['导入 JSON','Import JSON','JSON 読込'], export:['导出 JSON','Export JSON','JSON 書出'],
+  imported:['已导入','Imported','読込完了'], invalid:['无效的画师串 JSON','Invalid style JSON','無効な作家タグ JSON'],
+  name:['名称','Name','名前'], category:['分类','Category','分類'], prompt:['画师串 / 正面词','Style / prompt','作家タグ・正の指定'],
+  negative:['负面词','Negative prompt','負の指定'], characters:['角色词','Characters','キャラ'],
+  save:['保存','Save','保存'], saved:['已保存画师串','Style saved','保存しました'],
+  remove:['删除','Delete','削除'], confirm:['确认删除','Delete now','削除する'], close:['关闭','Close','閉じる'],
+  empty:['没有匹配的画师串','No matching styles','該当する画風はありません'], more:['显示更多','Show more','もっと見る'],
+  favorite:['星标收藏','Favorite','お気に入り'], ai:['AI 填入','To AI','AI へ'], draft:['填入画稿','To draft','下書き'],
+  append:['追加画风词','Append style','画風を追加'], replace:['替换画风词','Replace style','画風を置換'],
+  full:['恢复完整画稿（含负面与角色）','Restore draft, negatives & cast','下書き全体を復元（負の指定・キャラ含む）'],
+  mix:['入混搭','Mix','追加'], mixer:['随机混搭调音台','Style mixer','ランダムミックス'],
+  count:['槽位','Slots','枠数'], shuffle:['重抽阵容','Shuffle','組み替え'], weights:['重抽权重','Weights','重みを再抽選'],
+  lock:['锁定','Lock','固定'], unlock:['解锁','Unlock','固定解除'], weight:['权重','Weight','重み'],
+  ban:['禁画师合作 ×2（强力融合）','Block artist collaboration ×2','作家コラボを禁止 ×2'],
+  mixSave:['另存收藏','Save mix','保存'], locked:['请先解锁一个槽位','Unlock a slot first','先に枠の固定を解除してください']
+}
+const lang = () => ['zh-CN','en','ja'].indexOf(document.documentElement.lang)
+const t = key => words[key][lang()]
+const label = item => item.name === studies[item.plate][0] ? studies[item.plate][lang()] : item.name
+const $ = id => document.getElementById(id)
+const categories = ['artist','style','scene','outfit']
+const desktopCategories = new Map([['v5_style','style'],['v5_clothing','outfit'],['v5_scene','scene']])
+const fusion = '-3::artist collaboration::, -3::artist collaboration::'
+
+// Keep weights balanced when an artist and the subject share a group.
+function artistTags(prompt) {
+  const stack = [], result = []
+  for (const tag of prompt.split(/[,，\n]/)) {
+    let word = tag.trim()
+    for (;;) {
+      const open = /^(?:[-+]?(?:\d*\.)?\d+::|\{|\[)/.exec(word)
+      if (!open) break
+      stack.push({open:open[0], close:open[0] === '{' ? '}' : open[0] === '[' ? ']' : '::'})
+      word = word.slice(open[0].length).trimStart()
+    }
+    const artist = /^(?:artist\s*[:：]|by\s+|@)/i.test(word)
+    const depth = stack.length
+    let i = depth
+    while (i && word.endsWith(stack[i - 1].close)) {
+      word = word.slice(0,-stack[--i].close.length).trimEnd()
+    }
+    if (artist) {
+      for (let j = depth - 1; j >= 0; j--) word = stack[j].open + word + stack[j].close
+      result.push(word)
+    }
+    stack.length = i
+  }
+  return result.join(', ')
+}
+
+function importRecords(data) {
+  const rows = Array.isArray(data) ? data : data.artist_styles_v1 ?? data.items ?? data.artists ?? [data]
+  return rows.map((row,i) => {
+    const bundle = row.prompt_data ?? data.artist_style_prompts_v1?.[row.id] ?? row.ai_reference ?? row
+    const prompt = bundle.positive ?? bundle.prompt ?? row.text
+    const negative = bundle.negative ?? ''
+    const characters = (bundle.characters ?? []).map(c => {
+      const {name, x, y, positive, prompt, negative = ''} = c
+      if (typeof (positive ?? prompt) !== 'string' || typeof negative !== 'string' ||
+          (name !== undefined && typeof name !== 'string')) throw new Error()
+      const role = {name, prompt:positive ?? prompt, negative}
+      if (x !== undefined || y !== undefined) {
+        if (![x,y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) throw new Error()
+        Object.assign(role,{x,y})
+      }
+      return role
+    })
+    if (typeof prompt !== 'string' || !prompt.trim() || typeof negative !== 'string' || characters.length > 6)
+      throw new Error()
+    const name = row.name || row.title || prompt.slice(0,36)
+    const text = row.text || artistTags(prompt) || prompt
+    if (typeof name !== 'string' || typeof text !== 'string') throw new Error()
+    const section = row.category ?? data.artist_style_sections_v1?.[row.id]?.category
+    const category = categories.includes(section) ? section : desktopCategories.get(section) || 'artist'
+    const favorite = row.favorite === true || section === 'my_favorites'
+    const plate = Number.isInteger(row.plate) && studies[row.plate] ? row.plate : i % studies.length
+    const cover = row.cover || row.thumb
+    if (cover && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(cover)) throw new Error()
+    return {name,category,text,prompt,negative,characters,favorite,plate,cover}
+  })
+}
+
+// Seed only at creation; intentionally empty libraries must stay empty after reload.
+function openArtists() {
+  return new Promise((resolve,reject) => {
+    const req = indexedDB.open('NovelAI-Shang-Artists',1)
+    req.onupgradeneeded = () => {
+      const store = req.result.createObjectStore('artists',{keyPath:'id',autoIncrement:true})
+      studies.forEach(([name,,,category,prompt],plate) => {
+        store.add({name,category,plate,prompt,text:prompt,negative:'',characters:[],favorite:false})
+      })
+    }
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => resolve(req.result)
+  })
+}
+
+function transact(db,mode,action) {
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction('artists',mode)
+    const req = action(tx.objectStore('artists'))
+    tx.oncomplete = () => resolve(req.result)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
+function button(key,glyph,compact = false) {
+  const node = document.createElement('button')
+  const title = t(key)
+  if (glyph) icon(node,glyph)
+  if (!compact) node.append(title)
+  node.title = title
+  node.setAttribute('aria-label',title)
+  return node
+}
+
+function createPanel() {
+  $('artists').innerHTML = `
+    <div class="row artist-tools">
+      <input type="search" id="artistSearch">
+      <button id="artistImportBtn" data-at-tip="import"><i data-at-icon="download"></i></button>
+      <input type="file" id="artistImport" accept="application/json,.json" hidden>
+      <button id="artistExport" data-at-tip="export"><i data-at-icon="share"></i></button>
+      <button id="artistNew" class="sub" data-at-tip="create"><i data-at-icon="plus"></i></button>
+    </div>
+    <div id="artistFilters"></div>
+    <article id="mixer">
+      <button id="artistMixer" aria-expanded="false" aria-controls="mixBoard">
+        <i data-at-icon="dice"></i><strong data-at="mixer"></strong><small>MIX</small><i data-at-icon="chevron"></i>
+      </button>
+      <div id="mixBoard" hidden>
+        <div class="row">
+          <select id="mixCount"></select>
+          <button id="mixShuffle"><i data-at-icon="dice"></i><span data-at="shuffle"></span></button>
+          <button id="mixWeights"><i data-at-icon="sliders"></i><span data-at="weights"></span></button>
+        </div>
+        <div id="mixSlots"></div>
+        <label class="row spread"><span data-at="ban"></span><input type="checkbox" id="mixBan"></label>
+        <textarea id="mixPreview" rows="2" readonly></textarea>
+        <div class="row">
+          <button id="mixAI" class="primary"><i data-at-icon="bot"></i><span data-at="ai"></span></button>
+          <button id="mixSave"><i data-at-icon="star"></i><span data-at="mixSave"></span></button>
+          <button id="mixDraft"><i data-at-icon="pen"></i><span data-at="draft"></span></button>
+        </div>
+      </div>
+    </article>
+    <div id="artistGrid"></div>
+    <p id="artistEmpty" data-at="empty" hidden></p>
+    <button id="artistMore" data-at="more" hidden></button>`
+  const editor = document.createElement('dialog')
+  editor.id = 'artistEditor'
+  editor.innerHTML = `
+    <div class="row spread"><h2></h2><button class="icon" data-at-tip="close"><i data-at-icon="close"></i></button></div>
+    <form class="stack">
+      <div class="row">
+        <label><span data-at="name"></span><input id="artistName" required pattern=".*\\S.*"></label>
+        <label><span data-at="category"></span><select id="artistCategory"></select></label>
+      </div>
+      <label><span data-at="prompt"></span><textarea id="artistPrompt" rows="3" required></textarea></label>
+      <label><span data-at="negative"></span><textarea id="artistNegative" rows="2"></textarea></label>
+      <div id="artistRoles"></div>
+      <label class="row spread"><span data-at="favorite"></span><input id="artistStar" type="checkbox"></label>
+      <div class="row">
+        <button type="button" id="artistDelete" class="danger"></button>
+        <button id="artistSave" class="primary" data-at="save"></button>
+      </div>
+    </form>`
+  const draft = document.createElement('dialog')
+  draft.className = 'draft-dialog'
+  draft.innerHTML = `
+    <div class="row spread"><h2></h2><button class="icon" data-at-tip="close"><i data-at-icon="close"></i></button></div>
+    <div class="stack">
+      <p></p>
+      <div class="cols">
+        <button id="artistAppend" class="sub" data-at="append"></button>
+        <button id="artistReplace" data-at="replace"></button>
+      </div>
+      <button id="artistFull" data-at="full"></button>
+    </div>`
+  for (const dialog of [draft,editor]) {
+    dialog.querySelector('.icon').onclick = () => dialog.close()
+    document.body.append(dialog)
+  }
+  for (const node of document.querySelectorAll('[data-at-icon]')) icon(node,node.dataset.atIcon)
+  return {editor,draft}
+}
+
+export function initArtists({apply,notify,exportJSON}) {
+  const {editor,draft} = createPanel()
+  const grid = $('artistGrid')
+  const board = $('mixBoard')
+  const filterBar = $('artistFilters')
+  let db, items = [], filter = 'all', limit = 24
+  let slots = []
+  const ready = openArtists().then(async database => {
+    db = database
+    items = await transact(db,'readonly',store => store.getAll())
+    // User additions appear before the original studies, newest first.
+    items.sort((a,b) => a.id <= studies.length && b.id <= studies.length ? a.id - b.id : b.id - a.id)
+    render()
+  })
+
+  function render() {
+    const q = $('artistSearch').value.trim().toLowerCase()
+    const matches = items.filter(item =>
+      (filter === 'all' || (filter === 'favorites' ? item.favorite : item.category === filter)) &&
+      (!q || [label(item),item.text,item.prompt,item.negative,...item.characters.flatMap(c => [c.prompt,c.negative])]
+        .join(' ').toLowerCase().includes(q)))
+    const fragment = document.createDocumentFragment()
+    for (const item of matches.slice(0,limit)) {
+      const card = document.createElement('article')
+      card.className = 'artist-card'
+      const cover = button('edit','pen',true)
+      cover.dataset.action = 'edit'
+      if (item.cover) {
+        cover.className = 'artist-thumb'
+        cover.style.backgroundImage = 'url("' + item.cover + '")'
+      }
+      else cover.style.backgroundPositionY = (100 * item.plate / (studies.length - 1)) + '%'
+      const name = document.createElement('strong')
+      name.textContent = label(item)
+      cover.setAttribute('aria-label',t('edit') + ' · ' + name.textContent)
+      cover.append(name)
+      cover.onclick = () => edit(item)
+      const favorite = button('favorite','star',true)
+      favorite.dataset.action = 'favorite'
+      favorite.setAttribute('aria-pressed',item.favorite)
+      favorite.onclick = () => save({...item, favorite:!item.favorite})
+      const tools = document.createElement('div')
+      for (const [action,glyph] of [['ai','bot'],['draft','pen'],['mix','plus']]) {
+        const b = button(action,glyph)
+        if (action === 'ai') b.className = 'primary'
+        b.dataset.action = action
+        b.onclick = () => {
+          if (action === 'mix') addSlot(item)
+          else fill(item,action)
+        }
+        tools.append(b)
+      }
+      card.append(cover,favorite,tools)
+      fragment.append(card)
+    }
+    grid.replaceChildren(fragment)
+    $('artistEmpty').hidden = matches.length > 0
+    $('artistMore').hidden = matches.length <= limit
+    $('artistMixer').disabled = !items.length
+    if (!items.length) setMixer(false)
+  }
+
+  function selectFilter(key) {
+    filter = key
+    limit = 24
+    for (const b of filterBar.children) b.setAttribute('aria-pressed',b.dataset.filter === key)
+    render()
+  }
+  $('artistSearch').oninput = () => selectFilter(filter)
+  $('artistMore').onclick = () => { limit += 24; render() }
+
+  function translate() {
+    for (const el of document.querySelectorAll('[data-at]')) el.textContent = t(el.dataset.at)
+    for (const el of document.querySelectorAll('[data-at-tip]')) {
+      el.title = t(el.dataset.atTip)
+      el.setAttribute('aria-label',el.title)
+    }
+    $('artistSearch').placeholder = t('search')
+    filterBar.replaceChildren()
+    for (const key of ['all','favorites',...categories]) {
+      const b = button(key,key === 'favorites' ? 'star' : '')
+      b.dataset.filter = key
+      b.onclick = () => selectFilter(key)
+      filterBar.append(b)
+    }
+    $('artistCategory').replaceChildren(...categories.map(key => new Option(t(key),key)))
+    $('mixCount').replaceChildren(...[2,3,4,5].map(n => new Option(n + ' ' + t('count'),n)))
+    $('mixCount').setAttribute('aria-label',t('count'))
+    $('mixPreview').setAttribute('aria-label',t('mixer'))
+    selectFilter(filter)
+    if (slots.length) drawSlots()
+  }
+
+  async function save(item) {
+    await ready
+    const id = await transact(db,'readwrite',store => store.put(item))
+    if (item.id) {
+      items[items.findIndex(row => row.id === id)] = item
+      render()
+    } else {
+      items.unshift({...item,id})
+      $('artistSearch').value = ''
+      selectFilter('all')
+    }
+    if (slots.length) drawSlots()
+  }
+
+  function edit(item) {
+    editor.querySelector('h2').textContent = t(item.id ? 'edit' : 'create')
+    $('artistName').value = label(item)
+    $('artistCategory').value = item.category
+    $('artistPrompt').value = item.prompt
+    $('artistNegative').value = item.negative
+    $('artistStar').checked = item.favorite
+    const roles = $('artistRoles')
+    roles.hidden = !item.characters.length
+    roles.replaceChildren()
+    for (const [i,character] of item.characters.entries()) {
+      const line = document.createElement('label')
+      line.textContent = t('characters') + ' ' + (i + 1)
+      for (const key of ['prompt','negative']) {
+        const field = document.createElement('textarea')
+        field.rows = 1
+        field.placeholder = t(key)
+        field.value = character[key]
+        line.append(field)
+      }
+      roles.append(line)
+    }
+    const remove = $('artistDelete')
+    remove.hidden = !item.id
+    remove.textContent = t('remove')
+    editor.oninput = () => { remove.textContent = t('remove') }
+    remove.onclick = async () => {
+      if (remove.textContent !== t('confirm')) {
+        remove.textContent = t('confirm')
+        return
+      }
+      await transact(db,'readwrite',store => store.delete(item.id))
+      items = items.filter(row => row.id !== item.id)
+      const count = slots.length
+      slots = slots.filter(slot => slot.id !== item.id)
+      if (items.length) resize(count)
+      editor.close()
+      render()
+    }
+    editor.querySelector('form').onsubmit = async event => {
+      event.preventDefault()
+      const prompt = $('artistPrompt').value.trim()
+      if (!prompt) return $('artistPrompt').focus()
+      const characters = item.characters.map((c,i) => {
+        const [pos,neg] = roles.children[i].querySelectorAll('textarea')
+        return {...c,prompt:pos.value,negative:neg.value}
+      })
+      const name = $('artistName').value.trim()
+      const text = prompt === item.prompt ? item.text : artistTags(prompt) || prompt
+      await save({...item,name:name === label(item) ? item.name : name,category:$('artistCategory').value,
+        favorite:$('artistStar').checked,prompt,text,negative:$('artistNegative').value,characters})
+      editor.close()
+      notify(t('saved'))
+    }
+    editor.showModal()
+  }
+  $('artistNew').onclick = () => edit({name:'',category:categories.includes(filter) ? filter : 'artist',
+    plate:items.length % studies.length,prompt:'',negative:'',characters:[],favorite:filter === 'favorites'})
+
+  async function saveGallery({title,thumb,params}) {
+    const {prompt = '',negative = '',characters = []} = params
+    const item = {name:title,category:'artist',plate:0,cover:await asDataUrl(thumb),
+      prompt,text:artistTags(prompt) || prompt,negative,characters,favorite:true}
+    if (!prompt.trim()) {
+      edit(item)
+      return false
+    }
+    await save(item)
+    notify(t('saved'))
+    return true
+  }
+
+  $('artistImportBtn').onclick = () => $('artistImport').click()
+  $('artistImport').onchange = async e => {
+    const [file] = e.target.files
+    e.target.value = ''
+    if (!file) return
+    let rows
+    try {
+      rows = importRecords(JSON.parse(await file.text()))
+    } catch {
+      notify(t('invalid'))
+      return
+    }
+    await ready
+    const key = ({name,prompt,negative,characters}) => JSON.stringify([name,prompt,negative,characters])
+    const known = new Set(items.map(key))
+    const added = rows.filter(row => {
+      const signature = key(row)
+      if (known.has(signature)) return false
+      known.add(signature)
+      return true
+    })
+    if (added.length) {
+      const requests = []
+      await transact(db,'readwrite',store => {
+        for (const row of added) requests.push(store.add(row))
+        return requests.at(-1)
+      })
+      items.unshift(...added.map((row,i) => ({...row,id:requests[i].result})).reverse())
+      $('artistSearch').value = ''
+      selectFilter('all')
+      if (slots.length) drawSlots()
+    }
+    notify(t('imported') + ' · ' + added.length)
+  }
+  $('artistExport').onclick = async () => {
+    await ready
+    await exportJSON(JSON.stringify(items.map(({id,...entry}) => entry),null,2),'Atelier-styles.json')
+  }
+
+  function fill(item,mode) {
+    const data = {name:label(item),prompt:item.prompt,text:item.text,negative:item.negative,characters:item.characters}
+    if (mode === 'ai') return apply(data,'ai')
+    draft.querySelector('h2').textContent = data.name
+    draft.querySelector('p').textContent = data.text
+    $('artistFull').hidden = !(data.prompt !== data.text || data.negative || data.characters.length)
+    for (const [id,key] of [['artistAppend','append'],['artistReplace','replace'],['artistFull','full']]) {
+      $(id).onclick = () => { draft.close(); apply(data,key) }
+    }
+    draft.showModal()
+  }
+
+  function setMixer(open) {
+    board.hidden = !open
+    $('artistMixer').setAttribute('aria-expanded',open)
+    if (open && !slots.length) resize(2)
+  }
+  function randomId(exclude) {
+    const remaining = items.filter(row => !exclude.has(row.id))
+    const pool = remaining.length ? remaining : items
+    return pool[Math.floor(Math.random() * pool.length)].id
+  }
+  function resize(n) {
+    slots.length = Math.min(slots.length,n)
+    while (slots.length < n) {
+      slots.push({id:randomId(new Set(slots.map(s => s.id))),weight:1,locked:false})
+    }
+    drawSlots()
+  }
+  function addSlot(item) {
+    if (slots.length === 5) {
+      const available = slots.findIndex(s => !s.locked)
+      if (available < 0) return notify(t('locked'))
+      slots.splice(available,1)
+    }
+    slots.push({id:item.id,weight:1,locked:false})
+    resize(Math.max(slots.length,2))
+    setMixer(true)
+    $('mixer').scrollIntoView({block:'nearest'})
+  }
+  function preview() {
+    const parts = slots.map(slot => {
+      const text = items.find(row => row.id === slot.id).text
+      const raw = $('mixBan').checked ? text.split(/[,，]/)
+        .filter(tag => !/^\s*-3(?:\.0+)?::artist collaboration::\s*$/i.test(tag)).join(',') : text
+      if (!raw.trim()) return ''
+      // Scale one existing weighted span directly, without adding another pair of delimiters.
+      const outer = /^([-+]?(?:\d*\.)?\d+)::((?:(?!::).)+)::$/.exec(raw)
+      if (outer) return (slot.weight * Number(outer[1])).toFixed(2) + '::' + outer[2] + '::'
+      return slot.weight.toFixed(2) + '::' + raw + '::'
+    }).filter(Boolean)
+    if ($('mixBan').checked) parts.push(fusion)
+    $('mixPreview').value = parts.join(', ')
+  }
+  function drawSlots() {
+    $('mixCount').value = slots.length
+    const fragment = document.createDocumentFragment()
+    for (const [i,slot] of slots.entries()) {
+      const line = document.createElement('div')
+      line.className = 'mix-slot'
+      const select = document.createElement('select')
+      select.setAttribute('aria-label',t('mixer') + ' ' + (i + 1))
+      for (const item of items) select.add(new Option(label(item),item.id,false,item.id === slot.id))
+      select.onchange = () => { slot.id = +select.value; preview() }
+      const weight = document.createElement('input')
+      Object.assign(weight,{type:'range',min:0.1,max:2.5,step:0.01,value:slot.weight})
+      weight.setAttribute('aria-label',t('weight') + ' ' + (i + 1))
+      const value = document.createElement('output')
+      value.value = slot.weight.toFixed(2)
+      weight.oninput = () => {
+        slot.weight = weight.valueAsNumber
+        value.value = slot.weight.toFixed(2)
+        preview()
+      }
+      const lock = button(slot.locked ? 'unlock' : 'lock',slot.locked ? 'lock' : 'unlock',true)
+      lock.className = 'mix-lock'
+      lock.setAttribute('aria-pressed',slot.locked)
+      lock.onclick = () => { slot.locked = !slot.locked; drawSlots() }
+      select.disabled = weight.disabled = slot.locked
+      line.append(select,weight,value,lock)
+      fragment.append(line)
+    }
+    $('mixSlots').replaceChildren(fragment)
+    preview()
+  }
+  $('artistMixer').onclick = () => setMixer(board.hidden)
+  $('mixCount').onchange = e => resize(+e.target.value)
+  $('mixBan').onchange = preview
+  $('mixShuffle').onclick = () => {
+    const exclude = new Set(slots.filter(s => s.locked).map(s => s.id))
+    for (const slot of slots) {
+      if (!slot.locked) {
+        slot.id = randomId(exclude)
+        exclude.add(slot.id)
+      }
+    }
+    drawSlots()
+  }
+  $('mixWeights').onclick = () => {
+    for (const slot of slots) if (!slot.locked) slot.weight = (10 + Math.floor(Math.random() * 241)) / 100
+    drawSlots()
+  }
+  function mix() {
+    const prompt = $('mixPreview').value
+    const first = items.find(row => row.id === slots[0].id)
+    return {name:'Mix · ' + label(first) + ' × ' + slots.length,category:'style',plate:first.plate,cover:first.cover,
+      prompt,text:prompt,negative:'',characters:[],favorite:true}
+  }
+  $('mixAI').onclick = () => fill(mix(),'ai')
+  $('mixDraft').onclick = () => fill(mix(),'draft')
+  $('mixSave').onclick = async () => {
+    await save(mix())
+    notify(t('saved'))
+  }
+  return {saveGallery,translate,ready}
+}

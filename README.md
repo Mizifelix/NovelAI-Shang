@@ -6,11 +6,11 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 在 Windows 上看图改词、排分镜、整理图库。出门只带手机，也能用独立 Android 版写词、生图和改图。**APK 不需要电脑或扫码配对**，与通过局域网访问电脑图库的「手机端」是两种用法。
 
-**[Windows 便携版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-win-x64.zip)** · **[独立 Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-android.apk)** · [校验文件](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/SHA256SUMS.txt) · [发布页 v2.0.139-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1)
+**[Windows 便携版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-win-x64.zip)** · **[独立 Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-android.apk)** · [校验文件](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/SHA256SUMS.txt) · [发布页 v2.0.140-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1)
 
 [本版说明](docs/RELEASE_NOTES.md#简体中文) · [新手指南](docs/GETTING_STARTED.md) · [完整功能指南](docs/FEATURE_GUIDE.md) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
 
-## Windows 版亮点 · 2.0.139-public.1
+## Windows 版亮点 · 2.0.140-public.1
 
 - **💬 本图加气泡**：直接在主图上拖动气泡、双击改字，按原尺寸另存为图库子图，不覆盖原图。拼页的首个模板也保留原图比例。12 组拟声词支持日文、中文或日文配中文小注。
 - **先留白，再配台词**：在「漫画构图辅助」中指定气泡位置，选择纯净无字、V5 空气泡或多格分镜。点「✨ AI 配台词气泡」会将主图或当前格图片的缩略图（长边不超过 448 px）发送给看图模型，自动贴入可编辑的气泡，可能产生 AI 费用。
@@ -20,26 +20,35 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 ## 独立 Android 客户端 · 手机界面预览
 
-用手机打开 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1)，下载 `NovelAI-Shang-2.0.139-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
+用手机打开 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1)，下载 `NovelAI-Shang-2.0.140-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
 
-**2.0.139 · 底部三栏**
+**Atelier 2.0.140 · 四个工作区**
 
-- **✨ 创作**：用中文描述画面，点「AI 写词并填入」，可选「写完自动出图」。在预览下切换 AI 写词、正面词、负面词和角色站位，调整分块权重或拖动角色。单行参数栏显示预计点数，展开可为 V4.5 添加一张精确参考图（每次生成加 5 点）。
-- **🖼 图库**：搜索、按文件夹或收藏筛选、做 A/B 对比，或导入 PNG 载入原词。每次加载 24 张缩略图，按需读取原图。覆盖升级会自动迁移旧图库，提示词草稿保存在本机。
-- **🎨 改图**：直接带入当前预览图，手指涂抹即可局部重绘。也可切换到图生图、6 项导演工具或 2× / 4× 放大。
+左右滑动切换「创作、灵感、图库、改图」。在「和纸晨樱」与「星夜浮世」之间切换，或在设置里开启「极速 0 模糊模式」。下拉可关闭设置面板和全屏预览。
 
-iOS 风格的分段滑块和底部面板只用位移、缩放和淡入淡出，遵循系统的「减少动态效果」设置。打开「⚡ 极速 0 模糊模式」可关闭顶栏和底栏的模糊，下次启动仍会生效。
+- **创作**：在大图下方用 AI 写词、调整正负面词权重、拖动角色站位。点顶部的画师串或参考图微标可直接调整，出图前可查看预计点数。
+- **灵感**：先试试 10 套预置画风，或导入桌面画师串 JSON。搜索、分类、收藏或导出画师串。在调音台里混搭 2–5 套画风，锁定喜欢的槽位，重抽其余画风或权重，再填入画稿或交给 AI 写词。
+- **图库**：每批加载 24 张缩略图，按需读取原图。可搜索、筛选、做 A/B 对比、从 PNG 恢复提示词。左右滑动大图切换作品，点「存画师串」或「存参考收藏」留作下次使用。
+- **改图**：在当前图上直接涂抹，进行局部重绘。也可切换到图生图、6 项导演工具或 2× / 4× 放大。
+
+**使用参考图**：在「灵感 → 参考图」从相册、参考收藏、图库收藏或最近 12 张记录中选图。V4.5 文生图最多挂载 4 张，分别设置角色、画风或两者，调整强度、保真度或暂停。每张启用的参考图预计额外消耗 5 点，单纯收藏不计费。画师串与参考图保存在手机本地的 IndexedDB 中。可单独导出参考收藏 JSON，其中含原图和参数；导入不会自动挂载。
 
 ![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
 
-[在线查看高清原图 · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.139-public.1/mobile/docs/previews/showcase-sheet.png) · [本地预览图集](mobile/preview.html)
+[在线查看高清原图 · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.140-public.1/mobile/docs/previews/showcase-sheet.png) · [本地预览图集](mobile/preview.html)
 
-**首次连接**：点 ⚙、余额或 AI 模型打开同一个设置面板。
+[画师串库](mobile/docs/previews/09-artists-light.png) · [参考图收藏](mobile/docs/previews/10-references-light.png) · [随机混搭调音台](mobile/docs/previews/11-mixer-dark.png)
+
+**[中英词库与分块](mobile/docs/previews/13-tags-light.png)**：正面词、负面词和角色都能用 623 条离线词库。输入「仰视」或 `from `，点选 `from below`。点词块可调权、保留权重换词、改词、暂时禁用、左右移动或删除。禁用的词不参与生成。
+
+**[切换 AI 模型](mobile/docs/previews/14-model-switcher-dark.png)**：点「创作 → AI 写词」右上角的模型名，按平台筛选、搜索或刷新列表。星标常用模型，或点最近 5 套选择恢复模型与思考、推理档位。底部只显示当前模型支持的选项。
+
+**首次连接**：点设置图标或余额，也可从模型面板点「＋接入平台」直达同一设置面板。
 
 1. **NovelAI**：粘贴 Token，点「保存并测通」查看 Anlas 余额。
 2. **AI 助手（可选）**：从 21 个预设中选择平台，粘贴 API Key，点「一键测通并选用」。测试会向所选平台发送一次简短请求，可能计费。自定义中转站需在「高级设置」填写地址和模型，也可调整协议和请求头。
 
-默认不保存凭据；勾选记住后会在本机明文保存。此 APK 为调试签名版，若签名不同，不能直接覆盖安装。卸载前请先导出要保留的图片。
+默认不保存凭据；勾选记住后会在本机明文保存。此 APK 为调试签名版，若签名不同，不能直接覆盖安装。卸载会清除本地图库与灵感库。请先导出画师串 JSON、保存图片，并保留参考原图。
 
 ## Windows 界面语言
 
@@ -47,7 +56,7 @@ iOS 风格的分段滑块和底部面板只用位移、缩放和淡入淡出，�
 
 ## 第一次打开 Windows 版
 
-1. 下载 [`NovelAI-Shang-2.0.139-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
+1. 下载 [`NovelAI-Shang-2.0.140-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
 2. 想先看看怎么用？点 **速览 → 从零开始**。预览示例词不需要生成图片。已有作品可以直接拖入 PNG 或 WebP，查看能读取到的画面、角色与参数。
 3. 要出图时连接自己的 NovelAI 账号。需要 AI 改词再配置助手。两者分别计费，开启自动生成前先核对点数和发送内容。[数据与隐私](docs/PRIVACY.md)
 
@@ -214,7 +223,7 @@ AI 助手支持 ChatGPT 账号、DeepSeek、Claude、Grok、Google Gemini API、
 
 ## 开始使用
 
-1. 在 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1) 下载 `NovelAI-Shang-2.0.139-public.1-win-x64.zip`。
+1. 在 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1) 下载 `NovelAI-Shang-2.0.140-public.1-win-x64.zip`。
 2. 解压并运行 `NovelAI-Shang.exe`；系统需安装 Microsoft Edge WebView2 运行时。
 3. 连接自己的 NovelAI 账号，导入图片或输入提示词。
 4. 配置 AI 接口与模型，保存常用快捷预设。

@@ -1,3 +1,6 @@
+import { initArtists } from './artist-store.js'
+import { initReferences } from './reference-store.js'
+import { installGestures } from './gestures.js'
 import { t, translate } from './i18n.js'
 import { icon } from './icons.js'
 import { mountTags } from './tag-chips.js'
@@ -9,6 +12,7 @@ import {
   getImageBlob, originalUrl, releaseOriginal
 } from './gallery-store.js'
 import { askAI, nameImage, PRESETS, PROTOCOLS, testProvider } from './ai-client.js'
+import { initModelSwitcher } from './model-switcher.js'
 import {
   MODELS, SAMPLERS, EMOTIONS, subscription, generate, estimate,
   director, directorQuote, upscale, upscaleQuote
@@ -26,9 +30,6 @@ const active = (selector, target) => {
   for (const item of buttons) {
     item.classList.toggle('active', item === target)
     item.setAttribute('aria-pressed', item === target)
-  }
-  if (target.parentElement.matches('.seg,nav')) {
-    target.parentElement.style.setProperty('--slot', buttons.indexOf(target))
   }
 }
 const options = (id, items) => {
@@ -79,7 +80,8 @@ let detail
 let chips = false
 let localPrompt = false
 let studioPage
-const editors = all('.editor-area').map(node => mountTags(node, t))
+const editors = all('.editor-area').map(node => mountTags(node, t, icon))
+const castEditors = new WeakMap()
 const resetMask = installBrush($('mask'))
 const sample = { width:1200, height:620 }
 const sizes = [[832,1216], [1024,1024], [1216,832]]
@@ -90,7 +92,7 @@ function setTheme(theme) {
   const dark = theme === 'dark'
   active('#themes button', document.querySelector('#themes [data-theme="' + theme + '"]'))
   icon($('theme').firstElementChild, dark ? 'sun' : 'moon')
-  document.querySelector('meta[name=theme-color]').content = dark ? '#151310' : '#f8f6f1'
+  document.querySelector('meta[name=theme-color]').content = dark ? '#0B0C13' : '#FAF8F5'
   window.ShangAndroid?.setSystemBars(dark)
 }
 $('theme').onclick = () => setTheme(localStorage.theme === 'dark' ? 'light' : 'dark')
@@ -111,6 +113,9 @@ function setLanguage(lang) {
   document.documentElement.lang = lang
   active('#language button', document.querySelector('#language [lang="' + lang + '"]'))
   translate()
+  artists.translate()
+  refs.translate()
+  updateBadges()
   showProvider()
   if ($('config').open) presetLabel()
   if (choosingImage) $('gallery').querySelector('h1').textContent = t('change')
@@ -139,6 +144,14 @@ window.__shangHandleBack = () => {
   return true
 }
 
+const folios = {write:'01 · ATELIER', palette:'02 · PALETTE', gallery:'03 · GALLERY', edit:'04 · RETOUCH'}
+function turnPage(step) {
+  const pages = Object.keys(folios)
+  const target = pages[pages.indexOf(page) + step]
+  if (!target) return false
+  showPage(target)
+  return true
+}
 function showPage(name) {
   if (page === name) return window.scrollTo(0,0)
   if (page === 'gallery') {
@@ -149,6 +162,8 @@ function showPage(name) {
   $(page).hidden = true
   page = document.body.dataset.page = name
   $(page).hidden = false
+  $('folioIndex').textContent = folios[page]
+  if (page === 'palette' && !$('references').hidden) refs.refreshGallery().catch(e => notify(e.message))
   active('nav button', document.querySelector('nav [data-page="' + name + '"]'))
   const visible = name === 'write' || name === 'edit'
   $('run').hidden = $('studio').hidden = !visible
@@ -177,7 +192,7 @@ function openSettings() {
   $('token').value = token
   $('status').hidden = false
   $('remember').checked = !!localStorage.nai
-  showFields(provider || PRESETS.find(p => p.id === 'deepseek'))
+  selectProvider(provider?.id || 'deepseek')
   $('config').showModal()
   $('config').scrollTop = 0
 }
@@ -211,12 +226,15 @@ $('credentials').onsubmit = e => {
 for (const button of all('#polarity button')) button.onclick = () => {
   active('#polarity button', button)
   for (const area of all('.pane')) area.hidden = area.id !== button.dataset.for
-  $('modes').hidden = $('positive').hidden && $('negative').hidden
+  $('modes').hidden = !$('ai').hidden
 }
 for (const button of all('#modes button')) button.onclick = () => {
   active('#modes button', button)
   chips = button.dataset.mode === 'chips'
   editors.forEach(show => show(chips))
+  for (const character of characters) {
+    for (const editor of castEditors.get(character)) editor.show(chips)
+  }
 }
 $('editPrompt').oninput = () => { localPrompt = true }
 
@@ -249,10 +267,22 @@ $('write').oninput = e => {
   const field = e.target
   if (field.matches('[type=range]')) field.nextElementSibling.value = field.value
   if (field.closest('#advanced')) refreshPrice()
-  if (!field.closest('#ai,#reference')) scheduleDraft(e)
+  if (!field.closest('#ai')) scheduleDraft(e)
 }
 $('write').onchange = e => {
-  if (e.target.matches('textarea[hidden]')) scheduleDraft()
+  if (e.target.matches('textarea[hidden], [data-field]>input[hidden]')) scheduleDraft()
+}
+
+function characterEditor(character, field) {
+  const root = el('div')
+  root.dataset.field = field
+  const input = el('input')
+  input.dataset.p = field === 'prompt' ? 'charPrompt' : 'charNegative'
+  input.placeholder = t(input.dataset.p)
+  input.value = character[field] ?? ''
+  input.oninput = input.onchange = () => { character[field] = input.value }
+  root.append(input)
+  return { root, show:mountTags(root,t,icon) }
 }
 
 function renderCast() {
@@ -264,14 +294,16 @@ function renderCast() {
   characters.forEach((character, i) => {
     const row = el('div')
     row.append(el('strong', i + 1))
-    for (const field of ['prompt','negative']) {
-      const input = el('input')
-      input.placeholder = t(field === 'prompt' ? 'charPrompt' : 'charNegative')
-      input.value = character[field]
-      input.oninput = () => character[field] = input.value
-      row.append(input)
+    // Reuse both editors when adding/removing a neighbour, including temporarily muted tags.
+    if (!castEditors.has(character)) {
+      castEditors.set(character, ['prompt','negative'].map(field => characterEditor(character,field)))
     }
-    const remove = el('button', '×')
+    for (const editor of castEditors.get(character)) {
+      row.append(editor.root)
+      editor.show(chips)
+    }
+    const remove = el('button')
+    icon(remove,'close')
     remove.title = t('remove')
     remove.onclick = () => { characters.splice(i,1); renderCast(); scheduleDraft() }
     row.append(remove)
@@ -321,7 +353,7 @@ function restore(params, showPrompt = true) {
   if (Object.hasOwn(MODELS,params.model)) $('model').value = params.model
   if (Object.hasOwn(SAMPLERS,params.sampler)) $('sampler').value = params.sampler
   if (showPrompt) document.querySelector('[data-for=positive]').click()
-  editors.forEach(show => show(chips))
+  editors.forEach(show => show(chips,true))
   localPrompt = false
   renderCast()
   layout()
@@ -360,6 +392,7 @@ function flushDraft() {
   clearTimeout(draftTimer)
   draftTimer = null
   const params = draft(false)
+  if (draftStyle && !$('prompt').value.includes(draftStyle.text)) draftStyle = null
   params.prompt = $('prompt').value
   params.negative = $('undesired').value
   localStorage.setItem('draft', JSON.stringify(params))
@@ -384,28 +417,63 @@ function directorOptions() {
     saveAll:$('saveAll').checked, defry:Number($('defry').value), prompt:$('directorPrompt').value
   }
 }
-$('addRef').onclick = () => $('refImage').click()
-function updateReference() {
-  const [image] = $('refImage').files
-  const thumb = $('refThumb')
-  if (thumb.src) URL.revokeObjectURL(thumb.src)
-  if (image) thumb.src = URL.createObjectURL(image)
-  else thumb.removeAttribute('src')
-  $('refOptions').hidden = !image
-  refreshPrice()
+let aiStyle, draftStyle
+const refs = initReferences({ changed:refreshPrice, notify, exportJSON })
+const artists = initArtists({ apply:applyStyle, notify, exportJSON })
+function updateBadges() {
+  const style = aiStyle || draftStyle
+  const count = refs.count()
+  $('artistBadge').lastElementChild.textContent = style ? style.name : t('artists')
+  $('artistBadge').classList.toggle('active', !!style)
+  $('refBadge').lastElementChild.textContent = t('refs') + (count ? ' · ' + count : '')
+  $('refBadge').classList.toggle('active', count > 0)
+  $('detachArtist').hidden = !aiStyle
+  $('detachArtist').title = t('detach')
+  if (aiStyle) $('detachArtist').querySelector('span').textContent = aiStyle.name
 }
-$('refImage').onchange = updateReference
-$('removeRef').onclick = () => {
-  $('refImage').value = ''
-  updateReference()
+$('detachArtist').onclick = () => { aiStyle = null; updateBadges() }
+function applyStyle(style, mode) {
+  if (mode === 'ai') {
+    aiStyle = style
+    document.querySelector('[data-for=ai]').click()
+    showPage('write')
+  } else {
+    if (mode === 'full') restore(style)
+    else {
+      let prompt = $('prompt').value
+      if (mode === 'replace') {
+        if (draftStyle) prompt = prompt.replace(draftStyle.text,'')
+        prompt = prompt.split(',').map(tag => tag.trim())
+          .filter(tag => tag && !/^(?:[\[\{]|-?[\d.]+::)*(?:artist:|by |@)/i.test(tag)).join(', ')
+      }
+      $('prompt').value = [prompt,style.text].filter(Boolean).join(', ')
+      editors.forEach(show => show(chips))
+      document.querySelector('[data-for=positive]').click()
+      localPrompt = false
+      scheduleDraft()
+      showPage('write')
+    }
+    draftStyle = style
+  }
+  updateBadges()
 }
-function reference() {
-  const [image] = $('refImage').files
-  if (!image || $('reference').hidden) return
-  return { image, type:$('refType').value, strength:$('refStrength').value / 100, fidelity:$('fidelity').value / 100 }
+for (const button of all('#sources button')) button.onclick = () => {
+  active('#sources button', button)
+  const reference = button.dataset.source === 'references'
+  $('artists').hidden = reference
+  $('references').hidden = !reference
+  if (page !== 'palette') showPage('palette')
+  else {
+    if (reference) refs.refreshGallery().catch(e => notify(e.message))
+    window.scrollTo(0,0)
+  }
 }
+$('artistBadge').onclick = () => document.querySelector('[data-source=artists]').click()
+$('refBadge').onclick = () => document.querySelector('[data-source=references]').click()
+
 function refreshPrice() {
-  $('reference').hidden = !$('model').value.startsWith('nai-diffusion-4-5-')
+  refs.syncModel()
+  updateBadges()
   if ($('studio').hidden) {
     studioPage = null
     return
@@ -413,7 +481,7 @@ function refreshPrice() {
   const {width,height} = current || sample
   const edit = page === 'edit'
   let q = dimensions(edit)
-  q.cost = estimate({ ...q, steps:Number($('steps').value), image:edit, reference:!edit && reference() },opus)
+  q.cost = estimate({ ...q, steps:Number($('steps').value), image:edit, referenceCount:edit ? 0 : refs.count() },opus)
   if (edit && tool === 'director') q = directorQuote(width,height,$('directorType').value,$('saver').checked,opus)
   if (edit && tool === 'upscale') q = upscaleQuote(width,height,Number($('factor').value))
   const quote = q.width + ' × ' + q.height + ' px' + (tool === 'upscale' ? ' · ' + q.cost + ' ' + t('calls') : '')
@@ -459,7 +527,7 @@ function refreshTool() {
   $('saveAllRow').hidden = $('directorType').value !== 'bg-removal'
   $('emotion').hidden = $('directorType').value !== 'emotion'
   $('directorExtra').hidden = !['colorize','emotion'].includes($('directorType').value)
-  for (const range of all('[type=range]')) range.nextElementSibling.value = range.value
+  for (const range of all('#edit [type=range]')) range.nextElementSibling.value = range.value
   refreshStudio()
 }
 function refreshStudio() {
@@ -539,7 +607,7 @@ async function runGeneration(signal) {
   } else {
     if (params.seed === '') params.seed = crypto.getRandomValues(new Uint32Array(1))[0]
     const mask = action === 'inpaint' ? $('mask') : undefined
-    results = await generate(token, { ...params, image, mask, reference:edit ? undefined : reference() }, signal)
+    results = await generate(token, { ...params, image, mask, reference:edit ? undefined : await refs.payload() }, signal)
   }
   let first
   for (const blob of results) {
@@ -558,6 +626,13 @@ async function runGeneration(signal) {
 }
 
 // Probe only the selected provider, with no draft, images or NovelAI credentials.
+const models = initModelSwitcher({
+  provider, openAPI, notify, work,
+  onChange(config) {
+    provider = config
+    showProvider()
+  }
+})
 options('preset', Object.fromEntries(PRESETS.map(p => [p.id,p.label])))
 options('protocol', Object.fromEntries(PROTOCOLS.map(id => [id,id.toUpperCase()])))
 const popular = {
@@ -576,9 +651,13 @@ for (const [id,label] of Object.entries(popular)) {
 }
 function showProvider() {
   $('aiModel').textContent = provider?.model || t('keyFirst')
-  $('providerLabel').textContent = (provider ? '✓ ' + provider.model + ' · ' : '') + t('testNote')
-  $('forgetAI').hidden = !provider
+  showTestNote()
 }
+function showTestNote() {
+  const model = $('modelName').value.trim()
+  $('providerLabel').textContent = (model ? model + ' · ' : '') + t('testNote')
+}
+$('modelName').oninput = showTestNote
 function presetLabel() {
   const preset = PRESETS[$('preset').selectedIndex]
   document.querySelector('.more span').textContent = Object.hasOwn(popular,preset.id)
@@ -594,27 +673,27 @@ function showFields(p) {
   }
   $('protocol').value = p.protocol
   $('modelName').value = p.model
+  showTestNote()
   $('endpoint').value = p.baseUrl
   $('key').value = p.key || ''
   $('key').required = !!PRESETS[$('preset').selectedIndex].baseUrl
   $('headers').value = p.headers || ''
-  $('rememberAI').checked = p === provider && !!localStorage.provider
+  $('rememberAI').checked = models.remembered(p.id)
+  $('forgetAI').hidden = !models.get(p.id)
   $('apiAdvanced').open = !p.baseUrl || !p.model
 }
 function selectProvider(id) {
-  showFields(provider?.id === id ? provider : PRESETS.find(p => p.id === id))
+  showFields(models.get(id) || PRESETS.find(p => p.id === id))
 }
-function openAPI() {
+function openAPI(preset) {
   openSettings()
+  if (preset) showFields(preset)
   $('providerForm').scrollIntoView({block:'nearest'})
 }
 $('preset').onchange = e => selectProvider(e.target.value)
 $('apiAdvanced').addEventListener('invalid', () => { $('apiAdvanced').open = true }, true)
-$('chooseAI').onclick = openAPI
 $('forgetAI').onclick = () => {
-  localStorage.removeItem('provider')
-  provider = null
-  showProvider()
+  models.forget($('preset').value)
   selectProvider($('preset').value)
 }
 $('providerForm').onsubmit = e => {
@@ -626,12 +705,9 @@ $('providerForm').onsubmit = e => {
   const remember = $('rememberAI').checked
   work(async signal => {
     await testProvider(config,signal)
-    provider = config
-    if (remember) localStorage.setItem('provider', JSON.stringify(config))
-    else localStorage.removeItem('provider')
-    showProvider()
+    models.connect(config, remember)
     $('config').close()
-    notify('✓ ' + config.model)
+    notify(config.model)
   })
 }
 
@@ -641,6 +717,9 @@ function ask(action,image) {
   if (!['write','reverse'].includes(action)) {
     const {prompt,negative,characters} = draft()
     if (prompt || characters.length) text += '\n' + JSON.stringify({ prompt, negative, characters })
+  }
+  if (aiStyle && action === 'write') {
+    text += '\nStyle reference (preserve weights and repetitions): ' + aiStyle.text
   }
   if (!image && !text) return notify(t('nothing'))
   const auto = action === 'write' && $('autoRun').checked
@@ -783,9 +862,11 @@ function resetPicked() {
   picked = []
   for (const tile of tiles.querySelectorAll('.selected')) tile.classList.remove('selected')
 }
+const tileRecords = new WeakMap()
 function createTile(record) {
   if (current?.id === record.id) current = record
   const tile = el('div')
+  tileRecords.set(tile,record)
   tile.className = 'tile glass'
   tile.dataset.id = record.id
   tile.classList.toggle('selected',picked.some(item => item.id === record.id))
@@ -845,6 +926,7 @@ async function renderGallery(append = false) {
       }
     }
     $('empty').hidden = !!tiles.childElementCount
+    if (rows.length !== batch) before = undefined
     if (rows.length === batch) {
       before = rows.at(-1).id
       more.observe(tail)
@@ -868,7 +950,9 @@ $('compare').onclick = () => {
   resetPicked()
   $('pickTwo').hidden = !compare
 }
+let enlarged
 function lightbox(title,records) {
+  enlarged = records.length === 1 ? records[0] : null
   $('lightTitle').textContent = title
   const images = records.map(record => {
     const img = el('img')
@@ -883,6 +967,44 @@ function lightbox(title,records) {
   }
 }
 $('expand').onclick = () => lightbox(current?.title || t('sample'),[current])
+// Only the newly selected picture requests a full-resolution Blob.
+function turnImage(step) {
+  if ($('lightbox').open && enlarged) {
+    const origin = enlarged
+    const direction = step === 1 ? {before:origin.id} : {after:origin.id}
+    listImages({...direction,limit:1}).then(([next]) => {
+      if (!next || !$('lightbox').open || origin !== enlarged) return
+      enlarged = next
+      $('lightTitle').textContent = next.title
+      return showOriginal($('pictures').firstElementChild,next)
+    }).catch(e => notify(e.message))
+    return true
+  }
+  if (!$('detail').open) return false
+  const tile = tiles.querySelector('[data-id="' + detail.id + '"]')
+  if (!tile) return false
+  const adjacent = step === 1 ? tile.nextElementSibling : tile.previousElementSibling
+  if (adjacent) {
+    inspect(tileRecords.get(adjacent))
+    return true
+  }
+  if (step === 1 && before === detail.id && !tiles.hasAttribute('aria-busy')) {
+    const selected = detail
+    renderGallery(true).then(() => {
+      if ($('detail').open && detail === selected && tile.nextElementSibling) inspect(tileRecords.get(tile.nextElementSibling))
+    }).catch(e => notify(e.message))
+    return true
+  }
+  return false
+}
+$('saveArtist').onclick = () => {
+  $('detail').close()
+  artists.saveGallery(detail).catch(e => notify(e.message))
+}
+$('saveRef').onclick = () => work(async () => {
+  await refs.saveGallery(detail)
+  notify(t('saved'))
+})
 function inspect(record) {
   detail = record
   $('favorite').classList.toggle('starred',record.favorite)
@@ -891,7 +1013,7 @@ function inspect(record) {
   $('title').value = record.title
   $('group').value = record.folder
   $('time').textContent = record.width + ' × ' + record.height + ' · ' + new Date(record.created).toLocaleString(document.documentElement.lang)
-  $('detail').showModal()
+  if (!$('detail').open) $('detail').showModal()
   $('detail').scrollTop = 0
 }
 $('favorite').onclick = () => work(async () => {
@@ -901,7 +1023,15 @@ $('favorite').onclick = () => work(async () => {
   $('favorite').setAttribute('aria-pressed',detail.favorite)
 })
 $('detail').onclose = () => {
-  if (!$('detail').open) clearOriginal($('full'))
+  if ($('detail').open) return
+  clearOriginal($('full'))
+  $('detail').classList.remove('immersive')
+  $('detailExpand').setAttribute('aria-pressed',false)
+}
+$('detailExpand').onclick = $('full').onclick = () => {
+  const zoom = $('detail').classList.toggle('immersive')
+  $('detailExpand').setAttribute('aria-pressed',zoom)
+  $('detail').scrollTop = 0
 }
 async function updateRecord(record) {
   await saveImage(record)
@@ -994,6 +1124,19 @@ async function nativeExport(method,filename,blob) {
     bridge[asyncMethod](id,filename,data)
   }).finally(() => actions.delete(id))
 }
+function download(filename,blob) {
+  const link = el('a')
+  link.download = filename
+  link.href = URL.createObjectURL(blob)
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href),1000)
+}
+async function exportJSON(text,filename) {
+  const blob = new Blob([text],{type:'application/json'})
+  if (!window.ShangAndroid) return download(filename,blob)
+  const result = JSON.parse(await nativeExport('exportJson',filename,blob))
+  if (!result.cancelled) notify(result.ok ? t('saved') : result.error)
+}
 async function exportImage(record,share) {
   if (!record) return notify(t('noPhoto'))
   const filename = record.title + '.png'
@@ -1005,13 +1148,7 @@ async function exportImage(record,share) {
     const files = [new File([blob],filename,{type:'image/png'})]
     if (!navigator.canShare?.({files})) return notify(t('unsupported'))
     await navigator.share({files})
-  } else {
-    const link = el('a')
-    link.download = filename
-    link.href = URL.createObjectURL(blob)
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href),1000)
-  }
+  } else download(filename,blob)
   notify(t(share ? 'shared' : 'saved'))
 }
 for (const button of all('[data-out]')) button.onclick = () =>
@@ -1024,5 +1161,7 @@ background(localStorage.background || 'grid')
 resetMask(sample.width,sample.height)
 if (localStorage.draft) restore(JSON.parse(localStorage.draft), false)
 else layout()
+installGestures({turnPage,turnImage})
+await Promise.all([artists.ready, refs.ready])
 if (token) work(balance)
 document.body.dataset.ready = 'true'

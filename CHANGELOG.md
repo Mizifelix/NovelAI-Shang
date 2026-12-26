@@ -1,3 +1,15 @@
+# 2.0.140-public.1
+
+## 独立 Android 客户端 · Atelier
+
+- APK 使用 `versionName = "2.0.140"`、`versionCode = 200140`。新增和纸晨樱与星夜浮世两套配色，采用衬线标题、细线 SVG 图标和大图预览。Windows 端仅同步版本号。
+- 左右滑动切换创作、灵感、图库与改图。画布、站位、横向滚动条和输入控件不会触发切页。支持灯箱滑动切图、下拉关闭面板、底栏与分段条滑动高亮。
+- [画师串库](mobile/docs/previews/09-artists-light.png)提供 10 套入门画风，支持分类、搜索、收藏、增删改和 JSON 导入导出。[随机混搭调音台](mobile/docs/previews/11-mixer-dark.png)支持 2–5 槽、锁定、重抽与双份禁画师合作，可填入画稿、交给 AI 写词或另存收藏。
+- [参考图收藏](mobile/docs/previews/10-references-light.png)接入手机相册、图库收藏和最近 12 张记录，支持原图与参数的 JSON 导入导出。V4.5 文生图最多挂载 4 张，可逐张暂停或调整类型、强度和保真度，预计每张启用图加 5 点。
+- 图库作品可直接存画师串或参考收藏。画师串和参考图使用本机 IndexedDB，图库保留 24 张分批加载、缩略图与原图分离、原图按需读取。极速模式关闭上下栏模糊。
+
+[交互式预览](mobile/preview.html) · [下载与三语说明](docs/RELEASE_NOTES.md) · [数据与隐私](docs/PRIVACY.md)
+
 # 2.0.139-public.1
 
 ## 独立 Android 客户端 · 滚动、图库与触控

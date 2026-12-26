@@ -38,7 +38,7 @@ async function run(stores, mode, action) {
   })
 }
 
-async function thumbnail(blob) {
+export async function thumbnail(blob) {
   const bitmap = await createImageBitmap(blob)
   const { width, height } = bitmap
   const scale = Math.min(1, 320 / Math.max(width, height))
@@ -114,11 +114,12 @@ export async function listFolders() {
   return folders
 }
 
-export async function listImages({ before, limit, matches } = {}) {
+export async function listImages({ before, after, limit, matches } = {}) {
   const rows = []
   await run('images', 'readonly', tx => {
-    const range = before === undefined ? null : IDBKeyRange.upperBound(before, true)
-    const request = tx.objectStore('images').openCursor(range, 'prev')
+    const range = after !== undefined ? IDBKeyRange.lowerBound(after, true)
+      : before === undefined ? null : IDBKeyRange.upperBound(before, true)
+    const request = tx.objectStore('images').openCursor(range, after !== undefined ? 'next' : 'prev')
     request.onsuccess = () => {
       const cursor = request.result
       if (!cursor) return

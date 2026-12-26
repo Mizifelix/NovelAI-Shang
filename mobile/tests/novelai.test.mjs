@@ -104,6 +104,28 @@ test('NovelAI: V4.5 Precise Reference and +5 Anlas only for generation', () => {
   }
 })
 
+test('NovelAI: ordered V4.5 multi-reference fields, quote and four-image limit', () => {
+  const reference = ['style', 'character', 'character&style', 'style'].map((type, i) => ({
+    image: 'PNG' + i, type, strength: [0.1, 0.4, 0.7, 1][i], fidelity: i / 4
+  }))
+  for (let n = 0; n <= 4; n++) {
+    const params = { ...draft, reference: reference.slice(0, n) }
+    assert.equal(estimate(params, true), 5 * n)
+    assert.equal(estimate({ ...draft, referenceCount:n }), 20 + 5 * n)
+    assert.equal(estimate({ ...params, image:'png', strength:0.5 }), 10)
+  }
+  const { parameters:p } = generationPayload({ ...draft, reference })
+  assert.deepEqual(p.director_reference_images, ['PNG0','PNG1','PNG2','PNG3'])
+  assert.deepEqual(p.director_reference_descriptions.map(d => d.caption.base_caption),
+    ['style','character','character&style','style'])
+  assert.deepEqual(p.director_reference_information_extracted, [1,1,1,1])
+  assert.deepEqual(p.director_reference_strength_values, [0.1,0.4,0.7,1])
+  assert.deepEqual(p.director_reference_secondary_strength_values, [1,0.75,0.5,0.25])
+  assert.ok(!('director_reference_images' in generationPayload({ ...draft, reference:[] }).parameters))
+  assert.throws(() => generationPayload({ ...draft, reference:[...reference, reference[0]] }), RangeError)
+  assert.throws(() => generationPayload({ ...draft, reference:[reference[0], { ...reference[1], strength:0 }] }), RangeError)
+})
+
 test('NovelAI: subscription sums fixed and purchased Anlas, checks Opus without network', async t => {
   let active = true
   const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -304,6 +326,20 @@ export async function checkImagePipeline() {
     const at = (x, y) => ctx.getImageData(x, y, 1, 1).data.join(',')
     check(at(0, height / 2) === '0,0,0,255' && at(width / 2, height / 2) === '255,0,0,255', 'Opaque matte')
     check(at(width - 1, 0) === (w === h ? '255,0,0,255' : '0,0,0,255'), 'Keep aspect ratio')
+  }
+  const multiple = await prepareGeneration({
+    ...edit, model:'nai-diffusion-4-5-curated', image:undefined, mask:undefined,
+    reference:[
+      { image:opaque, type:'character', strength:0.5, fidelity:0.75 },
+      { image:await take(), type:'style', strength:0.1, fidelity:0.5 }
+    ]
+  })
+  const refs = multiple.parameters.director_reference_images
+  check(refs.length === 2, 'Two encoded references')
+  for (const [index, width] of [1536,1472].entries()) {
+    const bitmap = await decode(refs[index])
+    check(bitmap.width === width, 'Multi-reference PNG order and dimensions')
+    bitmap.close()
   }
 
   // Feed the native HTTP callback STORE archives with actual Chrome-generated PNGs.

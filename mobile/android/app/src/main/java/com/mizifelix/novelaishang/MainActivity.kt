@@ -31,6 +31,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: ShangBridge
     private var selection: ValueCallback<Array<Uri>>? = null
+    private var selectingJson = false
+    private val exportPicker = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> bridge.finishExport(uri) }
 
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = selection ?: return@registerForActivityResult
@@ -45,7 +49,8 @@ class MainActivity : AppCompatActivity() {
             }
             uris.filterNotNull().filter {
                 it.scheme == "content" && it.authority != "$packageName.files" &&
-                    contentResolver.getType(it)?.startsWith("image/") == true
+                    if (selectingJson) contentResolver.getType(it) in setOf("application/json", "text/json", "text/plain")
+                    else contentResolver.getType(it)?.startsWith("image/") == true
             }.toTypedArray()
         } else null
         callback.onReceiveValue(images)
@@ -61,6 +66,7 @@ class MainActivity : AppCompatActivity() {
             window.navigationBarColor = Color.TRANSPARENT
         }
         val root = FrameLayout(this)
+        root.setBackgroundColor(Color.parseColor("#FAF8F5"))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
@@ -119,16 +125,17 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 selection?.onReceiveValue(null)
                 selection = filePathCallback
+                selectingJson = fileChooserParams.acceptTypes.any { it.contains("json", ignoreCase = true) }
                 picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "image/*"
+                    type = if (selectingJson) "application/json" else "image/*"
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
                         fileChooserParams.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
                 })
                 return true
             }
         }
-        bridge = ShangBridge(this, webView, root)
+        bridge = ShangBridge(this, webView, root) { filename -> exportPicker.launch(filename) }
         webView.addJavascriptInterface(bridge, "ShangAndroid")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

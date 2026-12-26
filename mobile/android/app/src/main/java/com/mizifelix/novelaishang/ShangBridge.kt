@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -29,7 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-class ShangBridge(private val activity: Activity, private val webView: WebView, private val root: View) {
+class ShangBridge(private val activity: Activity, private val webView: WebView, private val root: View,
+                  private val createDocument: (String) -> Unit) {
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 10, TimeUnit.MINUTES))
         .followRedirects(false)
@@ -119,6 +121,47 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         media.shutdown()
     }
 
+    private var pendingExport: Pair<String, String>? = null
+
+    @JavascriptInterface
+    fun exportJsonAsync(reqId: String, filename: String, base64Data: String) {
+        activity.runOnUiThread {
+            if (pendingExport != null) {
+                actionResult(reqId, JSONObject().put("error", "Export busy").toString())
+                return@runOnUiThread
+            }
+            pendingExport = reqId to base64Data
+            try {
+                createDocument(filename)
+            } catch (e: Exception) {
+                pendingExport = null
+                actionResult(reqId, failure(e).toString())
+            }
+        }
+    }
+
+    fun finishExport(uri: Uri?) {
+        val (id, data) = pendingExport ?: return
+        pendingExport = null
+        if (uri == null) return actionResult(id, JSONObject().put("cancelled", true).toString())
+        media.execute {
+            val outcome = try {
+                val bytes = Base64.decode(data, Base64.DEFAULT)
+                checkNotNull(activity.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                JSONObject().put("ok", true)
+            } catch (e: Exception) {
+                failure(e)
+            }
+            webView.post { actionResult(id, outcome.toString()) }
+        }
+    }
+
+    private fun actionResult(reqId: String, outcome: String) {
+        if (!webView.isAttachedToWindow) return
+        val args = JSONObject.quote(reqId) + "," + JSONObject.quote(outcome)
+        webView.evaluateJavascript("window.__shangActionCallback($args)", null)
+    }
+
     @JavascriptInterface
     fun saveToGalleryAsync(reqId: String, filename: String, base64Data: String) {
         media.execute { imageOperation(reqId, filename, base64Data, share = false) }
@@ -156,10 +199,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             } catch (e: Exception) {
                 failure(e).toString()
             }
-            if (reqId != null) {
-                val args = JSONObject.quote(reqId) + "," + JSONObject.quote(outcome)
-                webView.evaluateJavascript("window.__shangActionCallback($args)", null)
-            }
+            if (reqId != null) actionResult(reqId, outcome)
         }
         return result
     }
@@ -218,7 +258,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     @JavascriptInterface
     fun setSystemBars(isDark: Boolean) {
         webView.post {
-            root.setBackgroundColor(Color.parseColor(if (isDark) "#151310" else "#f8f6f1"))
+            root.setBackgroundColor(Color.parseColor(if (isDark) "#0B0C13" else "#FAF8F5"))
             WindowCompat.getInsetsController(activity.window, root).apply {
                 isAppearanceLightStatusBars = !isDark
                 isAppearanceLightNavigationBars = !isDark

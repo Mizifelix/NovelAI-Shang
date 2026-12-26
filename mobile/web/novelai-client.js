@@ -36,8 +36,20 @@ function basePrice(pixels, steps) {
   return Math.ceil(pixels * (2.951823174884865e-6 + 5.753298233447344e-7 * steps))
 }
 
-export function estimate({ width, height, steps, image, strength, reference }, opus = false) {
-  const extra = !image && reference ? 5 : 0
+export const REFERENCE_POINTS = 5
+export const MAX_REFERENCES = 4
+
+// Also accept the single-reference draft from earlier clients.
+function referenceList(reference) {
+  if (!reference) return []
+  const list = Array.isArray(reference) ? reference : [reference]
+  if (list.length > MAX_REFERENCES) throw new RangeError('Precise Reference: 0–' + MAX_REFERENCES)
+  return list
+}
+
+export function estimate({ width, height, steps, image, strength, reference,
+  referenceCount = referenceList(reference).length }, opus = false) {
+  const extra = image ? 0 : referenceCount * REFERENCE_POINTS
   if (!image && opus && width * height <= MP && steps <= 28) return extra
   return extra + Math.max(2, Math.ceil(basePrice(width * height, steps) * (image ? strength : 1)))
 }
@@ -92,17 +104,22 @@ export function generationPayload({ model, prompt, negative, characters, width, 
       if (strength < 1) parameters.img2img = { strength, color_correct: true }
     }
   } else if (reference) {
-    const { type, strength, fidelity } = reference
+    const list = referenceList(reference)
+    if (!list.length) return payload
     if (!model.startsWith('nai-diffusion-4-5-')) throw new Error('Precise Reference requires V4.5')
-    if (!['character', 'style', 'character&style'].includes(type)) throw new Error('Invalid reference type')
-    if (!(strength >= 0 && strength <= 1 && fidelity >= 0 && fidelity <= 1)) {
-      throw new RangeError('Reference strength and fidelity: 0–1')
+    for (const { type, strength, fidelity } of list) {
+      if (!['character', 'style', 'character&style'].includes(type)) throw new Error('Invalid reference type')
+      if (!(strength >= 0.1 && strength <= 1 && fidelity >= 0 && fidelity <= 1)) {
+        throw new RangeError('Reference strength: 0.1–1, fidelity: 0–1')
+      }
     }
-    parameters.director_reference_images = [reference.image]
-    parameters.director_reference_descriptions = [{ caption: { base_caption: type, char_captions: [] }, legacy_uc: false }]
-    parameters.director_reference_information_extracted = [1]
-    parameters.director_reference_strength_values = [strength]
-    parameters.director_reference_secondary_strength_values = [1 - fidelity]
+    parameters.director_reference_images = list.map(ref => ref.image)
+    parameters.director_reference_descriptions = list.map(({ type }) => ({
+      caption: { base_caption: type, char_captions: [] }, legacy_uc: false
+    }))
+    parameters.director_reference_information_extracted = list.map(() => 1)
+    parameters.director_reference_strength_values = list.map(ref => ref.strength)
+    parameters.director_reference_secondary_strength_values = list.map(ref => 1 - ref.fidelity)
   }
   return payload
 }
@@ -172,9 +189,12 @@ async function referencePng(image) {
 
 export async function prepareGeneration(draft) {
   if (!draft.image) {
-    const { reference } = draft
-    if (!reference) return generationPayload(draft)
-    return generationPayload({ ...draft, reference: { ...reference, image: await referencePng(reference.image) } })
+    // Decode one original at a time to bound peak bitmap memory on phones.
+    const reference = []
+    for (const ref of referenceList(draft.reference)) {
+      reference.push({ ...ref, image: await referencePng(ref.image) })
+    }
+    return generationPayload({ ...draft, reference })
   }
   const { width, height, mask } = draft
   // Snapshot the mask before yielding to the image decoder.

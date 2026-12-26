@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PRESETS, PROTOCOLS, askAI, buildAIRequest, namingInput, parseAIResponse,
+  PRESETS, PROTOCOLS, askAI, buildAIRequest, listModels, modelCapabilities, namingInput,
+  parseAIResponse, presetModels,
 } from '../web/ai-client.js';
 
 const preset = id => PRESETS.find(row => row.id === id);
@@ -130,4 +131,53 @@ test('AI: malformed credentials, headers and empty provider output fail before u
   assert.throws(() => buildAIRequest({ ...config, headers: '[]' }, input), /JSON headers/);
   assert.throws(() => buildAIRequest({ ...config, headers: { bad: 'x\r\ny' } }, input));
   assert.throws(() => parseAIResponse('gemini', { candidates: [] }), /No AI text/);
+});
+
+test('AI models: refresh uses the selected connection only, GET without a prompt or body', async t => {
+  const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.method, 'GET');
+    assert.equal(options.body, undefined);
+    assert.equal(options.headers['x-custom'], 'local');
+    if (url.endsWith('/v1beta/models')) {
+      assert.equal(options.headers['x-goog-api-key'], 'demo');
+      return Response.json({ models: [
+        { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/embedding', supportedGenerationMethods: ['embedContent'] },
+      ] });
+    }
+    assert.equal(url, 'https://example.invalid/v1/models');
+    assert.equal(options.headers.authorization, 'Bearer demo');
+    return Response.json({ data: [{ id: 'a' }, { id: 'a' }, { id: 'b' }] });
+  });
+  const auth = { key: 'demo', headers: '{"X-Custom":"local"}' };
+  const baseUrl = 'https://example.invalid/v1/chat/completions/';
+  assert.deepEqual(await listModels({ ...preset('openai'), ...auth, baseUrl }), ['a', 'b']);
+  assert.deepEqual(await listModels({ ...preset('gemini'), ...auth }), ['gemini-2.5-pro']);
+  assert.deepEqual(await listModels({ ...preset('azure'), baseUrl, model: 'deployment' }), ['deployment']);
+  await assert.rejects(listModels({ ...preset('openai'), baseUrl:'http://example.invalid' }), /HTTPS/);
+  assert.equal(mock.mock.callCount(), 2);
+  assert.ok(presetModels(preset('deepseek')).includes('deepseek-reasoner'));
+  assert.deepEqual(presetModels(preset('auto')), []);
+});
+
+test('AI models: capability-specific thinking and reasoning, with compact calls still bounded', () => {
+  const body = (id, extra = {}, prompt = input) => JSON.parse(buildAIRequest({
+    ...preset(id), thinking: 'on', effort: 'high', ...extra,
+  }, prompt).body);
+  assert.deepEqual(modelCapabilities(preset('openai')), {});
+  assert.deepEqual(modelCapabilities(preset('gemini')), { thinking:true, effort:true });
+  assert.equal(body('openai').reasoning_effort, undefined);
+  assert.equal(body('openai').thinking, undefined);
+  assert.equal(body('openai', { model:'gpt-5' }).reasoning_effort, 'high');
+  assert.deepEqual(body('responses', { model:'o3', effort:'low' }).reasoning, { effort:'low' });
+  assert.equal(body('responses', { model:'o3', effort:'default' }).reasoning, undefined);
+  assert.deepEqual(body('deepseek', { thinking:'off' }).thinking, { type:'disabled' });
+  assert.equal(body('dashscope', { model:'qwen3-32b' }).enable_thinking, true);
+  assert.deepEqual(body('claude').thinking, { type:'enabled', budget_tokens:4096 });
+  assert.ok(body('claude').max_tokens > body('claude').thinking.budget_tokens);
+  assert.equal(body('gemini', { effort:'medium' }).generationConfig.thinkingConfig.thinkingBudget, 2048);
+  assert.equal(body('gemini', { thinking:'off' }).generationConfig.thinkingConfig.thinkingBudget, 0);
+  assert.deepEqual(body('gemini', {}, { ...input, compact:true }).generationConfig,
+    { maxOutputTokens:64, thinkingConfig:{ thinkingBudget:0 } });
+  assert.equal(body('claude', {}, { ...input, compact:true }).thinking, undefined);
 });

@@ -32,7 +32,7 @@ class AndroidProject(unittest.TestCase):
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
         # Android's versionName is independent of the desktop release suffix.
-        version = "2.0.139"
+        version = "2.0.140"
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
             self.assertRegex(root, rf'id\("{re.escape(plugin)}"\) version "\d+\.\d+\.\d+" apply false')
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200139", "versionName": f'"{version}"',
+            "versionCode": "200140", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -62,8 +62,9 @@ class AndroidProject(unittest.TestCase):
             self.assertIn(entry, app)
         self.assertIn("/app/src/main/assets/web/", read(ANDROID / ".gitignore"))
         web = MOBILE / "web"
-        for filename in ("index.html", "style.css", "app.js", "novelai-client.js", "tag-chips.js",
-                         "ai-client.js", "gallery-store.js", "png-meta.js", "http.js"):
+        for filename in ("index.html", "style.css", "app.js", "novelai-client.js", "tag-chips.js", "tag-lexicon.js",
+                         "ai-client.js", "model-switcher.js", "gallery-store.js", "png-meta.js", "http.js",
+                         "artist-store.js", "reference-store.js", "gestures.js", "icons.js"):
             self.assertTrue((web / filename).stat().st_size, filename)
         # A clean checkout has no generated assets. The CI job also compares the APK bytes.
         synced = MAIN / "assets/web"
@@ -133,6 +134,7 @@ class AndroidProject(unittest.TestCase):
                       "shouldOverrideUrlLoading", "shouldInterceptRequest", "Content-Security-Policy",
                       "script-src 'self'", "onShowFileChooser", "ActivityResultContracts.StartActivityForResult()",
                       "Intent.ACTION_OPEN_DOCUMENT", '"image/*"', "window.__shangHandleBack()",
+                      'ActivityResultContracts.CreateDocument("application/json")', "fileChooserParams.acceptTypes",
                       "onBackPressedDispatcher", "WindowInsetsCompat.Type.ime()", "webView.destroy()"):
             self.assertIn(entry, source)
         self.assertNotRegex(source, r"file://|allow(?:Universal|File)AccessFromFileURLs\s*=\s*true")
@@ -145,6 +147,7 @@ class AndroidProject(unittest.TestCase):
             "saveToGallery(filename: String, base64Data: String)", "shareImage(filename: String, base64Data: String)",
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
             "shareImageAsync(reqId: String, filename: String, base64Data: String)",
+            "exportJsonAsync(reqId: String, filename: String, base64Data: String)",
             "setSystemBars(isDark: Boolean)", "getAppInfo()",
         ])
         for entry in ("OkHttpClient.Builder()", 'startsWith("https://"', 'startsWith("http://"',
@@ -156,10 +159,10 @@ class AndroidProject(unittest.TestCase):
                       '"Pictures/NovelAI-Shang/"', "getExternalFilesDir", "MediaScannerConnection.scanFile",
                       'File(activity.cacheDir, "shared")', "FileProvider.getUriForFile", "Intent.ACTION_SEND",
                       "Intent.FLAG_GRANT_READ_URI_PERMISSION", "Intent.createChooser", "isAppearanceLightStatusBars",
-                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#151310" else "#f8f6f1")',
+                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#0B0C13" else "#FAF8F5")',
                       'put("standalone", true)', 'put("platform", "android")',
                       'put("version", BuildConfig.VERSION_NAME)', 'put("versionCode", BuildConfig.VERSION_CODE)',
-                      'put("sdk", Build.VERSION.SDK_INT)'):
+                      'put("sdk", Build.VERSION.SDK_INT)', 'openOutputStream(uri, "wt")', 'createDocument(filename)'):
             self.assertIn(entry, source)
 
     def test_async_image_actions(self):

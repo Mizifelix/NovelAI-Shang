@@ -16,9 +16,16 @@ async function capture(send, name, width = 780, height = 1688) {
   frames.set(name, bytes)
 }
 
-function offline(provider) {
+function offline(provider, gemini, openai) {
   localStorage.clear()
-  if (location.search === '?demo') {
+  if (location.search === '?models') {
+    localStorage.theme = 'dark'
+    const current = {...gemini, key:'demo', thinking:'on', effort:'medium'}
+    localStorage.provider = JSON.stringify(current)
+    localStorage.providers = JSON.stringify({gemini:current, openai:{...openai,key:'demo'}, deepseek:{...provider,key:'demo'}})
+    localStorage.modelRecent = JSON.stringify([current,provider,openai].map(({id,model,thinking='default',effort='default'}) =>
+      ({id,model,thinking,effort})))
+  } else if (location.search === '?demo') {
     localStorage.nai = 'demo'
     localStorage.provider = JSON.stringify({ ...provider, key:'demo' })
   }
@@ -78,7 +85,7 @@ async function postcards() {
     <path fill="#fff9dc" d="M517 213H570V247H517Z"/>
     <path fill="#fff9dc" opacity=".6" d="M567 215L1216 98V287L567 240Z"/>`
 
-  let state = 139
+  let state = 140
   const random = () => (state = (state * 16807) % 2147483647) / 2147483647
   const repeat = (n, draw) => Array.from({length:n},draw).join('')
   const scenes = [
@@ -126,8 +133,8 @@ async function postcards() {
 await withChrome(async ({ evalJS, send, errors, url }) => {
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:true,deviceScaleFactor:2})
   await send('Emulation.setTouchEmulationEnabled',{ enabled:true })
-  const preset = PRESETS.find(p => p.id === 'deepseek')
-  await send('Page.addScriptToEvaluateOnNewDocument', { source:'(' + offline + ')(' + JSON.stringify(preset) + ')' })
+  const presets = ['deepseek','gemini','openai'].map(id => PRESETS.find(p => p.id === id))
+  await send('Page.addScriptToEvaluateOnNewDocument', { source:'(' + offline + ')(...' + JSON.stringify(presets) + ')' })
   async function until(test) {
     for (let i=0; i<200; i++) {
       await sleep(25)
@@ -143,19 +150,25 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   const shoot = async (name, test) => {
     await until(`$('#toast').hidden && ${test}`)
     await evalJS(`Promise.all([...document.images].filter(img => img.offsetWidth).map(img=>img.decode()))`)
-    await evalJS('Promise.all(document.getAnimations().map(a=>a.finished)).then(()=>true)')
+    await evalJS(`(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      while (document.getAnimations().length) await Promise.allSettled(document.getAnimations().map(a=>a.finished))
+    })()`)
     assert.ok(await evalJS('document.documentElement.scrollWidth <= innerWidth'), name)
-    assert.equal(await evalJS('document.querySelectorAll(".bottom-nav button").length'), 3)
+    assert.equal(await evalJS('document.querySelectorAll(".bottom-nav button").length'), 4)
     await capture(send,name)
   }
 
   await navigate('?demo')
+  await evalJS(`input('#instruction','晚风吹起和服的衣袖。少女站在花影下，回望暮色中的海湾。')`)
+  await shoot('01-home-light', `$('#photo').naturalWidth === 1200 && $('#instruction').offsetWidth`)
   await evalJS('(' + postcards + ')()')
   await evalJS(`click('nav [data-page=gallery]')`)
   await shoot('03-gallery-light', `document.querySelectorAll('.tile').length === 4`)
-  await evalJS(`click('.tile button'); click('#retouch'); click('nav [data-page=write]'); click('[data-for=ai]')
+  await evalJS(`click('.tile button')`)
+  await shoot('12-detail-light', `$('#full').naturalWidth === 1344`)
+  await evalJS(`click('#retouch'); click('nav [data-page=write]'); click('[data-for=ai]')
     input('#instruction','夕阳下，红色热气球飞过群山，湖面闪着金色的光。')`)
-  await shoot('01-home-light', `$('#photo').naturalWidth === 1344 && $('#instruction').offsetWidth`)
   await evalJS(`click('[data-ai=write]')`)
   await until(`$('#cancel').hidden && $('#prompt').value.includes('hot air balloon')`)
   await evalJS(`click('[data-for=positive]'); click('[data-mode=chips]'); window.scrollTo(0,0)`)
@@ -180,9 +193,52 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   await shoot('05-checker-light', `$('#preview').dataset.bg === 'grid'`)
   await evalJS(`click('#backgrounds [data-bg=white]')`)
   await shoot('06-white-light', `$('#preview').dataset.bg === 'white'`)
+  await evalJS(`click('nav [data-page=palette]'); click('.artist-card [data-action=favorite]')`)
+  await shoot('09-artists-light', `$('.artist-card [data-action=favorite]').ariaPressed === 'true'`)
+  await evalJS(`click('#theme'); click('#artistMixer')
+    const set = (selector,value) => {
+      $(selector).value = value
+      $(selector).dispatchEvent(new Event('change'))
+    }
+    set('#mixCount',3)
+    for (const [i,id,weight] of [[1,2,.85],[2,3,1.25],[3,7,.55]]) {
+      set('.mix-slot:nth-child('+i+') select',id)
+      input('.mix-slot:nth-child('+i+') input',weight)
+    }
+    click('.mix-lock'); click('#mixBan')`)
+  await shoot('11-mixer-dark', `$('#mixPreview').value.includes('artist collaboration')`)
+  await evalJS(`click('#artistMixer'); click('#theme'); click('[data-source=references]'); click('[data-ref-source=gallery]')`)
+  await until(`document.querySelectorAll('#refGrid .reference-card').length === 2`)
+  for (const n of [1,2]) {
+    const star = '#refGrid .reference-card:nth-child(' + n + ') [data-ref-action=star]'
+    await evalJS(`click('${star}')`)
+    await until(`$('${star}').ariaPressed === 'true'`)
+  }
+  await evalJS(`click('[data-ref-source=saved]'); click('#refGrid [data-ref-action=toggle]')`)
+  await until(`!$('#refOptions').hidden`)
+  await evalJS(`input('.ref-type','style'); input('.ref-strength','.8'); input('.ref-fidelity','.65')`)
+  await shoot('10-references-light', `$('#refCost').textContent.startsWith('+5')`)
+  await evalJS("click('#refClear')")
+  await until("$('#refOptions').hidden")
   await navigate('?setup')
   await evalJS(`click('#settings')`)
   await shoot('08-api-light', `$('#config').open && $('#key').checkVisibility() && !$('#apiAdvanced').open && !$('#endpoint').checkVisibility()`)
+  await send('Emulation.setScrollbarsHidden',{hidden:true})
+  await navigate('?demo')
+  await evalJS(`click('[data-for=positive]')
+    input('#prompt','watercolor (medium), kimono, blue eyes, sunset, from below, 1.3::backlighting::')
+    click('[data-mode=chips]')
+    click('.chip.weight button')
+    input('#positive .chip-box input','银')
+    $('#positive .chip-box input').focus({preventScroll:true})
+    scrollTo(0,document.documentElement.scrollHeight)`)
+  await shoot('13-tags-light', `$('.tag-tools').offsetHeight && $('.tag-suggest [data-tag="silver hair"]').offsetWidth`)
+  await navigate('?models')
+  await evalJS(`click('#chooseAI')
+    click('[data-group=openai] [data-star="gpt-4o-mini"]')
+    click('[data-group=deepseek] [data-star="deepseek-chat"]')`)
+  await shoot('14-model-switcher-dark', `$('#modelSwitcher').open && $('#effortRow').offsetHeight &&
+    document.querySelectorAll('[data-group=starred] [data-model]').length === 2`)
   assert.deepEqual(errors, [])
 })
 
@@ -191,30 +247,35 @@ await withChrome(async ({ send, evalJS, errors }) => {
   await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1024,mobile:false,deviceScaleFactor:2})
   const sheet = `
     <style>
-      body {margin:0; padding:0 58px; color:#342619; font:20px "Segoe UI","Microsoft YaHei",sans-serif;
-        background:radial-gradient(ellipse at 70% 68%,#dfa86166,transparent 65%),linear-gradient(135deg,#fffdf8,#faedda)}
-      header,main,header div,figure div {display:flex; align-items:center}
-      header {height:120px; justify-content:space-between}
-      header div {gap:18px; font-size:34px; font-weight:700; letter-spacing:-1.2px}
-      b {display:grid; place-items:center; width:55px; height:55px; border-radius:18px; font:italic bold 39px Georgia,serif;
-        color:#543709; background:linear-gradient(135deg,#ffebbe,#dca550); box-shadow:0 6px 16px #b772211c,inset 0 1px #fff9}
-      span,em {color:#906634}
-      main {justify-content:space-between}
+      * {box-sizing:border-box}
+      body {margin:0; padding:0 62px; color:#1c1917; font:18px "Segoe UI","Microsoft YaHei",sans-serif;
+        background:radial-gradient(ellipse at 0 10%,#fbe3dd,transparent 50%),
+          radial-gradient(circle at 94% 64%,#ffddce,transparent 48%),#faf8f5}
+      header,main,header div,figure div,footer {display:flex; align-items:center}
+      header {height:140px; gap:30px}
+      header div {gap:22px; font:italic 68px Georgia,serif; letter-spacing:-2px}
+      header strong {font-size:22px; font-weight:500; letter-spacing:4px}
+      header i {flex:auto; height:1px; background:#bd866655; position:relative}
+      header i:after {content:''; background:#c68b3c; width:7px; height:7px; position:absolute; right:0; top:-3px; transform:rotate(45deg)}
+      header span {font:16px Georgia,serif; letter-spacing:3px; color:#8e4c40}
+      main,footer {justify-content:space-between}
       figure {margin:0}
-      img {display:block; width:330px; border:9px solid #211c18; border-radius:34px;
-        box-shadow:0 0 0 2px #e1c398,0 0 0 3px #9f8258,0 18px 36px -12px #4f2a094d}
-      figure div {gap:13px; margin:33px 0 10px; font-size:27px; font-weight:650}
-      em {font:italic 25px Georgia,serif}
-      p {margin:0; color:#74614c}
+      img {display:block; width:338px; border:7px solid #1b1922; border-radius:38px;
+        box-shadow:0 0 0 1px #efe1cf,0 0 0 2px #a59a98,0 24px 40px -18px #4d223555}
+      figure div {gap:14px; margin:34px 0 7px; font:600 27px Georgia,SimSun,serif}
+      em {font:italic 24px Georgia,serif; color:#dc5f4a}
+      p {margin:0; color:#665956; letter-spacing:1px}
+      footer {margin-top:28px; padding-top:18px; border-top:1px solid #bd866655; font:15px Georgia,serif; letter-spacing:3px}
     </style>
-    <header><div><b>N</b>NovelAI-Shang</div><span>独立 Android 客户端　 /　 2.0.139</span></header>
-    <main></main>`
+    <header><div>Atelier</div><strong>插画工坊</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.140</span></header>
+    <main></main>
+    <footer><span>WASHI SAKURA　 ×　 MIDNIGHT ATELIER</span><span>VOL. 140</span></footer>`
   await evalJS('document.body.innerHTML=' + JSON.stringify(sheet))
   const screens = [
-    ['01-home-light', '创作', '中文写词，原地出图'],
-    ['03-gallery-light', '图库', '收藏、筛选与 A/B 对比'],
-    ['04-edit-dark', '改图', '指尖涂抹，局部重绘'],
-    ['08-api-light', '连接设置', '选择平台，粘贴 API Key']
+    ['01-home-light', '创作', '写下画面描述，交给 AI 写词'],
+    ['13-tags-light', '分块', '中英联想，点词调权或换词'],
+    ['09-artists-light', '画风', '收藏画师串，随心混搭画风'],
+    ['14-model-switcher-dark', '模型快切', '星标置顶，切换思考与推理档位']
   ]
   for (const [index,[file,label,hint]] of screens.entries()) {
     const html = `<figure><img src="data:image/png;base64,${frames.get(file).toString('base64')}">

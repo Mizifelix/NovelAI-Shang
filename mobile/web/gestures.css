@@ -1,0 +1,43 @@
+body:not([data-page=write]) #badges { display:none }
+#badges .active::before { opacity:.19 }
+#artistBadge { max-width:32vw }
+#refBadge { flex-shrink:0 }
+main { touch-action:pan-y pinch-zoom }
+main img, dialog img { -webkit-user-drag:none; user-select:none }
+dialog { overscroll-behavior:contain }
+dialog > :first-child, #pictures { touch-action:none }
+dialog, #full { touch-action:pan-down pinch-zoom }
+dialog.scrolled, dialog.scrolled #full { touch-action:pan-y pinch-zoom }
+#detailExpand { margin-left:auto }
+#detail.immersive #full { height:calc(100dvh - 90px - var(--safe-top)) }
+#detail.immersive .stack > :not(#full) { display:none }
+#full { cursor:zoom-in }
+#detail.immersive #full { cursor:zoom-out }
+.seg, .bottom-nav, #brushes, #artistFilters { isolation:isolate; position:relative }
+:is(.seg, .bottom-nav, #brushes, #artistFilters)::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:4px auto 4px 0;
+  width:100px;
+  border-radius:12px;
+  pointer-events:none;
+  background:var(--solid);
+  box-shadow:0 1px 5px #0001;
+  transform-origin:left center;
+  transform:var(--pill, scaleX(0));
+  transition:transform 220ms var(--spring);
+}
+:is(.bottom-nav,#artistFilters)::before { border-radius:999px; background:var(--tint); box-shadow:none }
+#sources::before, #modes::before { border-radius:999px }
+@media (min-width:342px) {
+  #artistFilters button[aria-pressed=true] { background:none }
+}
+@media (max-width:341px) {
+  #artistFilters::before { display:none }
+}
+#detachArtist { color:var(--accent); background:var(--tint); max-width:100% }
+#detachArtist span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+@media (prefers-reduced-motion: reduce) {
+  :is(.seg, .bottom-nav, #brushes, #artistFilters)::before { transition:none }
+}

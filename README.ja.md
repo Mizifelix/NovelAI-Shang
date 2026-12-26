@@ -6,11 +6,11 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT ライセンス](LICENSE.md)　|�
 
 Windows では画像を見ながらプロンプトを編集し、絵コンテを作って作品を整理できます。Android 版なら、外出先でも**パソコンやペアリングなし**でプロンプトの作成、画像生成、部分修正ができます。APK のギャラリーは端末専用です。PC のギャラリーを開きたいときは、別機能の LAN 接続をお使いください。
 
-**[Windows ポータブル版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-win-x64.zip)** · **[Android 単体版 APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-android.apk)** · [チェックサム](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/SHA256SUMS.txt) · [リリース v2.0.139-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1)
+**[Windows ポータブル版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-win-x64.zip)** · **[Android 単体版 APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-android.apk)** · [チェックサム](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/SHA256SUMS.txt) · [リリース v2.0.140-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1)
 
 [リリースノート](docs/RELEASE_NOTES.md#日本語) · [スタートガイド](docs/GETTING_STARTED.md#日本語) · [機能ガイド](docs/FEATURE_GUIDE.md#日本語) · [変更履歴](CHANGELOG.md) · [不具合の報告・機能の提案](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
 
-## Windows 版の見どころ · 2.0.139-public.1
+## Windows 版の見どころ · 2.0.140-public.1
 
 - **💬 吹き出し追加**：プレビュー上で吹き出しをドラッグし、ダブルクリックで文字を編集できます。元画像を上書きせず、同じ解像度でギャラリーに別画像として保存します。ページ編集の先頭のテンプレートも元の縦横比を保ちます。12 種類の効果音は日本語のみ、中国語のみ、中国語の注釈付き日本語から選べます。
 - **セリフの場所を確保**：吹き出し用の余白を指定し、文字なしの絵、V5 の空の吹き出し、複数コマの構成から選びます。「✨ AI セリフ生成」を押すと、画像または選択中のコマのサムネイル（長辺最大 448 px）を画像認識モデルに送り、編集可能な吹き出しを配置します。AI の利用料がかかる場合があります。
@@ -20,26 +20,35 @@ Windows では画像を見ながらプロンプトを編集し、絵コンテを
 
 ## Android 単体版の画面プレビュー
 
-スマートフォンで [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1) を開き、`NovelAI-Shang-2.0.139-public.1-android.apk` をダウンロードして直接インストールします。**PC もペアリングも不要です。** 端末から各サービスに直接接続するため、画像生成やクラウド AI にはインターネット接続が必要です。
+スマートフォンで [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1) を開き、`NovelAI-Shang-2.0.140-public.1-android.apk` をダウンロードして直接インストールします。**PC もペアリングも不要です。** 端末から各サービスに直接接続するため、画像生成やクラウド AI にはインターネット接続が必要です。
 
-**2.0.139 · 画面下部の 3 つのタブ**
+**Atelier 2.0.140 · 4 つの画面**
 
-- **✨ 作成**：描きたい場面を入力すると、AI がプロンプトを作成して入力欄に反映します。そのまま自動生成することもできます。プレビューの下で AI、プロンプト、除外、キャラ配置を切り替え、タグの重みやキャラの位置を調整できます。見積もり欄を開くと、V4.5 では精密参照画像を 1 枚追加できます（生成 1 回につき 5 ポイント加算）。
-- **🖼 ギャラリー**：検索、フォルダーやお気に入りでの絞り込み、A/B 比較、PNG からのプロンプトの読み込みに対応。サムネイルを 24 枚ずつ読み込み、必要なときだけ原画像を取得します。上書き更新時に既存のギャラリーを自動移行します。下書きは端末に保存されます。
-- **🎨 編集**：表示中の画像を指でなぞって部分修正できます。画像変換、6 種類のディレクターツール、2 倍・4 倍の拡大にも切り替えられます。
+左右にスワイプして「作成」「ひらめき」「ギャラリー」「編集」を切り替えます。テーマは「朝桜」と「星月夜」の 2 種類。設定で上下のバーのぼかしをオフにできます。設定シートと全画面プレビューは下に引くと閉じます。
 
-iOS 風の切り替えボタンと下部シートのアニメーションは、移動・拡大縮小と透明度の変化だけを使い、端末の視差効果を減らす設定に従います。上下のバーのぼかしは設定でオフにでき、次回起動時もその設定が保持されます。
+- **作成**：大きなプレビューの下で AI にプロンプトを作成させたり、タグや除外タグの重み、キャラの位置を調整したりできます。画面上部の画風や参照画像のバッジをタップして設定を見直し、生成前に見積もりを確認できます。
+- **ひらめき**：10 種類の画風を試すか、PC 版で書き出した画風の JSON を読み込めます。検索、分類、お気に入り登録、書き出しに対応。2～5 種類の画風を混ぜ、気に入った枠を固定して残りの画風や重みを再抽選できます。結果は下書きや AI 作成に使えます。
+- **ギャラリー**：サムネイルを 24 枚ずつ読み込み、必要なときだけ原画像を取得します。検索、絞り込み、A/B 比較、PNG からのプロンプトの復元に対応。拡大表示中に左右のスワイプで作品を切り替え、「画風に保存」や「参照に保存」で再利用できます。
+- **編集**：表示中の画像を指でなぞって部分修正できます。画像変換、6 種類のディレクターツール、2 倍・4 倍の拡大にも切り替えられます。
+
+**参照画像の使い方**：「ひらめき → 参照画像」で端末のアルバム、お気に入りの参照画像、ギャラリーで星を付けた作品、直近 12 枚の履歴から選びます。V4.5 のテキストからの画像生成では最大 4 枚まで指定できます。画像ごとにキャラ、画風、両方のいずれかを選び、強度と忠実度を調整したり、一時停止したりできます。有効な画像 1 枚につき見積もりが 5 ポイント増えます。お気に入り登録だけなら無料です。画風と参照画像は端末内の IndexedDB に保存されます。参照のお気に入りは元画像と設定を含む JSON として個別に書き出せます。読み込んだだけでは参照は有効になりません。
 
 ![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
 
-[高解像度のプレビューをオンラインで開く · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.139-public.1/mobile/docs/previews/showcase-sheet.png) · [ローカルの画面プレビュー集](mobile/preview.html)
+[高解像度のプレビューをオンラインで開く · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.140-public.1/mobile/docs/previews/showcase-sheet.png) · [ローカルの画面プレビュー集](mobile/preview.html)
 
-**初回の接続**：⚙、残高、AI モデルのどれをタップしても同じ設定シートが開きます。
+[画風ライブラリー](mobile/docs/previews/09-artists-light.png) · [参照画像のお気に入り](mobile/docs/previews/10-references-light.png) · [ランダムミックス](mobile/docs/previews/11-mixer-dark.png)
+
+**[中英タグ辞書](mobile/docs/previews/13-tags-light.png)**：通常タグ、除外タグ、キャラの編集で 623 語のオフライン辞書を使えます。中国語の「仰视」または `from ` と入力し、`from below` を選びます。タグをタップすると重みの調整、重みを保った置換、編集、一時無効化、並べ替え、削除ができます。無効なタグは生成に使われません。
+
+**[AI モデルの切替](mobile/docs/previews/14-model-switcher-dark.png)**：「作成 → AI 作成」のモデル名をタップすると、検索、接続先による絞り込み、一覧の更新、ピン留めができます。直近 5 件から思考や推論強度を含めて呼び出せます。対応する設定だけが下部に表示されます。
+
+**初回の接続**：設定アイコンか残高をタップするか、モデルの切替画面から「＋接続を追加」を選ぶと、同じ設定シートが開きます。
 
 1. **NovelAI**：トークンを貼り付けて保存し、接続テストで Anlas 残高を確認します。
 2. **AI アシスタント（任意）**：全 21 種類のプリセットから接続先を選び、API キーを貼り付けて接続テストを行うと、その設定が有効になります。短いリクエストを 1 回送信するため、料金がかかる場合があります。独自の中継サーバーを使う場合は、詳細設定で URL とモデルを指定してください。プロトコルとヘッダーも変更できます。
 
-認証情報は通常メモリ内にのみ保持され、保存を選ぶと端末に平文で残ります。APK はデバッグ署名版です。署名が異なると上書きできないため、アンインストール前に必要な画像を書き出してください。
+認証情報は通常メモリ内にのみ保持され、保存を選ぶと端末に平文で残ります。APK はデバッグ署名版です。署名が異なると上書きできないため、アンインストール前に画風の JSON と作品を書き出し、参照画像の元ファイルも保管してください。アンインストールすると端末内のギャラリーとライブラリーが削除されます。
 
 ## Windows 版の表示言語
 
@@ -49,7 +58,7 @@ iOS 風の切り替えボタンと下部シートのアニメーションは、�
 
 ## Windows 版を初めて使うときは
 
-1. [`NovelAI-Shang-2.0.139-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.139-public.1/NovelAI-Shang-2.0.139-public.1-win-x64.zip) を新しいフォルダーにすべて展開し、`NovelAI-Shang.exe` を起動します。Microsoft Edge WebView2 ランタイムが必要です。更新前にアプリを終了し、[使用中のデータフォルダー](docs/PRIVACY.md#日本語)をバックアップしてください。新規インストールでは `%LOCALAPPDATA%\NovelAI-Shang Public` を使い、旧フォルダーだけがある場合はそちらを引き続き使います。
+1. [`NovelAI-Shang-2.0.140-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.140-public.1/NovelAI-Shang-2.0.140-public.1-win-x64.zip) を新しいフォルダーにすべて展開し、`NovelAI-Shang.exe` を起動します。Microsoft Edge WebView2 ランタイムが必要です。更新前にアプリを終了し、[使用中のデータフォルダー](docs/PRIVACY.md#日本語)をバックアップしてください。新規インストールでは `%LOCALAPPDATA%\NovelAI-Shang Public` を使い、旧フォルダーだけがある場合はそちらを引き続き使います。
 2. 日本語に切り替えたら、**「？ガイド」→「はじめに」** を開きます。画像を生成せずに、プロンプトの作例を確認できます。手元の PNG や WebP を AI アシスタントにドロップすると、画像から読み取れるプロンプトや生成設定を確認できます。
 3. 画像を生成するときはご自身の NovelAI アカウントを接続します。AI にプロンプトの編集を頼む場合は、アシスタントの接続先も設定します。**画像生成と AI の利用料金は別です。** 自動生成を有効にする前に、送信内容と見積もりを確認してください。[データとプライバシー](docs/PRIVACY.md#日本語)
 
@@ -168,7 +177,7 @@ QuickTag やコミュニティの作例から、画面全体と全キャラク�
 
 ## 公開版の入手とデータの保存先
 
-[リリースページ](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.139-public.1) の `NovelAI-Shang-2.0.139-public.1-win-x64.zip` には、アプリ、ソースコード、ドキュメント、ライセンスが含まれます。新規インストール時のデータは `%LOCALAPPDATA%\NovelAI-Shang Public` に保存されます。
+[リリースページ](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.140-public.1) の `NovelAI-Shang-2.0.140-public.1-win-x64.zip` には、アプリ、ソースコード、ドキュメント、ライセンスが含まれます。新規インストール時のデータは `%LOCALAPPDATA%\NovelAI-Shang Public` に保存されます。
 
 画像認識には画像入力に対応したモデルが必要です。画像生成と AI へのリクエストには、接続先の利用枠がそれぞれ使われます。[データとプライバシー](docs/PRIVACY.md#日本語)もご確認ください。
 

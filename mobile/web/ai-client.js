@@ -26,6 +26,22 @@ export const PRESETS = [
   ['compatible', 'OpenAI · 兼容自定义', 'openai', '', ''],
 ].map(([id, label, protocol, baseUrl, model]) => ({ id, label, protocol, baseUrl, model }));
 
+const openaiModels = ['gpt-4o', 'gpt-4.1-mini', 'gpt-4.1', 'gpt-5-mini', 'gpt-5', 'o3', 'o4-mini'];
+const extraModels = {
+  openai: openaiModels, responses: openaiModels,
+  deepseek: ['deepseek-reasoner'],
+  gemini: ['gemini-2.5-pro', 'gemini-2.5-flash-lite'],
+  claude: ['claude-haiku-4-5', 'claude-opus-4-5'],
+  grok: ['grok-3', 'grok-3-mini'],
+  dashscope: ['qwen-plus', 'qwen-max', 'qwen3-32b'],
+  glm: ['glm-4.5', 'glm-4.5-air'],
+  openrouter: ['google/gemini-2.5-flash', 'anthropic/claude-sonnet-4.5'],
+};
+
+export function presetModels({ id, model }) {
+  return model ? [model, ...(extraModels[id] || [])] : [];
+}
+
 // Explicit endpoint paths beat model hints. Never probe a relay with multiple billable requests.
 function detectProtocol({ hostname, pathname }, model) {
   if (hostname.endsWith('.openai.azure.com') || pathname.includes('/openai/deployments/')) return 'azure';
@@ -57,7 +73,7 @@ function apiHeaders(protocol, key, custom) {
   return Object.fromEntries(headers);
 }
 
-export function buildAIRequest(config, { system, text, jpeg, compact = false }) {
+function endpoint(config) {
   const url = new URL(config.baseUrl);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.username || url.password || !(url.protocol === 'https:' || (url.protocol === 'http:' && local))) {
@@ -67,17 +83,69 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false }) 
   if (!model || !PROTOCOLS.includes(config.protocol)) throw new Error('Check model and protocol');
   url.pathname = url.pathname.replace(/\/+$/, '');
   const protocol = config.protocol === 'auto' ? detectProtocol(url, model) : config.protocol;
+  const base = url.pathname.replace(/\/(?:chat\/completions|responses|messages|models\/[^/]+:generateContent)$/, '').replace(/\/$/, '');
+  return { url, model, protocol, base };
+}
+
+// Explicit refresh only. Never send a key to a different provider to discover models.
+export async function listModels(config, signal) {
+  const { url, protocol, base } = endpoint(config);
+  if (protocol === 'azure') return [config.model]; // Deployment names are user-defined.
+  url.pathname = (base || (protocol === 'gemini' ? '/v1beta' : '/v1')) + '/models';
   const headers = apiHeaders(protocol, config.key, config.headers);
+  const result = JSON.parse(await request({ url:url.href, method:'GET', headers, responseType:'text', signal }));
+  const models = protocol === 'gemini'
+    ? result.models.filter(m => m.supportedGenerationMethods?.includes('generateContent')).map(m => m.name.replace(/^models\//, ''))
+    : result.data.map(m => m.id);
+  if (models.some(id => typeof id !== 'string' || !id.trim())) throw new Error('Invalid model ID');
+  return [...new Set(models)];
+}
+
+function capabilities(protocol, model) {
+  if (protocol === 'gemini' && /^(?:models\/)?gemini-2\.5-(flash|pro)\b/i.test(model)) {
+    return { thinking:/-flash\b/i.test(model), effort:true };
+  }
+  if (protocol === 'claude' && /^claude-(?:3-7-sonnet|(?:opus|sonnet|haiku)-4(?:-5)?)(?:-\d{8})?$/i.test(model)) {
+    return { thinking:true, effort:true };
+  }
+  if (['openai','responses','azure'].includes(protocol) && /^(?:gpt-5(?!-chat)|o[134])\b/i.test(model)) {
+    return { effort:true };
+  }
+  if (protocol === 'openai' && /^(?:qwen3-|glm-4\.[56]|deepseek-(?:chat|reasoner|v4))/i.test(model)) {
+    return { thinking:true };
+  }
+  return {};
+}
+
+export function modelCapabilities(config) {
+  const { protocol, model } = endpoint(config);
+  return capabilities(protocol, model);
+}
+
+export function buildAIRequest(config, { system, text, jpeg, compact = false }) {
+  const { url, model, protocol, base } = endpoint(config);
+  const headers = apiHeaders(protocol, config.key, config.headers);
+  // The short connection probe and title generator keep their existing token caps.
+  const caps = compact ? {} : capabilities(protocol, model);
+  const thinking = caps.thinking ? config.thinking : 'default';
+  const effort = caps.effort && thinking !== 'off' && ['low', 'medium', 'high'].includes(config.effort)
+    ? config.effort : null;
+  const budget = { low:1024, medium:2048, high:4096 }[effort];
   const limit = compact ? 64 : 2048;
   const detail = compact ? { detail: 'low' } : {};
   const data = jpeg?.split(',')[1];
-  const base = url.pathname.replace(/\/(?:chat\/completions|responses|messages|models\/[^/]+:generateContent)$/, '').replace(/\/$/, '');
   let body;
   if (protocol === 'gemini') {
     const parts = [{ text }];
     if (jpeg) parts.push({ inlineData: { mimeType: 'image/jpeg', data } });
     const generationConfig = { maxOutputTokens: limit };
-    if (model.startsWith('gemini-2.5-flash')) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    if (budget || thinking === 'on') {
+      const thinkingBudget = budget || 1024;
+      generationConfig.thinkingConfig = { thinkingBudget };
+      generationConfig.maxOutputTokens += thinkingBudget;
+    } else if (thinking === 'off' || (compact && model.startsWith('gemini-2.5-flash'))) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
     url.pathname = (base || '/v1beta') + '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent';
     body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig };
   } else if (protocol === 'claude') {
@@ -85,11 +153,17 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false }) 
     if (jpeg) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
     url.pathname = (base || '/v1') + '/messages';
     body = { model, system, max_tokens: limit, messages: [{ role: 'user', content }] };
+    if (budget || thinking === 'on') {
+      const budget_tokens = budget || 1024;
+      body.thinking = { type:'enabled', budget_tokens };
+      body.max_tokens += budget_tokens;
+    } else if (thinking === 'off') body.thinking = { type:'disabled' };
   } else if (protocol === 'responses') {
     const content = [{ type: 'input_text', text }];
     if (jpeg) content.push({ type: 'input_image', image_url: jpeg, ...detail });
     url.pathname = (base || '/v1') + '/responses';
     body = { model, instructions: system, input: [{ role: 'user', content }], max_output_tokens: limit, store: false };
+    if (effort) body.reasoning = { effort };
   } else {
     let route = base || '/v1';
     if (protocol === 'azure' && !base.endsWith('/openai/v1')) {
@@ -100,6 +174,11 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false }) 
     const content = jpeg ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: jpeg, ...detail } }] : text;
     const limitKey = /^(gpt-5|o[134])\b/i.test(model) ? 'max_completion_tokens' : 'max_tokens';
     body = { model, messages: [{ role: 'system', content: system }, { role: 'user', content }], [limitKey]: limit };
+    if (effort) body.reasoning_effort = effort;
+    if (thinking === 'on' || thinking === 'off') {
+      if (/^qwen3-/i.test(model)) body.enable_thinking = thinking === 'on';
+      else body.thinking = { type:thinking === 'on' ? 'enabled' : 'disabled' };
+    }
   }
   return { protocol, url: url.href, method: 'POST', headers, body: JSON.stringify(body), responseType: 'text' };
 }

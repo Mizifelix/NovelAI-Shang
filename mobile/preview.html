@@ -3,21 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NovelAI-Shang 2.0.139 · 创作、图库、改图</title>
+  <title>NovelAI-Shang 2.0.140 · Atelier · 创作、灵感、图库、改图</title>
   <link rel="icon" href="data:,">
   <style>
     :root {
-      --spring:cubic-bezier(0.32, 0.72, 0, 1);
-      --paper:#faf7f1; --ink:#30251b; --muted:#706255; --accent:#8e5413;
-      --line:#8355232b; --glow:#f6d3979c; --glass:#ffffff82;
-      --active:#834b10; --on-active:#fffaf1;
+      --spring:cubic-bezier(0.22, 1, 0.36, 1);
+      --paper:#FAF8F5; --ink:#1C1917; --muted:#78716C; --accent:#BD4535;
+      --line:#1C19171D; --glow:#FFCFC77A; --glass:#ffffff82;
+      --active:#DC5F4A; --on-active:#fff;
       font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     }
     :root[data-dark] {
       color-scheme:dark;
-      --paper:#191512; --ink:#fff7e9; --muted:#c8b9a6; --accent:#f4c786;
-      --line:#f8cc8f3b; --glow:#ab692a66; --glass:#ffdfb00c;
-      --active:#f2c585; --on-active:#39230f;
+      --paper:#0B0C13; --ink:#F7F5FB; --muted:#ACAFC2; --accent:#F0856E;
+      --line:#FFFFFF23; --glow:#6C589961; --glass:#141622;
+      --active:#F0856E; --on-active:#271118;
     }
     * {box-sizing:border-box}
     body {
@@ -39,8 +39,8 @@
     .brand {gap:12px; font-weight:650; font-size:19px; letter-spacing:-.5px; line-height:1.2}
     .brand b {
       position:relative; display:grid; place-items:center; width:40px; height:40px;
-      border-radius:13px; color:#472c0b; font:italic bold 27px Georgia,serif;
-      background:linear-gradient(135deg,#ffebc4,#ddb064); box-shadow:inset 0 1px 1px #fff8,0 4px 10px #8d53121c;
+      border-radius:13px; color:#FFF; font:italic bold 27px Georgia,serif;
+      background:linear-gradient(135deg,#EE856B,#DC5F4A); box-shadow:inset 0 1px 1px #fff8,0 4px 10px #8d53121c;
     }
     .brand b:after {content:"✦"; position:absolute; right:3px; top:2px; font:10px sans-serif}
     .version {font-size:13px; color:var(--muted); font-weight:500; letter-spacing:0; border-left:1px solid var(--line); padding-left:12px}
@@ -50,7 +50,7 @@
       transition:transform 180ms var(--spring);
     }
     button:active,a:active {transform:scale(.96)}
-    svg {width:1.25em; height:1.25em; stroke:currentColor; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round}
+    svg {width:1.25em; height:1.25em; stroke:currentColor; stroke-width:1.6; fill:none; stroke-linecap:round; stroke-linejoin:round}
     .overview {padding:0 16px; border:1px solid var(--line); background:var(--glass); font-size:14px}
     :focus-visible {outline:3px solid var(--accent); outline-offset:4px}
     main {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; padding:22px 0}
@@ -58,16 +58,16 @@
     .meta {gap:14px; color:var(--accent); font-weight:600; font-size:14px; letter-spacing:1px}
     .meta span {font:italic 22px Georgia,serif}
     .meta:before {content:""; height:1px; width:42px; background:currentColor}
-    h1 {font-size:clamp(34px,4.2vw,56px); letter-spacing:-.02em; line-height:1.25; margin:18px 0 16px}
+    h1 {font-family:"Songti SC","Noto Serif CJK SC","Hiragino Mincho ProN",Georgia,serif; font-size:clamp(34px,4.2vw,56px); letter-spacing:-.02em; line-height:1.25; margin:18px 0 16px}
     p {margin:0; font-size:clamp(16px,1.25vw,18px); line-height:1.85; min-height:5.55em; color:var(--muted); text-wrap:balance}
     nav {
       position:relative; padding:5px; background:var(--glass); border:1px solid var(--line);
       border-radius:40px; box-shadow:inset 0 1px 0 #ffffff30,0 8px 26px #6e451109;
     }
     nav::before {
-      content:""; position:absolute; inset:5px auto 5px 5px; width:calc((100% - 10px)/3);
+      content:""; position:absolute; inset:5px auto 5px 5px; width:calc((100% - 10px)/4);
       border-radius:inherit; background:var(--active); box-shadow:0 3px 10px #7c450d26;
-      transform:translate3d(var(--offset),0,0); transition:transform 240ms var(--spring);
+      transform:translate3d(var(--offset),0,0); transition:transform 220ms var(--spring);
     }
     nav button {position:relative; font-weight:600; min-height:48px; flex:1; padding:0}
     nav [aria-pressed=true] {color:var(--on-active)}
@@ -78,12 +78,12 @@
     .original {padding:0 10px; color:var(--accent)}
     .overview:hover,.original:hover,button[aria-pressed=false]:hover {background:var(--line)}
     .phone {
-      display:block; margin:auto; padding:8px; cursor:zoom-in;
+      display:block; margin:auto; padding:8px; cursor:zoom-in; touch-action:pan-y pinch-zoom;
       width:min(92%,386px,max(218px,calc((100vh - 210px) * .4621 + 16px)));
-      background:#211c18; border-radius:32px; border:2px solid #c7ae8b;
-      box-shadow:inset 0 0 0 2px #63584a,0 0 0 1px #614929,0 28px 52px -14px #4724034d,0 8px 14px -8px #2c170a66;
+      background:#141622; border-radius:32px; border:2px solid #D8CBD2;
+      box-shadow:inset 0 0 0 2px #444255,0 0 0 1px #78716C,0 28px 52px -14px #41203644,0 8px 14px -8px #2c170a66;
     }
-    .phone img {display:block; width:100%; height:auto; aspect-ratio:390/844; object-fit:contain; border-radius:22px}
+    .phone img {display:block; -webkit-user-drag:none; width:100%; height:auto; aspect-ratio:390/844; object-fit:contain; border-radius:22px}
     footer {padding:16px 0; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
     kbd {display:inline-block; font:15px/22px sans-serif; text-align:center; width:28px; border:1px solid var(--line); border-radius:6px; background:var(--glass)}
     @media (max-width:800px) {
@@ -116,7 +116,7 @@
 <body>
   <div class="sky" aria-hidden="true"><div class="orbit"></div></div>
   <header>
-    <div class="brand"><b aria-hidden="true">N</b><div>NovelAI-Shang <span class="version">独立安卓端 · 2.0.139</span></div></div>
+    <div class="brand"><b aria-hidden="true">A</b><div>Atelier <span class="version">独立安卓端 · 2.0.140</span></div></div>
     <a class="overview" href="docs/previews/showcase-sheet.png" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
       四屏总览
@@ -131,6 +131,7 @@
       </div>
       <nav aria-label="切换界面">
         <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9Zm9-2v6m-3-3h6"/></svg>创作</button>
+        <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/></svg>灵感</button>
         <button><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m7 21 9-10 5 5"/></svg>图库</button>
         <button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c4 0-2-6 4-6h1c6 0 5-12-5-12Z"/><path d="M7 12v.3M9 8v.3M14 7v.3M17 10v.3" stroke-width="2.6"/></svg>改图</button>
       </nav>
@@ -149,11 +150,19 @@
     const pages = [
       [
         ['AI 写词', '01-home-light', '从一句话到一幅画', '用中文描述画面，AI 写好提示词后直接填入。开启「写完自动出图」，在原地看结果。'],
-        ['分块', '02-ai-light', '把提示词拆开调', '正负面词都能用逗号或回车分块，点按加减号调权重。切到角色站位，拖动编号安排位置。'],
-        ['连接设置', '08-api-light', '选平台，贴密钥', '粘贴 NovelAI Token 查看余额。AI 助手有 21 个预设，常用平台只需粘贴 API Key。']
+        ['词库', '13-tags-light', '打「银」，选银发或银瞳', '正负面词和角色共用 623 条离线中英词库。点词块调权、换词或排序。暂时禁用的词留在画稿里，不会发给模型。'],
+        ['模型快切', '14-model-switcher-dark', '从常用模型接着画', '点模型名，跨平台搜索、置顶常用模型或切回最近 5 套选择。在支持的模型上，直接切换思考模式和推理强度。'],
+        ['分块', '02-ai-light', '接着改 AI 写好的词', '逗号或回车即可分块。点词块打开微操条，也可以切回文本模式继续编辑。切到角色站位，拖动编号安排位置。'],
+        ['接入', '08-api-light', '选平台，贴密钥', '点设置或从模型快切面板进入「接入平台」。粘贴 NovelAI Token 查看余额。AI 助手有 21 个预设，常用平台只需粘贴 API Key。']
       ],
       [
-        ['图库', '03-gallery-light', '找到喜欢的那一张', '按标题或提示词搜索，选两张图做 A/B 对比。从详情载入原词，接着创作。']
+        ['画师串', '09-artists-light', '从十种笔触出发', '试试透明水彩、薄暮逆光或浮世水墨。把喜欢的画风放进收藏，填入画稿或交给 AI 写词。通过 JSON 导入、导出画师串。'],
+        ['随机混搭', '11-mixer-dark', '调出自己的画风', '选 2 至 5 个画师串，逐槽调整权重。锁定喜欢的组合，重抽其余画风或权重，再把配方存入收藏。'],
+        ['参考收藏', '10-references-light', '留住光线与轮廓', '从参考收藏、图库星标、最近记录或手机相册选图。V4.5 可同时挂载四张，分别设置类型、强度与保真度。每张启用的参考图预计加 5 点。']
+      ],
+      [
+        ['图库', '03-gallery-light', '找到喜欢的那一张', '按标题或提示词搜索，选两张图做 A/B 对比。从详情载入原词，接着创作。'],
+        ['单图灯箱', '12-detail-light', '把作品变成新灵感', '滑动翻看作品，点画面全屏欣赏。下方抽屉可以保存画师串、收藏参考图，或直接开始改图。']
       ],
       [
         ['重绘', '04-edit-dark', '用指尖修改局部', '从预览图点「去改图」，涂出要修改的区域。也能切到图生图，或把整张图放大 2×、4×。'],
@@ -171,7 +180,7 @@
       const [label, file, title, description] = pages[page][index]
       const dark = file.endsWith('-dark')
       document.documentElement.toggleAttribute('data-dark', dark)
-      $('#theme').textContent = dark ? '深色 · 暖黑曜' : '浅色 · 暖瓷白'
+      $('#theme').textContent = dark ? '深色 · 星夜浮世' : '浅色 · 和纸晨樱'
       for (const [i, button] of [...views.children].entries()) {
         button.setAttribute('aria-pressed', i === index)
       }
@@ -183,7 +192,7 @@
 
     function showPage(index) {
       page = index
-      $('#index').textContent = '0' + (page + 1) + ' / 03'
+      $('#index').textContent = '0' + (page + 1) + ' / 04'
       $('nav').style.setProperty('--offset', page * 100 + '%')
       tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', i === page))
       views.replaceChildren()
@@ -205,6 +214,24 @@
       showPage((page + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length)
       tabs[page].focus({preventScroll:true})
     })
+    const phone = $('.phone')
+    let start, dragged
+    phone.onclick = event => {
+      if (dragged && event.detail) event.preventDefault()
+    }
+    phone.onpointerdown = e => {
+      dragged = false
+      if (e.isPrimary) start = [e.clientX, e.clientY]
+    }
+    phone.onpointercancel = () => { start = null }
+    phone.onpointerup = e => {
+      if (!start) return
+      const dx = e.clientX - start[0], dy = e.clientY - start[1]
+      start = null
+      if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.35) return
+      dragged = true
+      showPage((page + (dx < 0 ? 1 : -1) + tabs.length) % tabs.length)
+    }
     showPage(0)
   </script>
 </body>
