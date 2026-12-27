@@ -47,7 +47,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.142'
+VERSION = '2.0.143'
 PUBLIC_VERSION = VERSION + '-public.1'
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
 AI_CHAT_MODES = ('prompt', 'strict', 'pure_chat')

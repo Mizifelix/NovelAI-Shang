@@ -11,11 +11,11 @@ dialog > :first-child, #lightbox, #detail.immersive {touch-action:none}
 header {transform-origin:50% 50dvh}
 footer {transform-origin:50% calc(100% - 50dvh)}
 @media (prefers-reduced-motion: no-preference) {
-  .recessed {transform:scale(0.965)}
+  :root:not(.power-save) .recessed {transform:scale(0.965)}
 }
 #sheetShade {
   position:fixed; inset:0; z-index:12; pointer-events:none; opacity:0;
-  background:#09090B73;
+  background:#20191273;
 }
 body:has(#lightbox[open],#detail.immersive[open]) #sheetShade {background:#000}
 #lightbox,#detail.immersive {
@@ -40,29 +40,25 @@ body:has(#lightbox[open],#detail.immersive[open]) #sheetShade {background:#000}
   pointer-events:none;
 }
 
-:is(.seg,.bottom-nav,#brushes,#artistFilters,#modelFilters,.sizes,.presets,#providers) {
+:is(.seg,.bottom-nav,#brushes,#artistFilters,#modelFilters,.sizes,.presets) {
   isolation:isolate; position:relative;
 }
-:where(.seg,.bottom-nav,#brushes,#artistFilters,#modelFilters,.sizes,.presets,#providers)::before {
+:where(.seg,.bottom-nav,#brushes,#artistFilters,#modelFilters,.sizes,.presets)::before {
   content:""; position:absolute; z-index:-1; inset:0 auto auto 0;
-  width:100px; height:44px; border-radius:9px; pointer-events:none;
-  background:var(--surface);
-  box-shadow:inset 0 1px 0 #ffffff70, 0 1px 3px #0002, 0 0 0 1px var(--line);
-  transform-origin:top left;
-  transform:var(--pill, scaleX(0));
-  transition:transform 220ms var(--spring);
+  width:var(--pill-w); height:var(--pill-h); border-radius:var(--control); pointer-events:none;
+  background:var(--selected); box-shadow:inset 0 0 0 1px var(--rim),var(--glow);
+  transform:var(--pill); transition:transform 260ms var(--spring),width 260ms var(--spring);
 }
-[data-theme=dark] :where(.seg,#brushes,#artistFilters,#modelFilters,.sizes,.presets,#providers)::before {
-  box-shadow:inset 0 1px 0 #ffffff1f, 0 1px 3px #0003, 0 0 0 1px var(--line);
+:is(.seg,.bottom-nav,#brushes,#artistFilters,#modelFilters,.sizes,.presets):not([data-pill])::before {
+  display:none;
 }
 .bottom-nav::before {
   inset:auto auto 2px 0; height:2px; box-shadow:none;
-  background:linear-gradient(var(--ink),var(--ink)) center / 19% 100% no-repeat;
-  transition:transform 300ms var(--spring);
+  background:linear-gradient(var(--gold-line),var(--gold-line)) center / 19% 100% no-repeat;
 }
-#artistFilters::before {background:var(--surface-2)}
-#artistFilters button[aria-pressed=true] {background:none}
-:is(#modelFilters,.sizes,.presets,#providers)::before {background:var(--cta); border-radius:11px}
-:is(#modelFilters,.sizes,.presets,#providers) button.active {background:none; color:var(--cta-ink)}
+:is(#modelFilters,#artistFilters)::before {border-radius:var(--capsule)}
+:is(#modelFilters,.sizes,.presets) button.active {
+  background:none; color:var(--selected-ink); border-color:transparent; font-weight:650;
+}
 #detachArtist {color:var(--accent); background:var(--tint); max-width:100%}
 #detachArtist span {text-overflow:ellipsis; white-space:nowrap; overflow:hidden}

@@ -56,6 +56,28 @@ function albumKey(url) {
     .replace(/(?:\.(?:preview-q80|orig))?\.(?:webp|png|jpe?g)$/i,'')
 }
 
+// Keep the desktop source key, not a signed URL or a title shared by a whole gallery.
+export function sourceKey(url) {
+  const {kind,key,codex,filename} = parseImageUrl(url)
+  if (kind === 'community') return 'community:' + albumKey(key)
+  if (kind === 'external') return 'external:' + new URL(key).pathname.slice(1)
+  return 'codex:' + codex + '/' + filename
+}
+
+function identity(url,{entry,image,preview}) {
+  const canonical = sourceKey(preview)
+  const aliases = new Set([sourceKey(url)])
+  const {kind,codex,filename} = parseImageUrl(preview)
+  if (kind === 'images') {
+    const prefix = 'codex:' + codex + '/'
+    aliases.add(prefix + filename.replace(/\.[^.]+$/,'.webp'))
+    const original = image.original || (entry.image === filename && entry.original)
+    if (original && /^[\w.-]+\.(?:png|webp|jpe?g)$/.test(original)) aliases.add(prefix + original)
+  }
+  aliases.delete(canonical)
+  return {sourceKey:canonical, sourceAliases:[...aliases].sort()}
+}
+
 function communityEntry(entries,key) {
   const album = albumKey(key)
   const candidates = new Map()
@@ -144,14 +166,14 @@ async function lookup(info) {
 function bundle(entry,image,preview) {
   const prompt = 'rawTag' in image ? image.rawTag : 'prompt' in image ? image.prompt :
     entry.tags ?? (entry.prompt || entry.positive || entry.text || entry.artist)
-  const roles = 'characterPrompts' in image ? image.characterPrompts : entry.characterPrompts ?? entry.characters
+  const roles = 'characterPrompts' in image ? image.characterPrompts : image.characters ?? entry.characterPrompts ?? entry.characters
   return {
     name:entry.styleArtistTitle || entry.title || entry.name,
     text:entry.artist || entry.text, prompt,
-    negative:('negative' in image ? image.negative : entry.negative) ?? '',
+    negative:('negative' in image ? image.negative : image.uc ?? entry.negative ?? entry.uc) ?? '',
     characters:(roles ?? []).map((role,i) => ({
       name:role.label || role.name || '角色 ' + (i+1), prompt:role.prompt ?? role.positive ?? '',
-      negative:role.negative ?? '', x:role.x, y:role.y
+      negative:role.negative ?? role.uc ?? '', x:role.x, y:role.y
     })),
     preview
   }
@@ -172,10 +194,10 @@ export async function resolveQuicktag(input) {
   } catch (error) {
     // An offline site can still supply text in the selected DOM card.
     if (!pick.prompt && !pick.artist && !pick.positive) throw error
-    return {...bundle(pick,{}),unverified:true}
+    return {...bundle(pick,{},pick.url),sourceKey:sourceKey(pick.url),unverified:true}
   }
   if (!found) throw new Error('QuickTag image not found')
-  return bundle({...pick,...found.entry},found.image,found.preview)
+  return {...bundle({...pick,...found.entry},found.image,found.preview),...identity(pick.url,found)}
 }
 
 export async function quicktagThumbnail(url) {

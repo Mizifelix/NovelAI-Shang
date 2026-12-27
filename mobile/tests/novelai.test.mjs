@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
 import { withChrome } from './chrome.mjs'
 import {
-  MODELS, SAMPLERS, generationPayload, subscription, estimate, generationQuote,
+  MODELS, SAMPLERS, generate, generationPayload, subscription, estimate, generationQuote,
   directorQuote, upscaleQuote, unzipImages
 } from '../web/novelai-client.js'
 import { readPngMeta, writePngMeta } from '../web/png-meta.js'
@@ -19,6 +19,8 @@ const draft = {
     { prompt: 'blue coat', negative: 'glasses', x: 0.74, y: 0.4 }
   ]
 }
+
+const opus = { active:true, tier:3, usage:{isNegative:false}, anlas:42 }
 
 test('NovelAI: V5 Full first, Curated, V4.5, V4, V3, samplers and mirrored character positions', () => {
   assert.deepEqual(Object.keys(MODELS), [
@@ -54,6 +56,71 @@ test('NovelAI: V5 Full first, Curated, V4.5, V4, V3, samplers and mirrored chara
   assert.ok(Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32)
 })
 
+test('NovelAI: character-only positive captions and desktop payload constants', () => {
+  for (const model of [...v5Models, draft.model]) {
+    const { input, parameters:p } = generationPayload({ ...draft, model, prompt:'' })
+    assert.equal(input, '')
+    assert.equal(p.v4_prompt.caption.base_caption, '')
+    assert.equal(p.v4_prompt.caption.char_captions[0].char_caption, 'red coat')
+    assert.equal(p.v4_negative_prompt.caption.char_captions[1].char_caption, 'glasses')
+    assert.equal(p.params_version, 3)
+    assert.equal(p.noise_schedule, 'karras')
+    assert.equal(p.cfg_rescale, 0)
+    assert.equal(p.image_format, 'png')
+    assert.equal(generationPayload({ ...draft, model, noise_schedule:'native' }).parameters.noise_schedule, 'native')
+  }
+  assert.throws(() => generationPayload({ ...draft, prompt:'  ', characters:[] }), /提示词/)
+  assert.throws(() => generationPayload({ ...draft, noise_schedule:'unsupported' }), /noise schedule/)
+})
+
+test('NovelAI: desktop estimate_cost modes, eligibility, references and allowance boundaries', () => {
+  const v5 = { ...draft, model:v5Models[0] }
+  assert.deepEqual(generationQuote(v5, null), { known:false, account:null })
+  assert.equal(generationQuote(draft).known, false)
+  for (const [params, account, mode, note, cost] of [
+    [draft, opus, 'free', 'opusFree', 0],
+    [v5, opus, 'allowance', 'quotaFree', 0],
+    [v5, { ...opus, usage:null }, 'uncertain', 'quotaUnknown', 30],
+    [v5, { ...opus, usage:{isNegative:true} }, 'paid', 'quotaSpent', 30],
+    [v5, { ...opus, active:false, opus:true }, 'paid', 'paidGeneration', 30],
+    [v5, { ...opus, tier:2, opus:true }, 'paid', 'paidGeneration', 30],
+    [{ ...v5, steps:29 }, opus, 'paid', 'overSteps', 30],
+    [{ ...v5, width:1024, height:1024 }, opus, 'allowance', 'quotaFree', 0],
+    [{ ...v5, width:1024, height:1536 }, opus, 'paid', 'overSize', 45],
+    [{ ...draft, width:1024, height:1536, steps:29 }, opus, 'paid', 'overStepsSize', 31],
+    [{ ...v5, referenceCount:2 }, opus, 'reference', 'quotaFree', 10],
+    [{ ...draft, referenceCount:4 }, opus, 'reference', 'opusFree', 20],
+    [{ ...v5, image:true, strength:0.5 }, opus, 'paid', 'image', 15],
+    [{ ...v5, image:true, mask:true, strength:0.65, referenceCount:2 }, opus, 'paid', 'inpaint', 30]
+  ]) {
+    const q = generationQuote(params, account)
+    assert.deepEqual([q.known,q.mode,q.note,q.cost], [true,mode,note,cost])
+  }
+  const q = generationQuote({ ...v5, image:true, mask:true, strength:0.65, referenceCount:2, count:3 }, opus)
+  assert.deepEqual([q.inpaintRef,q.referenceCount,q.referenceCost,q.total,q.after,q.affordable],
+    [true,2,10,90,-48,false])
+  assert.equal(generationQuote({ ...draft, width:2048, height:1536 }, opus).overLimit, false)
+  assert.equal(generationQuote({ ...draft, width:2048, height:1600 }, opus).overLimit, true)
+})
+
+test('NovelAI: paid ceiling rounds pixels before model and edit multipliers for every step', () => {
+  for (const model of [draft.model, ...v5Models]) {
+    for (const [width,height] of [[64,64],[832,1216],[1024,1024],[1152,896],[2048,2048]]) {
+      const pixels = width * height
+      for (let steps=1; steps<=50; steps++) {
+        const base = Math.ceil(2.951823174884865e-6 * pixels + 5.753298233447344e-7 * pixels * steps)
+        for (const strength of [0.01,0.55,0.65,1]) {
+          const paid = Math.max(2,Math.ceil(base * (model === draft.model ? 1 : 1.5) * strength))
+          const params = { model,width,height,steps,image:true,mask:true,strength,referenceCount:2 }
+          const q = generationQuote(params,opus)
+          assert.equal(q.paidPerImage, paid + 10)
+          assert.equal(q.cost, q.paidPerImage)
+        }
+      }
+    }
+  }
+})
+
 test('NovelAI: V5 22-character limit, 1.5× billing, Opus quotas and paid inpaint with references', () => {
   const cast = Array.from({ length:23 }, (_, i) => ({ prompt:'p' + i, negative:'n' + i, x:i/24, y:0.5 }))
   for (const model of Object.keys(MODELS)) {
@@ -72,6 +139,9 @@ test('NovelAI: V5 22-character limit, 1.5× billing, Opus quotas and paid inpain
     assert.equal(estimate({ ...params, steps:29 }, true), 30)
     assert.equal(estimate({ ...params, steps:50 }, true), 50)
     assert.equal(estimate({ ...params, width:1024, height:1536 }, true), 45)
+    assert.equal(generationQuote(params, { ...opus, usage:null }).cost, 30)
+    assert.equal(generationQuote(params, { ...opus, usage:{ isNegative:true } }).cost, 30)
+    assert.equal(generationQuote({ ...params, referenceCount:4 }, opus).cost, 20)
     assert.deepEqual(generationQuote({ ...params, usage:null }, true), { cost:30, note:'quotaUnknown' })
     assert.deepEqual(generationQuote({ ...params, usage:{ isNegative:true } }, true), { cost:30, note:'quotaSpent' })
     assert.deepEqual(generationQuote({ ...params, referenceCount:4, usage:{ isNegative:false } }, true),
@@ -115,7 +185,7 @@ test('NovelAI: img2img, full & partial inpaint and cost boundaries', () => {
   assert.equal(estimate(edit, true), 10)
 })
 
-test('NovelAI: V5 and V4.5 Precise Reference; V4.5 +5 Anlas only for generation', () => {
+test('NovelAI: V5 and V4.5 Precise Reference; +5 Anlas for generation and edits', () => {
   const reference = { image: 'AQ==', type: 'character&style', strength: 0.75, fidelity: 0.875 }
   const params = { ...draft, reference }
   for (const model of [...v5Models, 'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated']) {
@@ -133,8 +203,9 @@ test('NovelAI: V5 and V4.5 Precise Reference; V4.5 +5 Anlas only for generation'
   assert.equal(estimate({ ...params, steps: 50 }, true), 38)
   for (const mask of [undefined, 'Aw==']) {
     const edit = { ...params, image: 'Ag==', strength: 0.5, mask }
-    assert.equal(estimate(edit, true), 10)
-    assert.ok(!('director_reference_images' in generationPayload(edit).parameters))
+    assert.equal(estimate(edit, true), 15)
+    assert.deepEqual(generationPayload(edit).parameters.director_reference_images, ['AQ=='])
+    assert.equal(generationQuote(edit,opus).inpaintRef, false)
   }
   for (const model of ['nai-diffusion-3', 'nai-diffusion-4-full']) {
     assert.throws(() => generationPayload({ ...params, model }), /V4\.5/)
@@ -152,7 +223,7 @@ test('NovelAI: ordered V4.5 multi-reference fields, quote and four-image limit',
     const params = { ...draft, reference: reference.slice(0, n) }
     assert.equal(estimate(params, true), 5 * n)
     assert.equal(estimate({ ...draft, referenceCount:n }), 20 + 5 * n)
-    assert.equal(estimate({ ...params, image:'png', strength:0.5 }), 10)
+    assert.equal(estimate({ ...params, image:'png', strength:0.5 }), 10 + 5 * n)
   }
   const { parameters:p } = generationPayload({ ...draft, reference })
   assert.deepEqual(p.director_reference_images, ['PNG0','PNG1','PNG2','PNG3'])
@@ -176,15 +247,94 @@ test('NovelAI: subscription sums fixed and purchased Anlas, checks Opus and V5 u
       tier: 3, active, usage, trainingStepsLeft: { fixedTrainingStepsLeft: 41, purchasedTrainingSteps: 2 }
     })
   })
-  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true, usage })
+  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true, tier:3, active, usage })
   usage = { isNegative:true }
-  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true, usage })
+  assert.deepEqual(await subscription('offline'), { anlas: 43, opus: true, tier:3, active, usage })
   usage = { isNegative:'false' }
-  await assert.rejects(subscription('offline'), /allowance/)
+  await assert.rejects(subscription('offline'), /V5 额度/)
   usage = undefined
   active = false
-  assert.deepEqual(await subscription('Bearer offline'), { anlas: 43, opus: false, usage:null })
+  assert.deepEqual(await subscription('Bearer offline'), { anlas: 43, opus: false, tier:3, active, usage:null })
   assert.equal(mock.mock.callCount(), 4)
+})
+
+test('NovelAI: HTTP hints, JSON message redaction, invalid subscription and abort (offline)', async t => {
+  let response
+  const mock = t.mock.method(globalThis, 'fetch', async (url, {method,headers}) => {
+    if (method === 'POST') {
+      assert.equal(url, 'https://image.novelai.net/ai/generate-image')
+      assert.equal(headers['Content-Type'], 'application/json')
+      assert.equal(headers.Accept, 'application/zip')
+    }
+    return response
+  })
+  const token = 'offline-fixture'
+  for (const [status,hint] of [[401,'Token 无效'],[402,'Anlas 余额不足'],[404,'模型'],[429,'过于频繁'],[500,'官网繁忙'],[502,'官网繁忙']]) {
+    response = Response.json({ message:'upstream: ' + token + ' Bearer ' + token }, { status })
+    await assert.rejects(generate(token,draft), error => {
+      assert.equal(error.status, status)
+      assert.ok(error.message.includes(hint) && error.message.includes('upstream:'))
+      assert.ok(!error.message.includes(token))
+      return true
+    })
+  }
+  response = new Response('<html>' + token + '</html>', { status:502 })
+  await assert.rejects(subscription(token), { status:502, message:'NovelAI 官网繁忙，请稍后再试 (502)' })
+  response = new Response(token)
+  await assert.rejects(subscription(token), /有效的 JSON/)
+  response = Response.json({ tier:3, active:true })
+  await assert.rejects(subscription(token), /余额信息不完整/)
+  response = Response.json({ tier:3, active:'true' })
+  await assert.rejects(subscription(token), /订阅信息不完整/)
+  const count = mock.mock.callCount()
+  const controller = new AbortController()
+  controller.abort()
+  await assert.rejects(generate(token,draft,controller.signal), { name:'AbortError' })
+  assert.equal(mock.mock.callCount(),count)
+})
+
+test('NovelAI: native transport diagnostics keep only kind and request host across three languages', async t => {
+  globalThis.window = globalThis
+  globalThis.document = {documentElement:{lang:'zh-CN'}}
+  t.after(() => {
+    delete globalThis.ShangAndroid
+    delete globalThis.__shangHttpCallback
+    delete globalThis.window
+    delete globalThis.document
+  })
+  let reply
+  let calls = 0
+  globalThis.ShangAndroid = {httpRequest(id) {
+    calls++
+    window.__shangHttpCallback(id,JSON.stringify(reply))
+  }}
+  const {request} = await import('../web/http.js?diagnostics')
+  const host = 'image.novelai.net'
+  const send = () => request({url:'https://' + host + '/ai/generate-image?key=private',method:'POST',
+    headers:{Authorization:'Bearer fixture'},body:'{}'})
+  for (const [kind,hint] of Object.entries({offline:'手机未联网',timeout:'连接 image.novelai.net 超时',
+    dns:'DNS 解析失败',ssl:'SSL 证书异常',refused:'无法连接目标服务器',io:'网络连接中断'})) {
+    reply = {error:'IOException private',errorKind:kind,host:'private.invalid?key=private'}
+    await assert.rejects(send(),error => {
+      assert.equal(error.errorKind,kind)
+      assert.equal(error.host,host)
+      assert.ok(error.message.includes(hint))
+      assert.doesNotMatch(error.message,/fixture|private|Authorization|Exception/)
+      return true
+    })
+  }
+  assert.equal(calls,6,'No automatic POST retry')
+  for (const [status,hint] of [[401,'NovelAI Token 无效 (401)'],[402,'Anlas 余额不足 (402)'],[429,'请求过于频繁']]) {
+    reply = {status,body:JSON.stringify({message:'Authorization: Bearer fixture'})}
+    await assert.rejects(send(),e => e.status === status && e.message.includes(hint) && !e.message.includes('fixture'))
+  }
+  for (const [lang,hint,limited] of [['en','timed out','Rate limited'],['ja','タイムアウト','リクエストが多すぎます']]) {
+    document.documentElement.lang = lang
+    reply = {error:'SocketTimeoutException',errorKind:'timeout',host}
+    await assert.rejects(send(),e => e.message.includes(hint))
+    reply = {status:429,body:'{}'}
+    await assert.rejects(send(),e => e.message.includes(limited))
+  }
 })
 
 test('NovelAI: Director saver fits ≤1 MP; background removal stays paid; 4× quotes all tiles', () => {
@@ -197,6 +347,9 @@ test('NovelAI: Director saver fits ≤1 MP; background removal stays paid; 4× q
   assert.deepEqual(directorQuote(2048, 2048, 'bg-removal', true, true), { width: 1024, height: 1024, cost: 65 })
   assert.deepEqual(directorQuote(2048, 2048, 'line-art', false, true), { width: 1773, height: 1773, cost: 60 })
   assert.equal(directorQuote(832, 1216, 'emotion').cost, 20)
+  assert.throws(() => upscaleQuote(2049,2048,4),/64 MP/)
+  assert.throws(() => upscaleQuote(8193,64,2),/16384/)
+  assert.equal(upscaleQuote(832,1216,2).cost,1)
   assert.deepEqual(upscaleQuote(2048, 2048, 2), { width: 4096, height: 4096, cost: 6 })
   assert.deepEqual(upscaleQuote(256, 256, 4), { width: 1024, height: 1024, cost: 2 })
   assert.deepEqual(upscaleQuote(832, 1216, 4), { width: 3328, height: 4864, cost: 5 })
@@ -327,6 +480,9 @@ export function zip(entries) {
 
 test('ZIP: STORE + DEFLATE, descriptors, multiple PNGs, non-image files and invalid archives', async () => {
   const a = png(), b = png(chunk('tEXt', Buffer.from('Description\0sunrise')))
+  const [raw] = await unzipImages(a)
+  assert.equal(raw.type, 'image/png')
+  assert.deepEqual(Buffer.from(await raw.arrayBuffer()), a)
   const archive = zip([['0.png', 0, a], ['notes.txt', 0, Buffer.from('ignore')], ['folder/b.PNG', 8, b]])
   const images = await unzipImages(archive)
   assert.equal(images.length, 2)
@@ -342,6 +498,7 @@ async function checkV5UI(archive) {
   const get = id => document.getElementById(id)
   const check = (ok, message) => { if (!ok) throw new Error(message + ': ' + get('toast').textContent) }
   const change = (id, value) => {
+    if (id === 'model') return get(id).querySelector('[data-value="' + value + '"]').click()
     get(id).value = value
     get(id).dispatchEvent(new Event('input', { bubbles:true }))
   }
@@ -363,10 +520,11 @@ async function checkV5UI(archive) {
     }
   }
   check(get('model').value === 'nai-diffusion-5-full' && get('modelBadge').textContent === 'V5' &&
-    get('caption').textContent === '832 × 1216 · V5 Full' && price().includes(' 30 '), 'V5 default and paid quote')
+    get('caption').textContent === '832 × 1216 · V5 Full' && price().includes('刷新余额后估算') &&
+    !price().includes('30'), 'V5 default and unknown account')
   get('settings').click()
   change('token','offline')
-  for (const [quota,expected] of [[undefined,' 30 点 · V5 额度未知'], [true,' 30 点 · V5 额度已耗尽'], [false,' 0 点 · Opus 免费额度']]) {
+  for (const [quota,expected] of [[undefined,'30 点 · V5 额度未返回按上限预估'], [true,'30 点 · V5 额度已耗尽'], [false,'0 点 · V5 额度内']]) {
     usage = quota === undefined ? undefined : { isNegative:quota }
     get('credentials').requestSubmit()
     await idle()
@@ -387,7 +545,7 @@ async function checkV5UI(archive) {
   for (let i=6; i<23; i++) get('addChar').click()
   const coords = new Set(Array.from(get('positions').children, p => p.style.left + '/' + p.style.top))
   check(get('people').childElementCount === 22 && coords.size === 22 &&
-    get('toast').textContent.includes('22') && get('model').options[2].disabled, 'V5 cap and distinct pins')
+    get('toast').textContent.includes('22') && get('model').children[2].disabled, 'V5 cap and distinct pins')
   check(document.documentElement.scrollWidth <= innerWidth, '22-character overflow')
   change('prompt','winter')
   change('seed','0')
@@ -403,7 +561,7 @@ async function checkV5UI(archive) {
     restored.characters.length === 22 && restored.prompt === 'winter',
     'Generated V5 PNG metadata in IndexedDB')
   while (get('people').childElementCount > 6) get('people').lastElementChild.lastElementChild.click()
-  check(!get('model').options[2].disabled, 'Unlock older models without dropping roles')
+  check(!get('model').children[2].disabled, 'Unlock older models without dropping roles')
   change('model','nai-diffusion-3')
   check(!get('refModel').hidden && get('refModel').textContent.includes('V5 或 V4.5'), 'V3 reference warning')
   change('model','nai-diffusion-5-full')
@@ -558,6 +716,8 @@ export async function checkImagePipeline() {
       return cutouts
     }
     check(url === 'https://image.novelai.net/ai/upscale', 'Upscale endpoint')
+    check(data.model === 'nai-diffusion-5-curated' && data.declared_blur_sigma === 0 &&
+      Object.keys(data).length === 3, 'Official upscale request shape')
     calls++
     const source = await decode(data.image)
     check(source.width * source.height <= 1048576, 'Tile input ≤1 MP')
@@ -589,7 +749,10 @@ export async function checkImagePipeline() {
     ctx.fillRect(0, 0, 321, 455)
     ctx.fillStyle = 'blue'
     ctx.fillRect(321, 0, 320, 455)
-    const [scaled] = await upscale('offline', await take(), 4)
+    const small = await take(), progress = []
+    const [scaled] = await upscale('offline', small, 4, undefined,
+      ({stage,passes,tile,total}) => progress.push([stage,passes,tile,total].join('/')))
+    check(progress.join() === '1/2/1/1,2/2/1/2,2/2/2/2','Both passes and tile progress')
     const result = await createImageBitmap(scaled)
     check(calls === 3 && calls === upscaleQuote(641, 455, 4).cost, 'Tile count and quote')
     check(result.width === 2564 && result.height === 1820, 'Actual 4× output size')
@@ -598,6 +761,14 @@ export async function checkImagePipeline() {
     result.close()
     check(pixel(0) === '255,0,0,255' && pixel(1283) === '255,0,0,255' &&
       pixel(1284) === '0,0,255,255' && pixel(2563) === '0,0,255,255', 'Seam and edge coverage')
+    const controller = new AbortController()
+    let interrupted
+    try {
+      await upscale('offline', small, 4, controller.signal, step => {
+        if (step.stage === 2) controller.abort()
+      })
+    } catch (e) { interrupted = e.name }
+    check(interrupted === 'AbortError' && calls === 4,'Cancel before next paid tile')
   } finally {
     window.ShangAndroid.httpRequest = original
   }

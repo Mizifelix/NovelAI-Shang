@@ -7,11 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.util.Base64
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -21,17 +25,39 @@ import androidx.core.view.WindowCompat
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.net.ConnectException
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NoRouteToHostException
+import java.net.ProtocolException
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SSLException
 
 // Match the complete encoded authority; credentials, suffixes and alternate ports are not origins.
 private val codexHosts = setOf("novelai.quicktagcloud.com", "prompt-vault-gallery.pages.dev")
@@ -39,13 +65,70 @@ internal fun isCodexPage(url: String): Boolean =
     url.startsWith("https://") && url.none { it == '\\' || it.isWhitespace() || it.isISOControl() } &&
         Uri.parse(url).encodedAuthority in codexHosts
 
+private object MobileDns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> =
+        Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+}
+
+private class MobileProxySelector(private val connectivity: ConnectivityManager) : ProxySelector() {
+    override fun select(uri: URI): List<Proxy> {
+        val selected = ProxySelector.getDefault()?.select(uri).orEmpty()
+        if (selected.any { it != Proxy.NO_PROXY }) return selected
+        val direct = listOf(Proxy.NO_PROXY)
+        val proxy = connectivity.defaultProxy ?: return direct
+        // Do not override a PAC decision, a loopback address or Android's bypass list.
+        val host = uri.host
+        if (proxy.pacFileUrl != Uri.EMPTY || host == "localhost" || host.startsWith("127.") ||
+            host == "[::1]" || host == "[0:0:0:0:0:0:0:1]") return direct
+        for (rule in proxy.exclusionList) {
+            val pattern = rule.split('*').joinToString(".*") { Regex.escape(it) }
+            if (Regex(pattern, RegexOption.IGNORE_CASE).matches(host)) return direct
+        }
+        val server = proxy.host ?: return direct
+        if (server.isBlank() || proxy.port !in 1..65535) return direct
+        return listOf(Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(server, proxy.port)))
+    }
+
+    override fun connectFailed(uri: URI, address: SocketAddress, error: IOException) {
+        ProxySelector.getDefault()?.connectFailed(uri, address, error)
+    }
+}
+
+// Disallow response-driven follow-ups as well as transport retries for paid requests.
+private class SingleUseBody(private val source: RequestBody) : RequestBody() {
+    override fun contentType() = source.contentType()
+    override fun contentLength() = source.contentLength()
+    override fun writeTo(sink: BufferedSink) = source.writeTo(sink)
+    override fun isOneShot() = true
+}
+
 class ShangBridge(private val activity: Activity, private val webView: WebView, private val root: View,
                   private val showCodex: (String, Boolean) -> Unit,
+                  private val syncCodex: (JSONObject) -> Unit,
                   private val createDocument: (String) -> Unit) {
+    private val proxySelector = MobileProxySelector(activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+    private val lastProxy = AtomicReference<List<Proxy>>()
     private val client = OkHttpClient.Builder()
-        .connectionPool(ConnectionPool(5, 10, TimeUnit.MINUTES))
+        .connectionPool(ConnectionPool(5, 2, TimeUnit.MINUTES))
+        .dns(MobileDns)
+        .proxySelector(proxySelector)
+        .addInterceptor { chain ->
+            // OkHttp can reuse an idle socket without invoking ProxySelector.
+            val request = chain.request()
+            val routes = proxySelector.select(request.url.toUri())
+            if (lastProxy.getAndSet(routes) != routes) evictConnections()
+            chain.proceed(request)
+        }
+        .addNetworkInterceptor { chain ->
+            // Count HTTP follow-ups (e.g. 503 Retry-After: 0) against the same GET budget.
+            val request = chain.request()
+            val remaining = request.tag(AtomicInteger::class.java)
+            if (remaining != null && remaining.decrementAndGet() < 0) throw ProtocolException("GET retry limit")
+            chain.proceed(request)
+        }
         .followRedirects(false)
         .retryOnConnectionFailure(false)
+        .connectTimeout(45, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.MINUTES)
         .writeTimeout(2, TimeUnit.MINUTES)
         .build()
@@ -58,6 +141,34 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     }
 
     private fun failure(error: Exception) = JSONObject().put("error", error.javaClass.simpleName)
+
+    private fun evictConnections() {
+        client.connectionPool.evictAll()
+    }
+
+    private data class NetworkError(val name: String, val kind: String, val retryable: Boolean)
+
+    private fun failure(error: NetworkError, host: String) = JSONObject()
+        .put("error", error.name)
+        .put("errorKind", error.kind)
+        .put("host", host)
+
+    private fun networkFailure(error: IOException): NetworkError {
+        // Transport exception messages can contain URLs, credentials or header values.
+        val errno = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<ErrnoException>().firstOrNull()?.errno
+        val kind = when {
+            error is NoRouteToHostException || errno == OsConstants.ENETUNREACH ||
+                errno == OsConstants.ENETDOWN || errno == OsConstants.EHOSTUNREACH -> "offline"
+            error is SocketTimeoutException || errno == OsConstants.ETIMEDOUT -> "timeout"
+            error is UnknownHostException -> "dns"
+            error is SSLException -> "ssl"
+            error is ConnectException || errno == OsConstants.ECONNREFUSED -> "refused"
+            else -> "io"
+        }
+        val retryable = error is SocketException || error is EOFException || error is SocketTimeoutException ||
+            error is UnknownHostException || error.javaClass == IOException::class.java
+        return NetworkError(error.javaClass.simpleName, kind, retryable)
+    }
 
     private fun respond(id: String, result: JSONObject) {
         val args = JSONObject.quote(id) + "," + JSONObject.quote(result.toString())
@@ -75,8 +186,13 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             val url = payload.getString("url")
             require(url.startsWith("https://", true) || url.startsWith("http://", true))
             val request = Request.Builder().url(url.toHttpUrl())
+            var mediaType: MediaType? = null
             payload.optJSONObject("headers")?.let { headers ->
-                headers.keys().forEach { key -> request.header(key, headers.getString(key)) }
+                headers.keys().forEach { key ->
+                    val value = headers.getString(key)
+                    request.header(key, value)
+                    if (key.equals("Content-Type", ignoreCase = true)) mediaType = value.toMediaType()
+                }
             }
             val method = payload.getString("method").uppercase()
             require(method in setOf("GET", "POST", "PUT", "DELETE"))
@@ -87,33 +203,61 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
                 else -> null
             }
             val binary = payload.optString("responseType") == "base64"
-            val call = client.newCall(request.method(method, body?.toRequestBody()).build())
+            val getBudget = if (method == "GET") AtomicInteger(2) else null
+            request.tag(AtomicInteger::class.java, getBudget)
+            val requestBody = body?.toRequestBody(mediaType)?.let(::SingleUseBody)
+            val wireRequest = request.method(method, requestBody).build()
+            val call = client.newCall(wireRequest)
             require(calls.putIfAbsent(reqId, call) == null)
             // OkHttp's dispatcher runs I/O, response decoding and JSON assembly off the UI thread.
             call.enqueue(object : Callback {
+                private var retried = false
+
+                private fun complete(call: Call, result: JSONObject) {
+                    if (calls.remove(reqId, call) && !call.isCanceled()) respond(reqId, result)
+                }
+
+                private fun failed(call: Call, error: NetworkError) {
+                    if (!call.isCanceled()) evictConnections()
+                    if (getBudget != null && getBudget.get() > 0 && !retried && error.retryable) {
+                        synchronized(calls) {
+                            if (!call.isCanceled() && calls[reqId] === call) {
+                                retried = true
+                                val retry = client.newCall(wireRequest)
+                                calls[reqId] = retry
+                                retry.enqueue(this)
+                                return
+                            }
+                        }
+                    }
+                    complete(call, failure(error, wireRequest.url.host))
+                }
+
                 override fun onFailure(call: Call, e: IOException) {
-                    calls.remove(reqId)
-                    respond(reqId, failure(e))
+                    failed(call, networkFailure(e))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     val result = try {
                         response.use {
                             val content = checkNotNull(it.body)
-                            val data = if (binary) {
-                                Base64.encodeToString(content.bytes(), Base64.NO_WRAP)
-                            } else content.string()
+                            val data = when {
+                                !it.isSuccessful -> it.peekBody(16384L).string()
+                                binary -> Base64.encodeToString(content.bytes(), Base64.NO_WRAP)
+                                else -> content.string()
+                            }
                             JSONObject()
                                 .put("status", it.code)
                                 .put("headers", JSONObject(it.headers.toMultimap()))
                                 .put("body", data)
                         }
                     } catch (e: IOException) {
-                        failure(e)
-                    } finally {
-                        calls.remove(reqId)
+                        // A truncated Content-Length response is reported as ProtocolException.
+                        val error = networkFailure(e)
+                        val retryable = response.isSuccessful && (error.retryable || e is ProtocolException)
+                        return failed(call, error.copy(retryable = retryable))
                     }
-                    respond(reqId, result)
+                    complete(call, result)
                 }
             })
         } catch (e: Exception) {
@@ -123,11 +267,15 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
 
     @JavascriptInterface
     fun cancelRequest(reqId: String) {
-        calls[reqId]?.cancel()
+        synchronized(calls) { calls[reqId]?.cancel() }
     }
 
     fun close() {
-        client.dispatcher.cancelAll()
+        synchronized(calls) {
+            calls.clear()
+            client.dispatcher.cancelAll()
+        }
+        evictConnections()
         media.shutdown()
     }
 
@@ -268,6 +416,12 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     private var dark = false
 
     @JavascriptInterface
+    fun syncCodexState(json: String) {
+        val state = JSONObject(json)
+        webView.post { syncCodex(state) }
+    }
+
+    @JavascriptInterface
     fun openCodexBrowser(url: String): Boolean {
         if (!isCodexPage(url)) return false
         return webView.post {
@@ -289,13 +443,17 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     @JavascriptInterface
     fun haptic(kind: String) {
         val feedback = when (kind) {
-            "tick" -> android.view.HapticFeedbackConstants.CLOCK_TICK
-            "light" -> android.view.HapticFeedbackConstants.KEYBOARD_TAP
-            "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                android.view.HapticFeedbackConstants.CONFIRM
-            } else {
-                android.view.HapticFeedbackConstants.CONTEXT_CLICK
-            }
+            "tick" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                HapticFeedbackConstants.SEGMENT_TICK
+            } else HapticFeedbackConstants.CLOCK_TICK
+            "tap" -> HapticFeedbackConstants.VIRTUAL_KEY
+            "light" -> HapticFeedbackConstants.KEYBOARD_TAP
+            "success", "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.CONFIRM
+            } else HapticFeedbackConstants.CONTEXT_CLICK
+            "error" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                HapticFeedbackConstants.REJECT
+            } else HapticFeedbackConstants.LONG_PRESS
             else -> return
         }
         webView.post {
@@ -307,7 +465,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     fun setSystemBars(isDark: Boolean) {
         webView.post {
             dark = isDark
-            root.setBackgroundColor(Color.parseColor(if (isDark) "#09090B" else "#F6F6F7"))
+            root.setBackgroundColor(Color.parseColor(if (isDark) "#12100E" else "#F7F4EE"))
             WindowCompat.getInsetsController(activity.window, root).apply {
                 isAppearanceLightStatusBars = !isDark
                 isAppearanceLightNavigationBars = !isDark

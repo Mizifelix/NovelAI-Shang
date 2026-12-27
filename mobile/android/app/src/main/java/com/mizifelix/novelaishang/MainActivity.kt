@@ -14,6 +14,8 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -30,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -52,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: ShangBridge
     private var codexView: WebView? = null
+    private var codexState = JSONObject()
     private var homeReady = false
     private var codexReturnPending = false
     private val pickerScript by lazy { assets.open("codex-picker.js").bufferedReader().use { it.readText() } }
@@ -61,30 +65,73 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> bridge.finishExport(uri) }
 
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        finishSelection(listOfNotNull(uri), fromPhotoPicker = true)
+    }
+    private val photosPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        finishSelection(uris, fromPhotoPicker = true)
+    }
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val callback = selection ?: return@registerForActivityResult
-        selection = null
         val data = result.data
-        val images = if (result.resultCode == RESULT_OK && data != null) {
+        val uris = if (result.resultCode == RESULT_OK && data != null) {
             val clip = data.clipData
-            val uris = if (clip != null) {
-                List(clip.itemCount) { clip.getItemAt(it).uri }
+            if (clip != null) {
+                (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
             } else {
                 listOfNotNull(data.data)
             }
-            uris.filterNotNull().filter {
-                it.scheme == "content" && it.authority != "$packageName.files" &&
-                    if (selectingJson) contentResolver.getType(it) in setOf("application/json", "text/json", "text/plain")
-                    else contentResolver.getType(it)?.startsWith("image/") == true
-            }.toTypedArray()
-        } else null
-        callback.onReceiveValue(images)
+        } else emptyList()
+        finishSelection(uris, fromPhotoPicker = false)
+    }
+
+    private fun finishSelection(uris: List<Uri>, fromPhotoPicker: Boolean) {
+        val callback = selection ?: return
+        selection = null
+        val allowed = uris.filter { uri ->
+            val host = uri.host ?: return@filter false
+            if (uri.scheme != "content" || host.equals("$packageName.files", ignoreCase = true)) return@filter false
+            // The ImageOnly contract can return a picker URI without a MIME type.
+            when {
+                selectingJson -> isJsonDocument(uri)
+                fromPhotoPicker -> true
+                else -> contentResolver.getType(uri)?.startsWith("image/") == true
+            }
+        }
+        callback.onReceiveValue(if (allowed.isEmpty()) null else allowed.toTypedArray())
+    }
+
+    private fun isJsonDocument(uri: Uri): Boolean {
+        if (contentResolver.getType(uri) in setOf("application/json", "text/json")) return true
+        // Some providers advertise .json as text/plain or application/octet-stream.
+        return contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            it.moveToFirst() && it.getString(0)?.endsWith(".json", ignoreCase = true) == true
+        } == true
+    }
+
+    private fun openSelection(multiple: Boolean) {
+        when {
+            selectingJson -> picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+            })
+            ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this) -> {
+                val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                if (multiple) photosPicker.launch(request) else photoPicker.launch(request)
+            }
+            else -> picker.launch(Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                // Assigning type alone would clear the gallery URI.
+                setDataAndType(data, "image/*")
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+            })
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         codexReturnPending = savedInstanceState?.getBoolean("codexReturnPending") ?: isCodexReturn(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT < 35) {
@@ -92,7 +139,7 @@ class MainActivity : AppCompatActivity() {
             window.navigationBarColor = Color.TRANSPARENT
         }
         root = FrameLayout(this)
-        root.setBackgroundColor(Color.parseColor("#F6F6F7"))
+        root.setBackgroundColor(Color.parseColor("#F7F4EE"))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
@@ -159,16 +206,16 @@ class MainActivity : AppCompatActivity() {
                 selection?.onReceiveValue(null)
                 selection = filePathCallback
                 selectingJson = fileChooserParams.acceptTypes.any { it.contains("json", ignoreCase = true) }
-                picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = if (selectingJson) "application/json" else "image/*"
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
-                        fileChooserParams.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
-                })
+                try {
+                    openSelection(fileChooserParams.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+                } catch (_: ActivityNotFoundException) {
+                    selection = null
+                    return false
+                }
                 return true
             }
         }
-        bridge = ShangBridge(this, webView, root, ::showCodex) { filename -> exportPicker.launch(filename) }
+        bridge = ShangBridge(this, webView, root, ::showCodex, ::syncCodex) { filename -> exportPicker.launch(filename) }
         webView.addJavascriptInterface(bridge, "ShangAndroid")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -213,6 +260,14 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript("window.__shangCodexReturn()", null)
     }
 
+    private fun syncCodex(state: JSONObject) {
+        codexState = state
+        val browser = codexView ?: return
+        if (browser.url?.let(::isCodexPage) == true) {
+            browser.evaluateJavascript("window.__shangCodexSync && window.__shangCodexSync($state)", null)
+        }
+    }
+
     private fun showCodex(url: String, dark: Boolean) {
         webView.evaluateJavascript("document.documentElement.lang") { lang ->
             if (webView.isAttachedToWindow && codexView == null) {
@@ -225,9 +280,9 @@ class MainActivity : AppCompatActivity() {
     private fun openCodex(url: String, dark: Boolean, locale: Locale) {
         val labels = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
         fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
-        val ink = Color.parseColor(if (dark) "#F5F5F7" else "#111113")
-        val surface = Color.parseColor(if (dark) "#121216" else "#FFFFFF")
-        val line = Color.parseColor(if (dark) "#14FFFFFF" else "#14111113")
+        val ink = Color.parseColor(if (dark) "#F4EFE7" else "#1E1A17")
+        val surface = Color.parseColor(if (dark) "#12100E" else "#F7F4EE")
+        val line = Color.parseColor(if (dark) "#1AEBD4B4" else "#173A2B1C")
         val overlay = FrameLayout(this).apply { setBackgroundColor(surface) }
         val browser = WebView(this).apply {
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
@@ -240,7 +295,10 @@ class MainActivity : AppCompatActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
         }
-        val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val toolbar = LinearLayout(this).apply {
+            setBackgroundColor(surface)
+            gravity = Gravity.CENTER_VERTICAL
+        }
         fun item(label: Int, action: (() -> Unit)? = null) {
             val title = action == null
             val back = label == R.string.codex_back
@@ -315,7 +373,6 @@ class MainActivity : AppCompatActivity() {
         val nonce = UUID.randomUUID().toString()
         val options = JSONObject().put("nonce", nonce).put("dark", dark)
             .put("back", labels.getString(R.string.codex_back))
-            .put("save", labels.getString(R.string.codex_save))
             .put("saving", labels.getString(R.string.codex_saving))
             .put("ai", labels.getString(R.string.codex_ai))
             .put("toggle", labels.getString(R.string.codex_toggle))
@@ -341,6 +398,7 @@ class MainActivity : AppCompatActivity() {
             private fun installPicker(view: WebView, url: String) {
                 if (view === codexView && view.url == url && isCodexPage(url)) {
                     options.put("origin", "https://" + Uri.parse(url).encodedAuthority)
+                    options.put("state", codexState)
                     view.evaluateJavascript("($pickerScript)($options)", null)
                 }
             }
@@ -373,11 +431,12 @@ class MainActivity : AppCompatActivity() {
             } catch (_: JSONException) {
                 return
             }
-            if (pick.remove("nonce") != nonce || pick.optString("action") !in setOf("save", "ai")) return
+            if (pick.remove("nonce") != nonce || pick.optString("action") !in setOf("save", "ai", "draft")) return
             val argument = JSONObject.quote(pick.toString())
             webView.post {
                 if (browser !== codexView || browser.url?.let(::isCodexPage) != true) return@post
-                if (pick.getString("action") == "ai") closeCodex()
+                browser.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                if (pick.getString("action") != "save") closeCodex()
                 webView.evaluateJavascript("window.__shangCodexPick($argument)", null)
             }
         }

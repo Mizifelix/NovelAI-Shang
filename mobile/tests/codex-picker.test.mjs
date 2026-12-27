@@ -10,8 +10,10 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true})
     const url = 'https://assets.quicktagcloud.com/cards/artist_nai5_personal/example.webp'
     const characters = [{name:'A',prompt:'smile',negative:'frown'}]
-    const options = {nonce:'offline',origin:'null',dark:false,back:'← 返回 App',
-      save:'收藏到画师串',saving:'收藏中…',ai:'AI 填入',toggle:'收起'}
+    const state = {keys:['community:album/night'],save:'＋ 收藏画师串',saved:'✓ 已收藏',
+      badge:'＋ 收藏',badgeSaved:'✓ 已藏',draft:'填入画稿'}
+    const options = {nonce:'offline',origin:'null',dark:false,back:'← 返回 App',state,
+      saving:'收藏中…',ai:'AI 填入',toggle:'收起'}
     const install = config => evalJS(`(${script})(${JSON.stringify(config)})`)
     await evalJS(`
       document.head.innerHTML = '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -28,9 +30,13 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
       window.returns = []
       window.ShangCodex = {sendPick: json => picks.push(JSON.parse(json)),closeBrowser: nonce => returns.push(nonce)}
       window.zoomClicks = 0
+      window.cardClicks = 0
+      document.querySelector('article').onclick = () => cardClicks++
       document.querySelector('[data-zoom]').onclick = () => zoomClicks++
       window.hostBar = () => document.querySelector('#shangCodexBar')
+      window.corners = () => document.querySelector('#shangCodexBadges').shadowRoot
       window.find = selector => document.querySelector(selector) || hostBar().shadowRoot.querySelector(selector)
+        || corners().querySelector(selector)
     `)
     const settle = () => evalJS('new Promise(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 30))')
     const tap = async selector => {
@@ -49,6 +55,8 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
     await install(options)
     await settle()
     assert.equal(await evalJS('document.querySelectorAll("#shangCodexBar").length'),1)
+    assert.equal(await evalJS('corners().querySelectorAll("button").length'),1)
+    assert.equal(await evalJS('find("[data-action=badge]").textContent'),state.badge)
     const actions = () => evalJS('[...hostBar().shadowRoot.querySelectorAll("button")].filter(b => b.offsetWidth).map(b => b.dataset.action)')
     assert.deepEqual(await actions(),['back','toggle'])
     assert.equal(await evalJS('find("[data-action=back]").textContent'),options.back)
@@ -65,9 +73,9 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
     await tap('img[alt=other]')
     assert.deepEqual(await actions(),['back','toggle'])
     await tap('article img')
-    assert.deepEqual(await actions(),['save','ai','back','toggle'])
+    assert.deepEqual(await actions(),['save','ai','draft','back','toggle'])
     assert.equal(await evalJS('getComputedStyle(hostBar()).pointerEvents'),'none')
-    assert.equal(await evalJS('getComputedStyle(find("[data-action=save]")).backgroundColor'),'rgb(20, 20, 22)')
+    assert.equal(await evalJS('getComputedStyle(find("[data-action=save]")).backgroundColor'),'rgb(35, 29, 24)')
     assert.equal(await evalJS(`(() => {
       const r = find('[data-action=save]').getBoundingClientRect()
       return document.elementFromPoint(r.right+3, r.top+20) !== hostBar()
@@ -81,11 +89,18 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
     assert.deepEqual(await actions(),['toggle'])
     assert.equal(await evalJS('getComputedStyle(hostBar()).bottom'),'12px')
     await tap('[data-action=toggle]')
-    assert.deepEqual(await actions(),['save','ai','back','toggle'])
+    assert.deepEqual(await actions(),['save','ai','draft','back','toggle'])
     await evalJS('find("[data-action=ai]").click()')
     assert.equal(await evalJS('picks.length'),0)
     await tap('[data-action=save]')
     assert.equal(await evalJS('find("[data-action=save]").textContent'),options.saving)
+    await evalJS(`__shangCodexSync({keys:['codex:artist_nai5_personal/example.webp','community:album/night'],done:'${url}'})`)
+    assert.equal(await evalJS('find("[data-action=save]").textContent'),state.saved)
+    assert.equal(await evalJS('find("[data-action=badge]").textContent'),state.badgeSaved)
+    await tap('[data-action=badge]')
+    assert.equal(await evalJS('cardClicks'),1)
+    assert.equal(await evalJS('picks.length'),1)
+    await tap('[data-action=draft]')
     await tap('[data-tag]')
     await tap('[data-action=save]')
     assert.deepEqual(await evalJS('returns'),['offline'])
@@ -94,9 +109,37 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
     await tap('[data-action=ai]')
     assert.deepEqual(await evalJS('picks'),[
       {nonce:'offline',action:'save',url,title:'Forest',artist:'artist:test',prompt:'forest',negative:'rain',characters},
+      {nonce:'offline',action:'draft',url,title:'Forest',artist:'artist:test',prompt:'forest',negative:'rain',characters},
       {nonce:'offline',action:'save',url:'',title:'',artist:'',prompt:'artist:second',negative:'',characters:[]},
       {nonce:'offline',action:'ai',url:'',title:'',artist:'',prompt:'artist:second',negative:'',characters:[]}
     ])
+    // A virtual list reuses the element; a lightbox inserts its own zoom control.
+    const community = 'https://novelai.quicktagcloud.com/r2/community/img/album/night.preview-q80.webp?ver=1'
+    await evalJS(`find('article img').dataset.src = '${community}'
+      document.body.insertAdjacentHTML('beforeend','<button data-zoom style="position:fixed;left:75px;top:12px;width:40px;height:40px">+</button>')`)
+    await settle()
+    assert.equal(await evalJS('find("[data-action=badge]").textContent'),state.badgeSaved)
+    assert.equal(await evalJS('find("[data-action=badge]").getBoundingClientRect().top >= find("[data-zoom]").getBoundingClientRect().bottom'),true)
+    const second = community.replace('night','sunrise')
+    await evalJS(`find('article img').dataset.src = '${second}'`)
+    await settle()
+    assert.equal(await evalJS('find("[data-action=badge]").textContent'),state.badge)
+    await tap('[data-action=badge]')
+    assert.deepEqual(await evalJS('[cardClicks,picks.at(-1).url,picks.at(-1).action,returns.length]'),[1,second,'save',2])
+    await evalJS('find("article").remove()')
+    await settle()
+    assert.equal(await evalJS('corners().children.length'),0)
+    await evalJS(`const lightbox = document.createElement('dialog')
+      document.body.append(lightbox)
+      lightbox.innerHTML = '<img data-src="${url}" width="260" height="300">'
+      lightbox.showModal()`)
+    await settle()
+    assert.equal(await evalJS('find("[data-action=badge]").textContent'),state.badgeSaved)
+    await tap('dialog img')
+    assert.equal(await evalJS('find("[data-action=save]").textContent'),state.saved)
+    await evalJS('lightbox.close(); lightbox.remove()')
+    await settle()
+    assert.deepEqual(await actions(),['save','ai','draft','back','toggle'])
 
     // Exercise the other side of the bridge in the same offline Chrome session.
     await send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:2,mobile:true})

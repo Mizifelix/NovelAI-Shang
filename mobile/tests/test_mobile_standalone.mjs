@@ -6,21 +6,25 @@ import { checkImagePipeline, chunk, zip } from './novelai.test.mjs'
 import './ai.test.mjs'
 import './codex-picker.test.mjs'
 import './quicktag.test.mjs'
+import './connections.test.mjs'
+import './send-filter.test.mjs'
+import './filter-flow.test.mjs'
+import './prompt-store.test.mjs'
+import './png-strip.test.mjs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { withChrome } from './chrome.mjs'
 import { adjust } from '../web/tag-chips.js'
 import { LEXICON, lookup, suggest, related } from '../web/tag-lexicon.js'
 
-test('Studio: neutral brand, empty canvas, ten grid plates and no fixed layers', () => {
+test('Studio: warm brand, empty canvas, no seed plates and no fixed layers', () => {
   const root = new URL('../web/', import.meta.url)
   const read = name => readFileSync(new URL(name,root),'utf8')
   const all = readdirSync(root,{withFileTypes:true}).filter(file => file.isFile()).map(file => read(file.name)).join('\n')
   assert.doesNotMatch(all, /#(?:e27a62|dc5f4a|f0856e)|atelier|data-icon="flower"|background-attachment:\s*fixed|\uFFFD/i)
   assert.match(read('twilight.svg'),/^<svg [^>]*\/>\s*$/)
-  const plates = read('artist-plates.svg')
-  assert.equal(plates.match(/<radialGradient /g).length,10)
-  assert.equal(plates.match(/fill="url\(#grid\)"/g).length,10)
-  assert.doesNotMatch(plates,/<(?:image|circle|polygon|text|use)\b|<path d="[^"]*[ACQST]/i)
+  assert.doesNotMatch(all,/artist-plates\.svg|<select\b|createElement\(['"]select['"]\)|#(?:F6F6F7|EFEFF2|09090B|121216|1B1B21)/i)
+  assert.match(read('index.html'),/name="theme-color" content="#F7F4EE"/)
+  assert.match(read('style.css'),/linear-gradient\(115deg, #B9803B, #9A6529\)/)
   assert.match(read('style.css'),/stroke:currentColor; stroke-width:1\.5;/)
 })
 
@@ -75,30 +79,78 @@ function installMock(png,archive) {
   const check = (condition,why) => {
     if (!condition) throw new Error(why + ' · ' + ($('#toast')?.textContent || ''))
   }
+  // Wait for the spring to finish, not for the API light's infinite breathing cycle.
+  async function settle() {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const pending = () => document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity)
+    for (let batch = pending(); batch.length; batch = pending()) await Promise.allSettled(batch.map(a => a.finished))
+  }
+  function pillAligned(group) {
+    const active = group.querySelector('button:is(.active,[aria-pressed=true])')
+    const pill = getComputedStyle(group,'::before')
+    return active && Math.abs(new DOMMatrix(pill.transform).e - active.offsetLeft) < 1 &&
+      Math.abs(parseFloat(pill.width) - active.offsetWidth) < 1
+  }
+  function checkRange(range) {
+    const css = getComputedStyle(range)
+    const value = css.getPropertyValue('--val').trim()
+    const percent = 100 * (range.valueAsNumber - Number(range.min)) / (Number(range.max) - Number(range.min))
+    check(css.appearance === 'none' && value.endsWith('%') && Math.abs(parseFloat(value)-percent) < .1,
+      'Range progress ' + (range.id || range.className) + ': ' + value + ' vs ' + percent)
+  }
   async function fit(label) {
     // Allow dialog MutationObservers to flush before collecting backdrop animations.
     await new Promise(resolve => requestAnimationFrame(resolve))
-    const dialog = $('dialog[open]')
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
     // Measure the resting 44px target after sheet entry/exit and recessed backdrop spring settle.
     const animated = [...document.querySelectorAll('header,main,footer'), ...(dialog ? [dialog] : [])]
     await Promise.all(animated.flatMap(el => el.getAnimations()).map(animation => animation.finished.catch(() => {})))
     const root = document.documentElement
     const overflow = root.scrollWidth - innerWidth
     check(overflow <= 0, label + ' overflow: ' + overflow)
+    check(!$('select'),label + ' native select')
     if (dialog) check(dialog.scrollWidth <= dialog.clientWidth,label + ' dialog overflow')
-    for (const item of (dialog || document).querySelectorAll('button,select,summary')) {
+    for (const range of (dialog || document).querySelectorAll('input[type=range]')) {
+      if (range.offsetWidth) checkRange(range)
+    }
+    for (const item of (dialog || document).querySelectorAll('button,summary')) {
       const r = item.getBoundingClientRect()
       if (!r.width) continue
       // A rail may scroll its contents, but must itself fit inside the viewport.
       const rail = item.closest('[data-hscroll]')
       const bounds = rail && getComputedStyle(rail).overflowX === 'auto' ? rail.getBoundingClientRect() : r
       check(bounds.left >= -1 && bounds.right <= innerWidth + 1,label + ' clipped: ' + item.outerHTML.slice(0,100))
-      const quick = item.closest('#quick')
-      const width = item.closest('#mediaBar') && innerWidth < 388 ? 40 : 44
-      const hitHeight = quick ? r.height - 2 * parseFloat(getComputedStyle(item,'::after').top) : r.height
-      check(hitHeight >= 43.9 && r.width >= width - .1,
+      // The nine compact media controls share one row; all retain full-height touch areas.
+      const narrow = innerWidth > innerHeight && innerWidth >= 720
+      const compact = narrow && item.closest('header,footer,#studio')
+      const width = item.closest('#mediaBar') ? Math.min(40,Math.floor($('#mediaBar').clientWidth/10)) : compact ? 36 : 44
+      const hitHeight = r.height
+      check(hitHeight >= (compact ? 31.9 : 43.9) && r.width >= width - .1,
         label + ' touch target ' + r.width + ' × ' + hitHeight + ': ' + item.outerHTML.slice(0,100))
     }
+  }
+  function checkQuickRail() {
+    const rail = $('#studioQuickSizes')
+    const buttons = [...rail.querySelectorAll('button')]
+    check(buttons.length === 7 && rail.offsetHeight && getComputedStyle(rail).overflowX === 'auto' &&
+      buttons.every(b => b.offsetTop === buttons[0].offsetTop && b.innerText.trim() && b.scrollWidth <= b.clientWidth+1),
+      'Quick sizes: seven labelled chips in a single scrolling row')
+  }
+  async function fitGallery() {
+    await until(() => $('#folder').childElementCount && !$('#tiles').hasAttribute('aria-busy'),'Gallery controls ready')
+    check($('#gallerySort').querySelectorAll('[data-sort]').length === 3 &&
+      $('#galleryCols').querySelectorAll('[data-cols]').length === 2,'Sort and density controls')
+    if ($('.tile')) {
+      click('#galleryMulti')
+      click('.tile button')
+      await until(() => $('#galleryBatchBar').offsetHeight && $('#batchCount').textContent.includes('1'),'Batch bar visible')
+      await fit('batch bar')
+      click('#galleryMulti')
+    }
+    click('#manageFolders')
+    await until(() => $('#folderManagerDialog').open,'Folder manager opens')
+    await fit('folder manager')
+    click('#folderManagerDialog [data-close]')
   }
   const input = (selector,value,kind='input') => {
     $(selector).value = value
@@ -134,6 +186,7 @@ function installMock(png,archive) {
   }
   window.ShangAndroid = {
     setSystemBars(dark) { calls.dark = dark },
+    haptic(kind) { calls.haptic = kind },
     saveToGallery:out('save'), shareImage:out('share'),
     cancelRequest() { calls.cancel++ },
     exportJsonAsync(id,file,data) {
@@ -179,8 +232,11 @@ function installMock(png,archive) {
         return reply({choices:[{message:{content:'OK'}}]})
       }
       const naming = request.max_tokens === 64
-      if (!naming) calls.text = request.messages[1].content
       if (naming) calls.naming = request.messages[1].content
+      else {
+        calls.system = request.messages[0].content
+        calls.text = request.messages[1].content
+      }
       const content = naming ? 'Blue Lake' : JSON.stringify({
         prompt:'coast',negative:'rain',characters:[{prompt:'red scarf',negative:'hood'}]
       })
@@ -191,13 +247,18 @@ function installMock(png,archive) {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  Object.assign(window, { $,click,check,input,until,idle,attach,calls,fit,readIDB })
+  Object.assign(window, { $,click,check,input,until,idle,attach,calls,fit,readIDB,settle,pillAligned,checkRange,checkQuickRail,fitGallery })
+  const previous = location.search === '?case=legacy-v2'
+  if (previous) {
+    localStorage.currentImageId = ''
+    localStorage.nai = 'offline'
+  }
   if (location.search !== '?case=legacy') {
     ShangAndroid.saveToGalleryAsync = asyncOut('save')
     ShangAndroid.shareImageAsync = asyncOut('share')
-    return
+    if (!previous) return
   }
-  // Queue a real v1 database before the app module opens v2. Leave only the old sync bridge.
+  // Queue a real v1 or v2 database before the app opens v3. Only v1 lacks the async bridge.
   const canvas = document.createElement('canvas')
   canvas.width = 287
   canvas.height = 420
@@ -206,9 +267,23 @@ function installMock(png,archive) {
   ctx.fillRect(22,0,243,420)
   const bytes = atob(canvas.toDataURL('image/webp',.82).split(',')[1])
   const thumb = new Blob([Uint8Array.from(bytes,c => c.charCodeAt(0))],{type:'image/webp'})
-  const open = indexedDB.open('NovelAI-Shang',1)
+  const open = indexedDB.open('NovelAI-Shang',previous ? 2 : 1)
   open.onupgradeneeded = () => {
-    open.result.createObjectStore('images',{keyPath:'id',autoIncrement:true}).add({
+    const images = open.result.createObjectStore('images',{keyPath:'id',autoIncrement:true})
+    if (previous) {
+      images.createIndex('folder','folder')
+      images.createIndex('legacyThumb','legacyThumb')
+      const blobs = open.result.createObjectStore('blobs',{keyPath:'id'})
+      // One duplicated title spans two pages; the initial folder exists only on its images.
+      for (let id=1;id<=30;id++) {
+        images.add({id,thumb,title:id===1 ? 'Dawn' : id===2 ? 'Alpine' : 'Study',
+          params:{prompt:'lake',negative:'fog',seed:id,characters:[{prompt:'hat',negative:'coat'}]},
+          width:832,height:1216,folder:id<=3 ? 'Archive' : '',favorite:id===2,created:1000+id})
+        blobs.add({id,blob:original})
+      }
+      return
+    }
+    images.add({
       id:42, blob:original, thumb, title:'old', params:{prompt:'lake',seed:0}, width:832,
       height:1216, folder:'old folder', favorite:true, created:12345
     })
@@ -222,7 +297,7 @@ async function checkMigration() {
   const {listImages,getImageBlob} = await import('./gallery-store.js')
   await listImages()
   const db = await readIDB(indexedDB.open('NovelAI-Shang'))
-  check(db.version === 2 && db.objectStoreNames.length === 2,'IndexedDB v2')
+  check(db.version === 3 && db.objectStoreNames.length === 3,'IndexedDB v3')
   const tx = db.transaction(['images','blobs'])
   const blobs = tx.objectStore('blobs')
   check(blobs.keyPath === 'id','Original key')
@@ -240,13 +315,14 @@ async function checkMigration() {
   URL.revokeObjectURL = url => { revoked.add(url); revoke.call(URL,url) }
   const thumb = $('.tile img').src
   click('.tile button')
-  click('#detail [data-out=save]')
+  click('#detail [data-out=save]:not([data-clean])')
   await idle()
-  click('#detail [data-out=share]')
+  click('#detail [data-out=share]:not([data-clean])')
   await idle()
   check(calls.save === 1 && calls.share === 1 && !calls.callbacks,'Legacy bridge: exact v1 PNG')
   window.confirm = () => true
   click('#delete')
+  check(!$('#full').hasAttribute('src'),'Detach the detail image before deletion revokes its URL')
   await idle()
   await until(() => !$('.tile') && revoked.has(thumb),'Delete releases thumbnail URL')
   for (const store of ['images','blobs']) {
@@ -263,43 +339,147 @@ async function checkMigration() {
   await until(() => localStorage.draft?.includes('last'),'Debounced draft stored')
 }
 
-async function setup(lang,theme,first) {
+async function checkSystemPrompts(payload) {
+  const { DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT } = await import('./ai-client.js')
+  const { t } = await import('./i18n.js')
+  const field = $('#systemPromptText')
+  const active = () => $('#aiChatMode .active[aria-pressed=true]').dataset.chatMode
+  check(active() === 'prompt','Initial prompt mode')
+  click('#aiChatMode [data-chat-mode=strict]')
+  check(calls.haptic === 'tick' && active() === 'strict','Strict mode feedback')
+  click('#openSystemPrompt')
+  check($('#systemPromptTabs .active').dataset.promptMode === 'strict','Open on current strict instructions')
+  for (const [mode,key,original] of [
+    ['strict','aiStrictPrompt',STRICT_SYSTEM_PROMPT], ['prompt','aiSystemPrompt',DEFAULT_SYSTEM_PROMPT]
+  ]) {
+    click('[data-prompt-mode=' + mode + ']')
+    check(field.value === original && !$('#systemPromptBadge.custom'),'Official default: ' + mode)
+    const value = 'Offline test · ' + mode
+    input('#systemPromptText',value)
+    check($('#systemPromptBadge.custom') && $('#systemPromptCount').textContent.includes(value.length) &&
+      !localStorage[key],'Live count and unsaved edit: ' + mode)
+    click('#saveSystemPrompt')
+    check(calls.haptic === 'success' && localStorage[key] === value,'Save: ' + mode)
+    input('#systemPromptText',original)
+    click('#saveSystemPrompt')
+    check(!(key in localStorage) && !$('#systemPromptBadge.custom'),'Saving default removes override: ' + mode)
+    input('#systemPromptText',value)
+    click('#saveSystemPrompt')
+    click('#resetSystemPrompt')
+    check(field.value === original && !$('#systemPromptBadge.custom') && !(key in localStorage),
+      'Restore and remove override: ' + mode)
+  }
+  check(active() === 'strict','Editor tabs do not switch the chat mode')
+  click('#systemPromptDialog [data-close]')
+  click('[data-chat-mode=pure_chat]')
+  click('#openSystemPrompt')
+  const file = $('#systemPromptFile')
+  file.onclick = event => {
+    event.preventDefault()
+    calls.picker = true
+  }
+  click('#importSystemPrompt')
+  check(calls.picker,'Desktop import opens the JSON picker')
+  const load = async (data,message) => {
+    const files = new DataTransfer()
+    files.items.add(new File([JSON.stringify(data)],'settings.json',{type:'application/json'}))
+    file.files = files.files
+    file.dispatchEvent(new Event('change'))
+    await until(() => $('#toast').textContent.includes(t(message)),message)
+  }
+  await load(payload,'promptImported')
+  const matches = () => active() === payload.ai_chat_mode && localStorage.aiChatMode === payload.ai_chat_mode &&
+    localStorage.aiSystemPrompt === payload.ai_fixed_instructions_v1 &&
+    localStorage.aiStrictPrompt === payload.ai_strict_instructions_v1
+  check(matches(),'Desktop import updates both instruction sets and selection')
+  await load({ai_chat_mode:'prompt',ai_fixed_instructions_v1:'ignore',ai_strict_instructions_v1:42},'promptInvalid')
+  check(matches(),'Failed import is atomic')
+  click('#exportSystemPrompt')
+  await until(() => calls.exported,'System prompt export')
+  check(Object.keys(calls.exported).length === 3 && Object.entries(payload).every(([k,v]) => calls.exported[k] === v),
+    'Export exactly the three desktop fields')
+  await load({ai_chat_mode:'strict',ai_fixed_instructions_v1:payload.ai_fixed_instructions_v1},'promptImported')
+  check(matches() && field.value === payload.ai_fixed_instructions_v1,
+    'Partial desktop import shows supplied instructions without clearing the other set')
+  click('#systemPromptDialog [data-close]')
+}
+
+async function setup(lang,theme,first,mode) {
+  check(document.body.dataset.page === 'studio' && $('#studio').offsetWidth && !$('#write').offsetWidth &&
+    !$('#params').offsetWidth,'Launch on independent portrait canvas')
   await $('#photo').decode()
   if (first) check($('#prompt').value === 'last','Draft survived reload')
+  else {
+    check(localStorage.currentImageId === sessionStorage.canvasId && $('#photo').naturalHeight === 1216 &&
+      $('#cover').hidden && $('#exportBar').offsetHeight,'Reload restores the last framed image')
+    window.confirm = () => true
+    click('#newCanvas')
+    await until(() => !$('#cover').hidden,'Explicitly start a blank canvas')
+  }
   input('#prompt','')
   input('#undesired','')
   for (const remove of document.querySelectorAll('#people>div>button')) remove.click()
   if (theme !== document.documentElement.dataset.theme) click('#theme')
+  click('#settings')
   click('#language [lang="' + lang + '"]')
+  click('#config [data-close]')
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.142','Android version')
-  check($('nav span').textContent === {'zh-CN':'创作',en:'Create',ja:'作成'}[lang],'Translation')
-  check($('nav').children.length === 4 && $('#polarity').children.length === 4,'Four tabs and four editors')
-  check($('#instruction').offsetWidth && !$('#advanced').open && $('#summary').textContent.includes('832×1216'),'Compact home')
-  check($('#quick').children.length === 5 && [...$('#quick').children].every(button =>
-    getComputedStyle(button).borderWidth === '1px' && getComputedStyle(button).borderRadius === '10px' &&
-    button.offsetHeight === 32 && getComputedStyle(button).whiteSpace === 'nowrap'),'Five compact actions')
-  check($('#quick').scrollWidth > $('#quick').clientWidth && $('.bar').offsetHeight === 48,'Scroll rail and header')
-  check($('#quicktagShortcut').innerText.trim() && !$('#cover').hidden && $('#preview').classList.contains('empty'),'Empty preview and shortcuts')
-  check($('#caption').textContent === '832 × 1216 · ' + $('#model').selectedOptions[0].textContent,'Canvas specification')
-  check($('#modelBadge').textContent === $('#model').selectedOptions[0].textContent.split(' ')[0],'Model badge')
-  check(getComputedStyle($('#preview')).backgroundImage === 'none' &&
-    getComputedStyle($('#preview')).backgroundColor === getComputedStyle($('.editor')).backgroundColor,'Blank surface')
-  check($('#run').offsetHeight === 48 && getComputedStyle($('#run')).borderRadius === '14px','Run button')
+  check($('.brand').title === brand + ' · 2.0.143','Android version')
+  const pages = ['studio','write','params','palette','gallery']
+  check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
+    [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
+    $('#polarity').children.length === 4,'Five equal tabs and four editors')
+  check($('nav span').textContent === {'zh-CN':'画布',en:'Canvas',ja:'キャンバス'}[lang],'Canvas translation')
+  const face = $('#apiShortcut .api-face')
+  const mid = el => el.getBoundingClientRect().top + el.offsetHeight/2
+  check(face.offsetHeight === 30 && $('#apiShortcut').offsetHeight >= 40 &&
+    ['.bar','#balance','#theme','#settings','#openGuide'].every(s => Math.abs(mid($(s))-mid(face)) < 1),'API pill and utility alignment')
+  check(!$('#cover').hidden && $('#preview').classList.contains('empty') && !$('#exportBar').offsetHeight,'Empty preview')
+  check($('#caption').textContent.includes('832 × 1216') &&
+    $('#model .active').textContent.includes($('#caption').textContent.split(' · ').at(-1)),'Canvas specification')
+  check($('#modelBadge').textContent === $('#model .active').textContent.split(' ')[0],'Model badge')
+  const ratio = $('#preview').offsetHeight/innerHeight
+  check(ratio >= .615 && ratio <= .685,'Large portrait canvas: ' + ratio)
+  checkQuickRail()
+  check($('#run').offsetHeight === 48 && getComputedStyle($('#run')).borderRadius === '12px','Run button')
   click('#chooseBase')
-  check($('#picker').open && $('#fromGallery').hidden && $('#pickReference').offsetWidth &&
+  check($('#picker').open && $('#fromGallery').offsetWidth && $('#pickReference').offsetWidth &&
     $('#picker [data-import]').offsetWidth,'Reference or base photo')
   await fit('import sheet')
   click('#picker [data-close]')
-  for (const tab of ['palette','gallery','edit','write']) {
+  click('#openGuide')
+  check($('#quickGuideDialog').open && [...document.querySelectorAll('#guideCards [data-jump]')].map(b => b.dataset.jump).join() === pages.join(),
+    'Five guide shortcuts')
+  await fit('quick guide')
+  click('#guideCards [data-jump=params]')
+  check(!$('#quickGuideDialog').open && $('#params').offsetWidth,'Guide opens parameters')
+  click('nav [data-page=studio]')
+  click('#seeParams')
+  check($('#params').offsetWidth && $('#advanced').open && !$('#studio').offsetWidth,'Canvas settings jump')
+  click('nav [data-page=studio]')
+  click('#seePrompt')
+  check($('#write').offsetWidth && !$('#studio').offsetWidth,'Canvas writing jump')
+  click('[data-for=ai]')
+  check($('#instruction').offsetHeight >= 100 && $('#badges').children.length===4 && $('#quicktagShortcut').innerText.trim(),
+    'Dedicated writing space and four shortcuts')
+  check($('#quick').children.length === 5 && [...$('#quick').children].every(button =>
+    getComputedStyle(button).borderWidth === '1px' && getComputedStyle(button).borderRadius === '999px' &&
+    button.offsetHeight === 44 && getComputedStyle(button).whiteSpace === 'nowrap'),'Five compact actions')
+  check(getComputedStyle($('#quick')).overflowX === 'auto' && $('.bar').offsetHeight === 48,'Scroll rail and header')
+  if (lang === 'zh-CN') check($('#quick').scrollWidth <= $('#quick').clientWidth,'Five Chinese shortcuts fit in one row')
+  for (const tab of ['studio','params','palette','gallery','write']) {
     click('nav [data-page=' + tab + ']')
     check(document.body.dataset.page === tab && $('#' + tab).offsetWidth,'Tab ' + tab)
-    check(document.documentElement.classList.contains('has-run') === !$('#run').hidden,'Run dock ' + tab)
+    check(document.documentElement.classList.contains('has-run') === !$('#run').hidden &&
+      !$('#run').hidden === ['studio','write','params'].includes(tab),'Run dock ' + tab)
     const blurred = [...document.querySelectorAll('body *')].filter(el => el.offsetWidth && getComputedStyle(el).backdropFilter !== 'none')
     check(blurred.length <= 2 && blurred.every(el => el.matches('header,.bottom-nav')),'At most two backdrop filters')
     if (tab === 'palette') {
+      check($('#sources').children.length === 3,'Three inspiration segments')
+      click('[data-source=prompts]')
+      await fit('prompts')
       click('[data-source=references]')
       await fit('references')
       click('[data-source=artists]')
@@ -312,15 +492,23 @@ async function setup(lang,theme,first) {
           'Three single-line artist actions')
       }
     }
+    if (tab === 'gallery') await fitGallery()
     await fit(tab)
   }
   click('#settings')
-  check(getComputedStyle($('#config')).animationDuration === '0.24s','Sheet arrival')
+  check(getComputedStyle($('#config')).animationDuration === (first ? '0s' : '0.24s'),'Sheet arrival')
   await fit('settings')
+  await until(() => pillAligned($('#themes')) && pillAligned($('#language')),'Settings segments appear aligned')
   check($('#powerSave').checked === first,'Persist power saver on / off')
   if (!first) click('#powerSave')
   check($('#powerSave').checked && [...document.querySelectorAll('*')].every(el =>
     getComputedStyle(el).backdropFilter === 'none'),'Power saver: zero backdrop filters')
+  check(getComputedStyle($('#language'),'::before').transitionDuration === '0s' &&
+    getComputedStyle($('#config')).animationDuration === '0s','Power saver: no sliding or sheet motion')
+  check(getComputedStyle($('#powerSave')).appearance === 'none' &&
+    getComputedStyle($('#powerSave'),'::before').boxShadow !== 'none' &&
+    getComputedStyle($('#powerSave'),'::after').backgroundImage.includes('gradient') &&
+    getComputedStyle(face,'::before').animationName === 'none','Custom switch and resting API light')
   click('#powerSave')
   input('#token','offline')
   $('#credentials').requestSubmit()
@@ -333,8 +521,22 @@ async function setup(lang,theme,first) {
   click('#config [data-close]')
   check($('.brand span').scrollWidth <= $('.brand span').clientWidth,'Studio name overflow')
   check(!localStorage.nai,'Do not remember by default')
-  check($('#advanced').getBoundingClientRect().bottom < $('#run').getBoundingClientRect().top,'Summary clears dock')
-
+  click('[data-chat-mode=' + mode + ']')
+  check(localStorage.aiChatMode === mode && $('#aiChatMode .active[aria-pressed=true]').dataset.chatMode === mode,
+    'Persist ' + mode)
+  await until(() => pillAligned($('#aiChatMode')),'Chat mode pill alignment')
+  check(getComputedStyle($('#aiChatMode'),'::before').transitionDuration.includes('0.26s'),'Chat mode spring')
+  click('#openSystemPrompt')
+  await fit('system prompts')
+  const strict = mode === 'strict'
+  check($('#systemPromptDialog').open && $('#systemPromptTabs .active[aria-pressed=true]').dataset.promptMode ===
+    (strict ? 'strict' : 'prompt') && $('#systemPromptText').value === localStorage[strict ? 'aiStrictPrompt' : 'aiSystemPrompt'] &&
+    $('#systemPromptBadge.custom'),'Restore selected instructions')
+  await until(() => pillAligned($('#systemPromptTabs')),'Instruction pill alignment')
+  for (const button of document.querySelectorAll('#aiChatMode button,#openSystemPrompt,#systemPromptDialog button:not([data-close])')) {
+    check(button.innerText.trim() && button.scrollWidth <= button.clientWidth,'Instruction control clipped: ' + button.id)
+  }
+  click('#systemPromptDialog [data-close]')
   click('[data-for=positive]')
   click('[data-mode=chips]')
   const entry = '#positive .chip-box input'
@@ -413,18 +615,72 @@ async function setup(lang,theme,first) {
   click('[data-mode=text]')
   check($('#people input').value === 'scarf, silver hair' && $('#people [data-field=negative]>input').value === 'maid',
     'Character chips to text')
-  $('#advanced').open = true
   await fit('cast')
+  await until(() => ['#polarity','#modes'].every(s => pillAligned($(s))),'Resting editor pills')
+  click('nav [data-page=params]')
+  check(!$('#write').offsetWidth && $('#advanced').open && $('#priceDetail').textContent.trim(),'Dedicated parameter sheet')
+  check(!$('select') && $('#model').children.length === 6 && $('#sampler').children.length === 5 &&
+    $('#noise_schedule').children.length === 4,'All model and sampling settings use buttons')
+  const dimensions = () => $('#width').value + 'x' + $('#height').value
+  for (const [orientation,values] of Object.entries({
+    portrait:['832x1216','1024x1536','1088x1920','512x768'],
+    landscape:['1216x832','1536x1024','1920x1088','768x512'],
+    square:['1024x1024','1472x1472','640x640'],custom:[]
+  })) {
+    const before = dimensions()
+    click('#sizeGroup [data-value=' + orientation + ']')
+    const cards = [...$('#sizes').children].filter(b => b.offsetWidth)
+    check(dimensions() === before && cards.map(b => b.dataset.value).join() === values.join(),
+      'Browse ' + orientation + ' without resizing')
+    for (const button of cards) {
+      const value = button.dataset.value
+      const [w,h] = value.split('x').map(Number)
+      const shape = button.querySelector('b').getBoundingClientRect()
+      check(Math.abs(shape.width/shape.height - w/h) < .06 && button.offsetHeight >= 44 &&
+        button.innerText.includes(w+'×'+h) && button.scrollWidth <= button.clientWidth+1,'Visual preset ' + value)
+      button.click()
+      check(dimensions() === value && button.ariaPressed === 'true','Dimensions ' + value)
+    }
+  }
+  for (const field of ['width','height']) {
+    const change = delta => click('[data-dimension=' + field + '][data-delta="' + delta + '"]')
+    change(64)
+    check($('#'+field).value === '704','Increment ' + field)
+    change(-64)
+    check($('#'+field).value === '640','Decrement ' + field)
+  }
+  input('#width',2080)
+  input('#height',1)
+  for (const id of ['width','height']) $('#' + id).dispatchEvent(new Event('blur'))
+  check($('#width').value === '2048' && $('#height').value === '64','Clamp size')
+  input('#height',1199)
+  $('#height').dispatchEvent(new Event('blur'))
+  click('#swapSize')
+  check(dimensions() === '1216x2048' && $('#opusSize.active'),'Swap and round with Opus warning')
+  click('#opusSize')
+  check(dimensions() === '832x1216' && !$('#opusSize.active') && $('#opusSize').offsetWidth,'Opus one-tap reset')
+  click('#sampler [data-value=k_euler]')
+  click('#noise_schedule [data-value=exponential]')
+  await fit('parameters')
+  await until(() => pillAligned($('#sizeGroup')),'Orientation pill')
+  window.scrollTo(0,document.documentElement.scrollHeight)
+  check($('#advanced').getBoundingClientRect().bottom < $('#run').getBoundingClientRect().top,'Settings clear dock')
   input('#steps','30')
   check(!$('#price').textContent.includes(' 0 ') && $('#summary').textContent.includes('30'),'Live step quote')
   input('#steps','28')
+  click('nav [data-page=palette]')
+  click('[data-source=references]')
   attach('#refImage')
   await until(() => !$('#refOptions').hidden && $('#price').textContent.includes(' 5 '),'Reference quote')
-  input('#model','nai-diffusion-3')
+  click('nav [data-page=params]')
+  click('#model [data-value=nai-diffusion-3]')
   check($('#reference').hidden && $('#price').textContent.includes(' 0 '),'V3 disables reference')
-  input('#model','nai-diffusion-4-5-full')
+  click('#model [data-value=nai-diffusion-4-5-full]')
+  click('nav [data-page=palette]')
   click('#removeRef')
   await until(() => $('#refOptions').hidden && $('#price').textContent.includes(' 0 '),'Reference removed')
+  click('nav [data-page=write]')
+  await settle()
   const b = $('#positions').getBoundingClientRect()
   check(Math.abs(b.width / b.height - 832 / 1216) < .001,'Real canvas ratio')
 }
@@ -434,8 +690,16 @@ function checkMaterials(theme,solid) {
   check(!css('body').backgroundAttachment.includes('fixed'),'No fixed scrolling background')
   check(css('html').getPropertyValue('--spring').replaceAll(' ','') === 'cubic-bezier(0.22,1,0.36,1)','Spring')
   check(css('#write').animationDuration === (solid ? '0s' : '0.18s'),'Tab motion')
-  check(getComputedStyle($('#polarity'),'::before').transitionDuration === (solid ? '0s' : '0.22s'),'Segment motion')
-  check(css('.chip button').transitionDuration === '0s','Static satin tags')
+  const pill = getComputedStyle($('#polarity'),'::before')
+  check(getComputedStyle($('.api-face'),'::before').animationIterationCount === (solid ? '1' : 'infinite'),
+    'Motion preference applies to the API light')
+  if (solid) check(pill.transitionDuration === '0s','Reduced segment motion')
+  else {
+    check(['transform','width'].every(key => pill.transitionProperty.split(', ').includes(key)) &&
+      pill.transitionDuration.split(', ').every(time => time === '0.26s'),'260ms sliding and resizing pill')
+    check(css('.chip button').transitionDuration.includes('0.28s') &&
+      css('#run').transitionDuration.includes('0.28s'),'280ms spring release')
+  }
   check(css('#config').getPropertyValue('border-top-left-radius') === '26px','Rounded sheet')
   check(getComputedStyle($('#config'),'::before').width === '36px' && getComputedStyle($('#config'),'::before').height === '4px','Handle')
   for (const s of ['header','.bottom-nav','#run','#expand','#mediaBar','#brushes','dialog','#toast','.chip']) {
@@ -455,16 +719,31 @@ function checkMaterials(theme,solid) {
   }
   const dark = theme === 'dark'
   const tokens = dark
-    ? ['#09090B','#121216','#1B1B21','#F5F5F7','#9898A3','#686872','#F5F5F7','#09090B','#C9A472']
-    : ['#F6F6F7','#FFFFFF','#EFEFF2','#111113','#5C5C66','#8E8E98','#141416','#FFFFFF','#9A7448']
-  for (const [i,name] of ['bg','surface','surface-2','ink','ink-2','ink-3','cta','cta-ink','accent'].entries()) {
+    ? ['#12100E','#1A1714','#24201B','#F4EFE7','#A89C8E','#72665A','#F3EBE0','#161310','#D7A764','#151210','#201C18','#AC834E','#E57A7A']
+    : ['#F7F4EE','#FFFFFF','#EFEAE1','#1E1A17','#6D6258','#9A8D80','#211B16','#FFFFFF','#96642D','#FCFBF8','#FFFDF9','#C29152','#B43B3B']
+  for (const [i,name] of ['bg','surface','surface-2','ink','ink-2','ink-3','cta','cta-ink','accent','field','overlay','gold-line','danger'].entries()) {
     check(css('html').getPropertyValue('--' + name).trim() === tokens[i],theme + ' token ' + name)
   }
-  check(css('body').backgroundColor === (dark ? 'rgb(9, 9, 11)' : 'rgb(246, 246, 247)'),'Gallery canvas')
-  check(css('nav .active').color === (dark ? 'rgb(245, 245, 247)' : 'rgb(17, 17, 19)'),'High contrast selection')
-  check(css('#run').backgroundColor === (dark ? 'rgb(245, 245, 247)' : 'rgb(20, 20, 22)') &&
-    css('#run').color === (dark ? 'rgb(9, 9, 11)' : 'rgb(255, 255, 255)'),'CTA contrast')
-  const group = dark ? 'rgb(18, 18, 22)' : 'rgb(255, 255, 255)'
+  check($('meta[name=theme-color]').content === tokens[0],'Browser chrome follows theme')
+  check(css('body').backgroundColor === (dark ? 'rgb(18, 16, 14)' : 'rgb(247, 244, 238)'),'Gallery canvas')
+  check(css('nav .active').color === (dark ? 'rgb(244, 239, 231)' : 'rgb(30, 26, 23)'),'High contrast selection')
+  check(new DOMMatrix(css('nav .active i').transform).f < 0 &&
+    getComputedStyle($('nav .active i'),'::before').opacity === '1' &&
+    getComputedStyle($('footer'),'::after').backgroundImage.includes('gradient'),'Floating navigation and dock fade')
+  check(css('#run').backgroundColor === (dark ? 'rgb(243, 235, 224)' : 'rgb(33, 27, 22)') &&
+    css('#run').color === (dark ? 'rgb(22, 19, 16)' : 'rgb(255, 255, 255)'),'CTA contrast')
+  const luminance = token => {
+    const [r,g,b] = css('html').getPropertyValue(token).match(/[a-f\d]{2}/gi).map(hex => {
+      const channel = parseInt(hex,16)/255
+      return channel <= .04045 ? channel/12.92 : ((channel+.055)/1.055)**2.4
+    })
+    return .2126*r + .7152*g + .0722*b
+  }
+  for (const token of ['--cta','--selected']) {
+    const pair = [luminance(token),luminance(token+'-ink')]
+    check((Math.max(...pair)+.05)/(Math.min(...pair)+.05) >= 4.5, token + ' text contrast')
+  }
+  const group = dark ? 'rgb(26, 23, 20)' : 'rgb(255, 255, 255)'
   for (const s of ['.editor','#people>div','.filters']) {
     check(css(s).backgroundColor === group && css(s).backdropFilter === 'none',s + ' grouped material')
   }
@@ -480,7 +759,9 @@ async function generateAndEdit() {
   await idle()
   await until(() => $('#photo').naturalHeight === 1216,'Original replaces thumbnail')
   await $('#photo').decode()
-  check(calls.last?.action === 'generate' && $('#photo').naturalHeight === 1216,'Generated PNG shown')
+  check(document.body.dataset.page === 'studio' && calls.last?.action === 'generate' &&
+    localStorage.currentImageId && $('#photo').naturalHeight === 1216,'Generated PNG shown on canvas')
+  check(calls.last.parameters.sampler === 'k_euler' && calls.last.parameters.noise_schedule === 'exponential','Sampler and schedule payload')
   const center = calls.last.parameters.v4_prompt.caption.char_captions[0].centers[0]
   check(calls.last.parameters.v4_prompt.caption.char_captions[0].char_caption === 'scarf, silver hair' &&
     calls.last.parameters.v4_negative_prompt.caption.char_captions[0].char_caption === 'maid','Character chips to generation')
@@ -492,7 +773,27 @@ async function generateAndEdit() {
     check(color ? style.backgroundColor === color : style.backgroundImage.includes('gradient'),'Background ' + bg)
   }
   check($('#cover').hidden && $('#photo').getBoundingClientRect().bottom <= $('#mediaBar').getBoundingClientRect().top + 1,'Art is unobstructed')
+  const media = $('#mediaBar')
+  const buttons = [...media.querySelectorAll('button')].filter(button => button.offsetWidth)
+  check($('#mediaBar #quickUpscale').offsetWidth && media.scrollWidth <= media.clientWidth && media.offsetHeight <= 48 &&
+    buttons.every(button => Math.abs(button.getBoundingClientRect().top - buttons[0].getBoundingClientRect().top) < 1),
+    'Inline upscale and single-row media controls')
+  await fit('image controls')
+  check($('#exportBar').offsetWidth && $('#exportBar').scrollWidth <= $('#exportBar').clientWidth &&
+    document.querySelectorAll('#exportBar [data-out]').length === 4 && document.querySelectorAll('#exportBar [data-clean]').length === 2,
+    'Four visible canvas export actions')
+  click('#photo')
+  await until(() => $('#lightbox').open && $('#pictures img')?.naturalHeight === 1216,'Canvas opens full image')
+  click('#lightbox [data-close]')
   const src = $('#photo').src
+  click('#quickUpscale')
+  check($('#upscale').offsetWidth && $('#factor').children.length === 2 && $('#photo').src === src,'Direct upscale')
+  click('#factor [data-value="4"]')
+  check($('#quote').textContent.includes('3328 × 4864') && $('#quote').textContent.includes('5 Anlas'),'4× two-stage quote')
+  click('#factor [data-value="2"]')
+  check($('#quote').textContent.includes('1664 × 2432') && $('#price').textContent.includes('1'),'2× one-stage quote')
+  click('#backStudio')
+  check(document.body.dataset.page === 'studio' && $('#toEdit').offsetWidth,'Exit standalone editing')
   click('#toEdit')
   check(document.body.dataset.page === 'edit' && $('#photo').src === src,'Edit the current preview directly')
   click('#changeImage')
@@ -503,10 +804,23 @@ async function generateAndEdit() {
     click('[data-tool=' + mode + ']')
     await fit(mode)
   }
-  check($('#directorType').options.length === 6 && $('#saver').checked && !$('#saveAll').checked,'Director defaults')
+  await until(() => pillAligned($('#tools')),'Edit tool pill')
+  check($('#directorType').children.length === 6 && $('#saver').checked && !$('#saveAll').checked,'Director defaults')
+  click('[data-tool=director]')
+  click('#directorType [data-value=emotion]')
+  check($('#emotion').children.length === 23 && $('#emotionSearch').offsetWidth,'23 expressions')
+  input('#emotionSearch','happy')
+  check([...$('#emotion').children].filter(b => !b.hidden).length === 1,'Search expression')
+  input('#emotionSearch','')
+  click('#emotion [data-value=playful]')
+  check($('#emotion').value === 'playful','Pick expression')
+  await fit('expressions')
+  click('#directorType [data-value=bg-removal]')
+  click('[data-tool=inpaint]')
   for (const n of [65,85,100]) {
     click('[data-strength="' + n + '"]')
     check(Number($('#strength').value) === n,'Inpainting preset ' + n)
+    checkRange($('#strength'))
   }
   input('#editPrompt','local repair')
   const mask = $('#mask')
@@ -534,7 +848,7 @@ function checkErase() {
   click('#brush')
 }
 
-async function afterPaint() {
+async function afterPaint(payload,mode) {
   const canvas = $('#mask')
   check(calls.moves > 0 && calls.moveReads === 0,'Brush pointermove must not read layout')
   const center = () => canvas.getContext('2d').getImageData(canvas.width/2,canvas.height/2,1,1).data[3]
@@ -553,6 +867,7 @@ async function afterPaint() {
     check(Number($('#strength').value) === n,'Img2img preset ' + n)
   }
   input('#noise','35')
+  checkRange($('#noise'))
   click('#run')
   await idle()
   check(calls.last.action === 'img2img' && !calls.last.parameters.mask &&
@@ -572,23 +887,32 @@ async function afterPaint() {
   check($('#modelSwitcher').open && $('#modelFilters[data-hscroll]'),'Dedicated model sheet')
   await fit('model switcher')
   click('#connectPlatform')
-  check($('#config').open && $('#preset').length === 21 && $('#protocol').length === 6,'21 presets / 6 protocols')
-  check(document.querySelectorAll('[data-provider]').length === 12 && $('#preset').value === 'deepseek','Provider shortcuts')
-  check($('#key').offsetWidth && !$('#apiAdvanced').open && !$('#endpoint').offsetWidth &&
-    !$('#modelName').offsetWidth && !$('#headers').offsetWidth,'Single Key form')
+  check($('#config').open && document.querySelectorAll('#preset button').length === 21 && $('#protocol').children.length === 6,'21 presets / 6 protocols')
+  const visibleProviders = () => [...document.querySelectorAll('#preset [data-provider]')].filter(button => button.offsetWidth)
+  check(!$('#preset').value && !$('#allProviders').open && visibleProviders().map(b => b.dataset.provider).join() ===
+    'deepseek,gemini,openai,claude,siliconflow,auto','Six common shortcuts and no preselected endpoint')
+  check($('#key').offsetWidth && !$('#apiAdvanced').open && $('#endpoint').offsetWidth &&
+    $('#fetchModels').offsetWidth && $('#modelName').offsetWidth && !$('#protocol').offsetWidth && !$('#headers').offsetWidth,
+    'Address, key and models visible; advanced settings folded')
   await fit('provider')
+  click('[data-provider=deepseek]')
   input('#key','offline')
   click('[data-provider=claude]')
   check(!$('#key').value && $('#protocol').value === 'claude' && $('#endpoint').value.includes('anthropic.com'),'Provider isolation')
   click('[data-provider=auto]')
-  check($('#apiAdvanced').open && !$('#endpoint').value && $('#protocol').value === 'auto','Custom relay needs an address')
+  check(!$('#apiAdvanced').open && !$('#endpoint').value && $('#protocol').value === 'auto','No protocol selection needed for relays')
+  click('#apiAdvanced summary')
+  check($('#protocol').offsetWidth && $('#headers').offsetWidth,'Advanced options available')
   await fit('advanced')
-  input('#preset','openai','change')
+  click('#apiAdvanced summary')
+  click('[data-provider=openai]')
   input('#key','rejected')
   $('#providerForm').requestSubmit()
   await idle()
-  check($('#config').open && $('#toast').textContent === 'HTTP 401' && !localStorage.provider,'Reject failed connection')
+  check($('#config').open && $('#toast').textContent.includes('API') && $('#toast').textContent.includes('(401)') &&
+    !localStorage.provider,'Reject failed connection')
   input('#key','ai-offline')
+  click('#rememberAI')
   $('#providerForm').requestSubmit()
   await idle()
   check(calls.probed && !$('#config').open && $('#aiModel').textContent === 'gpt-4o-mini','Probe before activation')
@@ -596,10 +920,13 @@ async function afterPaint() {
   click('#connectPlatform')
   click('[data-provider=gemini]')
   check(!$('#key').value && $('#protocol').value === 'gemini' && $('#modelName').value.includes('gemini'),'Isolated preset')
-  input('#preset','groq','change')
-  check($('.more span').textContent.includes('Groq'),'Extra provider selection visible')
+  click('#allProviders summary')
+  check(visibleProviders().length === 21,'All presets available on demand')
+  await fit('all 21 presets')
+  click('[data-provider=groq]')
+  check($('#apiDetection').textContent.includes('Groq'),'Extra provider selection visible')
   click('#config [data-close]')
-  check(!localStorage.provider,'Key not saved by default')
+  check(!localStorage.provider,'Session-only when explicitly unchecked')
   click('[data-for=positive]')
   click('[data-mode=chips]')
   click('#positive .chip button')
@@ -609,17 +936,28 @@ async function afterPaint() {
   click('#autoRun')
   click('[data-ai=write]')
   await idle()
-  check(document.body.dataset.page === 'write' && calls.last.action === 'generate' && calls.last.input === 'coast',
+  check(calls.system.includes(payload.ai_fixed_instructions_v1) === (mode === 'prompt') &&
+    calls.system.includes(payload.ai_strict_instructions_v1) === (mode === 'strict'),'Isolated system instructions: ' + mode)
+  check(document.body.dataset.page === 'studio' && calls.last.action === 'generate' && calls.last.input === 'coast' &&
+    typeof calls.text === 'string' && !calls.text.includes('data:image'),
     'Inline AI to image')
   check($('#prompt').value === 'coast' && $('#undesired').value === 'rain' &&
     $('#people input').value === 'red scarf','Apply positive / negative / character')
   check(!$('.chip.muted') && $('#positive .chip').textContent.includes('coast') && $('#negative .chip').textContent.includes('rain') &&
     $('#people .chip').textContent.includes('red scarf'),'AI to all chip editors')
+  click('nav [data-page=write]')
   click('[data-mode=text]')
   click('[data-for=ai]')
   click('#autoRun')
   attach('#vision')
   await idle()
+  const reverseText = calls.text[0].text
+  check(reverseText.includes('Current draft:') === (mode !== 'prompt') &&
+    calls.system.includes('Describe the supplied image') === (mode === 'prompt'),'Reverse mode context: ' + mode)
+  check(!$('#aiResult').hidden && $('#aiResult').offsetHeight <= 56 &&
+    $('#viewPositive').offsetTop === $('#undoFill').offsetTop &&
+    $('#aiResult').scrollWidth <= $('#aiResult').clientWidth,'Single-row AI result confirmation')
+  click('#viewPositive')
   check(!$('#positive').hidden && $('#prompt').value === 'coast','Reverse fills the same editor')
   click('nav [data-page=gallery]')
   attach('#upload')
@@ -630,6 +968,16 @@ async function afterPaint() {
     'No backdrop sampling on gallery cards or controls')
   click('.tile button')
   await fit('detail')
+  check(document.querySelectorAll('#detail [data-out]').length === 4 && document.querySelectorAll('#detail [data-clean]').length === 2,
+    'Four explicit detail exports')
+  click('#full')
+  await until(() => $('#lightbox').open && $('#pictures img')?.naturalHeight === 1216,'Gallery opens full image')
+  click('#lightbox [data-close]')
+  check($('#detail').open,'Return to detail after viewing')
+  click('#detailUpscale')
+  check(!$('#detail').open && $('#upscale').offsetWidth && $('#quote').textContent.startsWith('832×1216'),'Detail → upscale')
+  click('nav [data-page=gallery]')
+  click('.tile button')
   click('#favorite')
   await idle()
   check($('#favorite').classList.contains('starred') && $('.tile button.starred'),'Detail favorite')
@@ -644,9 +992,9 @@ async function afterPaint() {
   preview.src = image.image_url.url
   await preview.decode()
   check(preview.src.startsWith('data:image/jpeg;') && Math.max(preview.width,preview.height) === 448,'448 px JPEG')
-  click('#detail [data-out=save]')
+  click('#detail [data-out=save]:not([data-clean])')
   await idle()
-  click('#detail [data-out=share]')
+  click('#detail [data-out=share]:not([data-clean])')
   await idle()
   check(calls.save === 1 && calls.share === 1 && calls.callbacks === 2,'Async gallery save + share')
   input('#group','demo')
@@ -655,14 +1003,15 @@ async function afterPaint() {
   click('.tile button:last-child')
   await idle()
   click('#favorites')
-  input('#folder','demo','change')
+  check(Number($('#folder [data-value=demo] small').textContent) > 0,'Folder count badge')
+  click('#folder [data-value=demo]')
   input('#query','not present')
   await until(() => !$('.tile') && !$('#empty').hidden,'Search excludes all')
   input('#query','Blue Lake')
   await until(() => $('.tile button.starred') && $('#tiles').getAttribute('aria-busy') !== 'true',
     'Folder / favorites / search')
   input('#query','')
-  input('#folder','','change')
+  click('#folder [data-value=""]')
   click('#favorites')
   await until(() => $('.tile:nth-child(2)') && $('#tiles').getAttribute('aria-busy') !== 'true','Clear filters')
   click('#compare')
@@ -676,28 +1025,31 @@ async function afterPaint() {
   click('#reuse')
   check($('#seed').value === '42' && $('#prompt').value === 'lake, masterpiece' && $('#undesired').value === 'fog','Reuse PNG metadata')
   await fit('restored')
+  click('nav [data-page=studio]')
   click('#toEdit')
+  click('[data-tool=inpaint]')
   click('#changeImage')
   click('#fromGallery')
   click('.tile button')
   check(document.body.dataset.page === 'edit' && !$('#detail').open && !$('#mask').hidden,'Select an edit source in one tap')
+  sessionStorage.canvasId = localStorage.currentImageId
 }
 
 async function seedLargeGallery() {
   const {listImages,getImageBlob} = await import('./gallery-store.js')
   const list = await listImages()
-  check(list.length === 60 && list.filter(r => r.favorite).length === 12,'IndexedDB reload persistence')
+  check(list.length === 90 && list.filter(r => r.favorite).length === 18,'IndexedDB reload persistence')
   check(list.every(r => !('blob' in r) && r.thumb.type === 'image/webp'),'No originals in image metadata')
   const [latest] = list
   const bitmap = await createImageBitmap(latest.thumb)
   check(Math.max(bitmap.width,bitmap.height) <= 320,'New thumbnail size')
   bitmap.close()
-  // Extend the 60 real imports/results to 501 without duplicating the image pipeline.
+  // Extend the 90 real imports/results to 501 without duplicating the image pipeline.
   const db = await readIDB(indexedDB.open('NovelAI-Shang'))
   const blob = await getImageBlob(latest.id)
   const tx = db.transaction(['images','blobs'],'readwrite')
   const images = tx.objectStore('images'), blobs = tx.objectStore('blobs')
-  for (let n = 1; n <= 441; n++) {
+  for (let n = 1; n <= 501 - list.length; n++) {
     const id = latest.id + n
     images.add({...latest,id,title:'copy ' + n,favorite:false,folder:'',created:latest.created + n})
     blobs.add({id,blob})
@@ -720,7 +1072,7 @@ async function checkPaging() {
   click('nav [data-page=gallery]')
   await until(() => count() === 24,'First 24 thumbnails')
   const first = $('.tile'), url = $('.tile img').src
-  check($('.tile span').textContent === 'copy 441','Newest first')
+  check($('.tile span').textContent === 'copy 411','Newest first')
   click('nav [data-page=write]')
   click('nav [data-page=gallery]')
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -776,7 +1128,7 @@ async function tabLatency() {
   const timings = []
   for (let i=0; i<36; i++) {
     await new Promise(requestAnimationFrame)
-    const page = ['palette','gallery','edit','write'][i%4]
+    const page = ['studio','params','palette','gallery','write'][i%5]
     const start = performance.now()
     tab(page)
     check($('#' + page).offsetWidth > 0,'Layout ready: ' + page)
@@ -788,13 +1140,17 @@ async function tabLatency() {
 }
 
 function checkMotion() {
-  const allowed = ['transform','opacity']
+  // Panels stay compositor-only. Button paints and the absolute segment width may transition.
+  const allowed = ['transform','opacity','color','background-color','border-color','box-shadow']
   function inspect(rules) {
     for (const rule of rules) {
-      if (rule instanceof CSSKeyframeRule) check([...rule.style].every(key => allowed.includes(key)),rule.cssText)
-      if (rule.style?.transitionDuration && rule.style.transitionDuration !== '0s') {
-        check(rule.style.transitionProperty.split(', ').every(key => allowed.includes(key)),rule.cssText)
-        check(rule.style.transition.includes('var(--spring)'),rule.cssText)
+      if (rule instanceof CSSKeyframeRule) check([...rule.style].every(key => ['transform','opacity'].includes(key)),rule.cssText)
+      if (rule.style?.transitionProperty && rule.style.transitionDuration !== '0s') {
+        const properties = rule.style.transitionProperty.split(', ')
+        check(properties.every(key => allowed.includes(key) ||
+          (['grid-template-rows','visibility'].includes(key) && rule.selectorText.includes('#aiOptionsPanel')) ||
+          (key === 'width' && rule.selectorText.includes('::before'))),rule.cssText)
+        if (properties.includes('transform')) check(rule.style.transition.includes('var(--spring)'),rule.cssText)
       }
       if (rule.cssRules) inspect(rule.cssRules)
     }
@@ -806,19 +1162,19 @@ function checkMotion() {
 
 async function artistFlow() {
   const cards = () => document.querySelectorAll('.artist-card').length
-  check(cards() === 10,'10 built-in studies')
-  const ai = $('.artist-card [data-action=ai]'), row = ai.parentElement
-  check([...row.children].map(el => el.textContent.trim()).join('|') === 'AI 填入|入画稿|混搭' &&
-    row.lastElementChild.querySelector('svg') && getComputedStyle(row.lastElementChild).borderLeftWidth === '1px',
-    'Integrated artist toolbar')
-  check(getComputedStyle($('#mixAI')).backgroundColor === getComputedStyle($('#run')).backgroundColor,'Mixer CTA')
-  click('#artistNew')
+  check(!cards() && !$('#artistWelcome').hidden && $('#artistWelcome').querySelectorAll('button').length === 3,'Empty library welcome')
+  click('#welcomeNew')
   input('#artistName','Morning')
   input('#artistPrompt','artist:studio, petals')
   input('#artistNegative','mist')
   click('#artistStar')
   click('#artistSave')
-  await until(() => cards() === 11,'Create')
+  await until(() => cards() === 1,'Create')
+  const ai = $('.artist-card [data-action=ai]'), row = ai.parentElement
+  check([...row.children].map(el => el.textContent.trim()).join('|') === 'AI 填入|入画稿|混搭' &&
+    row.lastElementChild.querySelector('svg') && getComputedStyle(row.lastElementChild,'::before').borderLeftWidth === '1px',
+    'Integrated artist toolbar')
+  check(getComputedStyle($('#mixAI')).backgroundColor === getComputedStyle($('#run')).backgroundColor,'Mixer CTA')
   click('[data-filter=favorites]')
   check(cards() === 1,'Favorite filter')
   click('.artist-card [data-action=favorite]')
@@ -846,7 +1202,7 @@ async function artistFlow() {
     'styles.json',{type:'application/json'}))
   $('#artistImport').files = files.files
   $('#artistImport').dispatchEvent(new Event('change'))
-  await until(() => cards() === 12,'Round-trip + desktop import without duplicates')
+  await until(() => cards() === 2,'Round-trip + desktop import without duplicates')
   input('#artistSearch','Studio')
   click('.artist-card [data-action=draft]')
   click('#artistFull')
@@ -861,13 +1217,13 @@ async function artistFlow() {
   input('#artistSearch','')
   click('.artist-card [data-action=mix]')
   check(!$('#mixBoard').hidden && document.querySelectorAll('.mix-slot').length === 2,'Add to mixer')
-  input('#mixCount','5','change')
+  click('#mixCount [data-value="5"]')
   input('.mix-slot input','2.35')
-  const first = $('.mix-slot select').value
+  const first = $('.mix-slot [aria-pressed=true][data-value]').dataset.value
   click('.mix-lock')
   click('#mixWeights')
   click('#mixShuffle')
-  check(document.querySelectorAll('.mix-slot').length === 5 && $('.mix-slot select').value === first &&
+  check(document.querySelectorAll('.mix-slot').length === 5 && $('.mix-slot [aria-pressed=true][data-value]').dataset.value === first &&
     $('.mix-slot input').value === '2.35' && $('.mix-slot input').disabled,'Locked mixer slot')
   click('#mixBan')
   const result = $('#mixPreview').value
@@ -875,7 +1231,7 @@ async function artistFlow() {
     result.split('artist collaboration').length === 3,'Two fusion tags exactly')
   await fit('mixer')
   click('#mixSave')
-  await until(() => cards() === 13,'Save mix')
+  await until(() => cards() === 3,'Save mix')
   click('#mixDraft')
   click('#artistAppend')
   check($('#prompt').value.endsWith(result),'Append mix')
@@ -884,8 +1240,9 @@ async function artistFlow() {
   check(!$('#ai').hidden && !$('#detachArtist').hidden,'Attach mix to AI')
   click('#chooseAI')
   click('#connectPlatform')
-  input('#preset','openai','change')
+  click('[data-provider=openai]')
   input('#key','ai-offline')
+  click('#rememberAI')
   $('#providerForm').requestSubmit()
   await idle()
   input('#instruction','sky')
@@ -901,24 +1258,44 @@ async function referenceFlow() {
   click('#saveRef')
   await idle()
   click('#saveArtist')
-  await until(() => document.querySelectorAll('.artist-card').length === 14,'Gallery to style')
-  click('#artistBadge')
+  await until(() => document.querySelectorAll('.artist-card').length === 4,'Gallery to style')
+  click('nav [data-page=palette]')
+  click('[data-source=artists]')
   click('#artistExport')
-  await until(() => calls.exported.length === 14,'Style with gallery cover')
+  await until(() => calls.exported.length === 4,'Style with gallery cover')
   const saved = calls.exported[0]
   check(saved.cover.startsWith('data:image/webp') && saved.favorite && saved.text === 'artist:sora' &&
     saved.negative === 'rain' && saved.characters[0].prompt === 'hat','Extracted positive, artist, negative, characters and thumbnail')
+  async function view(selector) {
+    click(selector)
+    await until(() => $('#lightbox').open && $('#pictures img')?.naturalWidth > 0,'Tap image: ' + selector)
+    check(window.__shangHandleBack() && !$('#lightbox').open,'Back closes only the picture')
+  }
+  await view('.artist-card .artist-thumb img')
+  click('.artist-card [data-action=edit]')
+  input('#artistName','Temporary change')
+  await view('#artistEditorCover img')
+  check($('#artistEditor').open && $('#artistName').value === 'Temporary change','Retain unsaved editor behind viewer')
+  click('#artistEditor [data-at-tip=close]')
+  click('.artist-card [data-action=draft]')
+  await view('#artistDraftCover img')
+  check($('.draft-dialog').open,'Return to style choices')
+  click('.draft-dialog [data-at-tip=close]')
   click('[data-source=references]')
   const count = () => document.querySelectorAll('#refOptions .reference-card').length
   const sources = () => document.querySelectorAll('#refGrid .reference-card').length
   check(sources() === 1,'Saved from detail')
+  await view('#refGrid [data-ref-action=preview] img')
+  check(count() === 0,'Opening a reference does not attach it')
   click('[data-ref-source=gallery]')
   await until(() => sources() === 2,'Starred gallery source')
   click('#refGrid .reference-card:nth-child(2) [data-ref-action=star]')
   await until(() => $('#refGrid .reference-card:nth-child(2) [data-ref-action=star]').ariaPressed === 'true','Save gallery ref')
   click('#refGrid [data-ref-action=toggle]')
   await until(() => count() === 1,'Attach gallery reference')
-  input('.ref-type','style')
+  await view('#refOptions [data-ref-action=preview] img')
+  check(count() === 1,'Opening an attached reference does not remove it')
+  click('.ref-type [data-value=style]')
   input('.ref-fidelity','.68')
   click('[data-ref-action=minus]')
   check($('.ref-strength').value === '0.9','Reduce by 0.1')
@@ -959,10 +1336,11 @@ async function referenceFlow() {
 }
 
 async function persistence() {
+  click('nav [data-page=write]')
   click('#refBadge')
   check(document.querySelectorAll('#refOptions .reference-card').length === 4 &&
     $('.ref-strength').value === '0.7' && $('.ref-fidelity').value === '0.68' &&
-    $('.ref-type').value === 'style','Active references survive reload')
+    $('.ref-type [aria-pressed=true]').dataset.value === 'style','Active references survive reload')
   click('#refClear')
   await until(() => $('#refOptions').hidden,'Clear references')
   click('#refGrid [data-ref-action=toggle]')
@@ -989,9 +1367,26 @@ async function persistence() {
   $('#refFile').dispatchEvent(new Event('change'))
   await until(() => document.querySelectorAll('#refGrid .reference-card').length === 3,'Import favorite')
   check($('#refOptions').hidden,'Import does not enable paid references')
-  click('#artistBadge')
+  click('[data-source=artists]')
   click('[data-filter=favorites]')
   check(document.querySelectorAll('.artist-card').length === 3,'Artist, mix and gallery favorites survive reload')
+}
+
+async function prepareStyleViewer() {
+  click('[data-filter=all]')
+  const canvas = document.createElement('canvas')
+  canvas.width = 480
+  canvas.height = 200
+  const rows = ['Sun','Moon'].map(name => ({name:'View ' + name,text:'artist:' + name,cover:canvas.toDataURL()}))
+  const files = new DataTransfer()
+  files.items.add(new File([JSON.stringify(rows)],'styles.json',{type:'application/json'}))
+  $('#artistImport').files = files.files
+  $('#artistImport').dispatchEvent(new Event('change'))
+  await until(() => document.querySelectorAll('.artist-card .artist-thumb').length === 3,'Import more covers')
+  input('#artistSearch','View ')
+  click('.artist-card .artist-thumb img')
+  await until(() => $('#lightbox').open && $('#pictures img')?.naturalWidth === 480,'Open artist viewer')
+  check($('#lightTitle').innerText === 'View Moon','Current artwork first')
 }
 
 async function switchModels() {
@@ -1009,16 +1404,16 @@ async function switchModels() {
   async function connect(id,key) {
     open()
     click('#connectPlatform')
-    input('#preset',id,'change')
+    click('[data-provider=' + id + ']')
     input('#key',key)
-    click('#rememberAI')
+    check($('#rememberAI').checked,'Remembered by default on test and enable')
     $('#providerForm').requestSubmit()
     await idle()
     check(!$('#config').open && JSON.parse(localStorage.provider).id === id,'Activate ' + id)
   }
   await connect('openai','ai-offline')
   open()
-  check($('#thinkingRow').hidden && $('#effortRow').hidden,'Unsupported controls hidden')
+  check(!$('#thinkingRow').hidden && !$('#effortRow').hidden && $('#speedRow').hidden,'No whitelist required for thinking or effort')
   check(!$('#modelList details').open,'Empty providers collapsed')
   input('#modelSearch','dEePsEeK')
   check($('[data-model="deepseek-chat"]') && !$('[data-group=openai]'),'Provider search')
@@ -1029,13 +1424,13 @@ async function switchModels() {
   check(!$('#modelList [data-id=responses]'),'Isolated provider filter')
   click('[data-star="gpt-5-mini"]')
   filter('all')
-  check($('#modelList').firstElementChild.dataset.group === 'starred','Pinned at top')
+  check($('#modelList').firstElementChild.dataset.group === 'connected' && $('#modelList').children[1].dataset.group === 'starred','Configured then pinned')
   filter('starred')
   check(document.querySelectorAll('#modelList [data-model]').length === 1,'Only starred')
   choose('starred','gpt-5-mini')
   open()
-  check($('#thinkingRow').hidden && !$('#effortRow').hidden,'Effort supported')
-  click('[data-effort=medium]')
+  check(!$('#thinkingRow').hidden && !$('#effortRow').hidden,'Thinking and effort supported')
+  click('#modelOptions [data-effort=medium]')
   for (const name of ['gpt-4o','gpt-4.1','gpt-5','o3','o4-mini']) {
     choose('openai',name)
     open()
@@ -1053,14 +1448,14 @@ async function switchModels() {
   click('#config [data-close]')
   await connect('gemini','gemini-demo')
   open()
-  click('[data-thinking=off]')
+  click('#modelOptions [data-thinking=off]')
   check($('#effortRow').hidden,'Reasoning disabled')
-  click('[data-thinking=on]')
-  click('[data-effort=high]')
+  click('#modelOptions [data-thinking=on]')
+  click('#modelOptions [data-effort=high]')
   await fit('model settings')
   choose('starred','gpt-5-mini')
   open()
-  check($('[data-effort=medium]').ariaPressed === 'true','Per-model settings')
+  check($('#modelOptions [data-effort=medium]').ariaPressed === 'true','Per-model settings')
   choose('recent','gemini-2.5-flash')
   const current = JSON.parse(localStorage.modelRecent)[0]
   check(current.id === 'gemini' && current.effort === 'high' && current.thinking === 'on','Restore a complete selection')
@@ -1095,18 +1490,19 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
       assert.fail('SHANG did not start')
     }
     await start('studio')
-    await call(() => {
-      window.pillAligned = selector => {
-        const group = $(selector), active = group.querySelector('button.active')
-        const matrix = new DOMMatrix(getComputedStyle(group,'::before').transform)
-        return Math.abs(matrix.e - active.offsetLeft) < .5 && Math.abs(matrix.a*100 - active.offsetWidth) < .5
-      }
-    })
+    await evalJS("click('nav [data-page=params]')")
+    await send('Emulation.setDeviceMetricsOverride',{width:430,height:932,mobile:true,deviceScaleFactor:1})
+    await call(() => until(() => pillAligned($('nav')) && pillAligned($('#sizeGroup')),'Segment resize'))
+    await evalJS("click('nav [data-page=write]')")
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:720,mobile:true,deviceScaleFactor:1})
+    await call(() => until(() => pillAligned($('nav')) && pillAligned($('#polarity')),'Segment resize back'))
     async function swipe(selector,dx,dy,page,view) {
       const at = await call(async (target,dx) => {
         // Retargeting a pill cancels its previous transition.
-        while (document.getAnimations().length) await Promise.allSettled(document.getAnimations().map(a => a.finished))
+        await settle()
+        if (!$(target).closest('dialog')) $(target).scrollIntoView({block:'center'})
         const box = $(target).getBoundingClientRect()
+        check(box.width && box.height,'Visible swipe target ' + target)
         return {x:box.x + box.width * (dx < 0 ? .78 : dx > 0 ? .22 : .5), y:box.y + box.height/2}
       },selector,dx)
       const touch = (type,touchPoints) => send('Input.dispatchTouchEvent',{type,touchPoints})
@@ -1119,24 +1515,32 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
       assert.equal(await evalJS('document.body.dataset.page'),page,selector)
     }
     await swipe('#instruction',-144,0,'write')
+    await evalJS(`click('#language [lang=en]')`)
     await swipe('#quick',-164,0,'write')
     await call(() => until(() => $('#quick').scrollLeft > 0,'Scroll all five actions'))
+    await evalJS(`click('#language [lang=zh-CN]')`)
     await evalJS("click('[data-for=positive]'); click('[data-mode=chips]'); input('#positive .chip-box input','from ')")
     await swipe('#positive .tag-suggest',-128,0,'write')
     await call(() => until(() => $('#positive .tag-suggest').scrollLeft > 0,'Scroll tag choices'))
     await evalJS("input('#positive .chip-box input',''); click('[data-mode=text]'); click('[data-for=ai]'); scrollTo(0,0)")
     await evalJS("click('#chooseAI')")
     await swipe('#modelFilters',-145,0,'write')
-    await call(() => until(() => $('#modelFilters').scrollLeft > 0,'Scroll models by provider'))
+    await call(() => check($('#modelFilters').childElementCount === 3,'No unconfigured providers in rail'))
     await swipe('#modelTitle',0,126,'write','#modelSwitcher')
     await call(() => until(() => !$('#modelSwitcher').open,'Dismiss switcher'))
-    await swipe('#surface',-90,86,'write')
-    await swipe('#surface',-26,0,'write','main')
-    await swipe('#surface',-146,8,'palette','main')
+    await evalJS("click('#openSystemPrompt')")
+    await swipe('#systemPromptDialog > :first-child',0,245,'write','#systemPromptDialog')
+    await call(() => until(() => !$('#systemPromptDialog').open,'Dismiss system prompts by dragging'))
+    await evalJS("click('nav [data-page=studio]')")
+    await swipe('#preview',-90,86,'studio')
+    await swipe('#preview',-26,0,'studio','main')
+    await swipe('#preview',-146,8,'write','main')
+    await swipe('#polarity',-146,8,'params','main')
+    await swipe('#sizeLabel',-146,8,'palette','main')
     await call(async () => {
-      await until(() => pillAligned('nav') && pillAligned('#sources'),'Navigation and style pill alignment')
+      await until(() => pillAligned($('nav')) && pillAligned($('#sources')),'Navigation and style pill alignment')
       click('[data-source=references]')
-      await until(() => pillAligned('#sources'),'Reference pill alignment')
+      await until(() => pillAligned($('#sources')) && pillAligned($('#refSources')),'Reference pill alignment')
       click('[data-source=artists]')
     })
     await call(artistFlow)
@@ -1157,9 +1561,24 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
     })
     await swipe('#sources',-136,0,'gallery','main')
     await call(() => until(() => $('.tile:nth-child(2)'),'Gallery loaded'))
-    await swipe('#gallery h1',-118,0,'edit','main')
+    await swipe('#gallery h1',-118,0,'gallery','main')
+    await evalJS("click('.tile button'); click('#retouch'); click('[data-tool=inpaint]')")
     await swipe('#brushSize',-81,0,'edit')
-    await swipe('#tools',140,0,'gallery','main')
+    await swipe('#tools',140,0,'studio','main')
+    await evalJS("click('nav [data-page=gallery]'); click('.tile button')")
+    const tapTarget = await call(async () => {
+      await settle()
+      await $('#full').decode()
+      const box = $('#full').getBoundingClientRect()
+      const x=box.x+box.width/2, y=box.y+box.height/2
+      check(document.elementFromPoint(x,y) === $('#full'),'Tap target: ' + document.elementFromPoint(x,y).id)
+      return {x,y}
+    })
+    for (const type of ['mousePressed','mouseReleased']) {
+      await send('Input.dispatchMouseEvent',{type,...tapTarget,button:'left',clickCount:1})
+    }
+    await call(() => until(() => $('#lightbox').open,'A trusted click on gallery art opens the viewer'))
+    await evalJS("click('#lightbox [data-close]'); click('#detail [data-close]')")
     await evalJS("click('.tile button'); click('#detailExpand')")
     await swipe('#full',-150,2,'gallery','#full')
     assert.equal(await evalJS('$("#title").value'),'A')
@@ -1174,12 +1593,21 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
     await call(referenceFlow)
     await start('restore')
     await call(persistence)
+    await call(prepareStyleViewer)
+    await swipe('#pictures',-150,0,'palette','#pictures')
+    assert.equal(await evalJS("$('#lightTitle').innerText"),'View Sun')
+    await swipe('#pictures',150,0,'palette','#pictures')
+    assert.equal(await evalJS("$('#lightTitle').innerText"),'View Moon')
+    await swipe('#pictures',0,135,'palette','#lightbox')
+    await call(() => until(() => !$('#lightbox').open,'Dismiss artist viewer'))
     t.diagnostic('Configured models: selection to updated layout max ' + await call(switchModels) + ' ms')
     await start('model-reload')
     await call(() => {
+      click('nav [data-page=write]')
       click('#chooseAI')
-      check($('#aiModel').textContent === 'gemini-2.5-flash' && $('[data-thinking=on]').ariaPressed === 'true' &&
-        $('[data-effort=high]').ariaPressed === 'true','Active model survives reload')
+      check($('#aiModel').textContent === 'gemini-2.5-flash' && $('#modelOptions [data-thinking=on]').ariaPressed === 'true' &&
+        $('#modelOptions [data-effort=high]').ariaPressed === 'true' &&
+        $('#aiInlineOptions [data-effort=high]').ariaPressed === 'true','Active model survives reload')
       check(document.querySelectorAll('[data-group=recent] [data-model]').length === 5,'History survives reload')
       click('[data-group=starred] [data-star="gpt-5-mini"]')
       check(!$('#modelList [data-group=starred]') && !JSON.parse(localStorage.modelStars).length,'Unpin after reload')
@@ -1187,12 +1615,414 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
       click('#settings')
       check($('#key').value === 'ai-offline','Restore isolated remembered provider')
       click('#forgetAI')
-      check(!localStorage.provider && !localStorage.providers.includes('ai-offline'),'Forget removes stored key')
+      check(JSON.parse(localStorage.provider).id === 'gemini' && !localStorage.providers.includes('ai-offline'),'Forget removes stored key and falls back')
     })
     assert.deepEqual(errors,[])
     t.diagnostic('Models: search, filters, pinned, five recent selections, refresh, settings, request, reload, forget')
-    t.diagnostic('Touch: angle lock, rebound, excluded controls, four pages, gallery swipes, lightbox and sheet dismissal')
-    t.diagnostic('IndexedDB: 10 styles, CRUD, JSON, 5-slot mix, exact ×2, gallery to favorites, 4 refs +20, recent 12, reload')
+    t.diagnostic('Touch: angle lock, rebound, excluded controls, five pages, gallery + artist swipes, lightbox and sheet dismissal')
+    t.diagnostic('IndexedDB: empty library, CRUD, JSON, 5-slot mix, exact ×2, gallery to favorites, 4 refs +20, recent 12, reload')
+  })
+})
+
+test('Chrome: timeout after AI fill preserves both prompts and cast, direct retry sends only the image', async () => {
+  function arrange() {
+    localStorage.nai = 'offline'
+    localStorage.provider = JSON.stringify({id:'openai',protocol:'openai',model:'demo',
+      baseUrl:'https://api.openai.com/v1',key:'ai-offline'})
+    const respond = ShangAndroid.httpRequest
+    calls.posts = []
+    calls.queries = 0
+    ShangAndroid.httpRequest = (id,json) => {
+      const {method,url} = JSON.parse(json)
+      if (method === 'POST') calls.posts.push(new URL(url).pathname)
+      const subscription = method === 'GET' && url.endsWith('/subscription')
+      if ((subscription && ++calls.queries === 1) || (url.endsWith('/generate-image') && calls.posts.length === 2)) {
+        window.__shangHttpCallback(id,JSON.stringify({error:'SocketTimeoutException: private',
+          errorKind:'timeout',host:'image.novelai.net'}))
+      } else respond(id,json)
+    }
+  }
+  async function checkRetry() {
+    await until(() => !$('#balanceHint').hidden,'Startup network diagnosis')
+    check($('#balanceHint').textContent.includes('连接 image.novelai.net 超时') &&
+      $('#price').textContent.includes('刷新余额后估算'),'Unknown account never shows a paid quote')
+    click('nav [data-page=write]')
+    input('#instruction','autumn coast')
+    click('nav [data-page=studio]')
+    check($('#run span').textContent === 'AI 写词并生成','Canvas CTA uses pending writing request')
+    click('#run')
+    await idle()
+    const text = $('#livePhase').textContent
+    check($('#aiLiveStatus').dataset.state === 'error' && text.includes('AI 已成功填入提示词，生图时遇到：') &&
+      text.includes('连接 image.novelai.net 超时') && text.includes('代理') && !/private|Exception/.test(text),'Actionable timeout')
+    check($('#retryTask').innerText.includes('直接重试生图') && $('#retryTask').offsetWidth,'Direct retry button')
+    const draft = JSON.parse(localStorage.draft)
+    check(draft.prompt === 'coast' && draft.negative === 'rain' && draft.characters[0].prompt === 'red scarf' &&
+      draft.characters[0].negative === 'hood' && $('#run span').textContent === '生成图片','Save all AI fields before generating')
+    await fit('Network error actions')
+    check(calls.posts.join() === '/v1/chat/completions,/ai/generate-image','No silent POST retry')
+    click('#retryTask')
+    await idle()
+    check(calls.posts.join() === '/v1/chat/completions,/ai/generate-image,/ai/generate-image' &&
+      calls.last.input === draft.prompt && calls.last.parameters.negative_prompt === draft.negative &&
+      calls.last.parameters.v4_prompt.caption.char_captions[0].char_caption === draft.characters[0].prompt &&
+      calls.last.parameters.v4_negative_prompt.caption.char_captions[0].char_caption === draft.characters[0].negative,
+      'Retry only generation with filled data')
+    await until(() => $('#balanceHint').hidden && $('#balance span').textContent === '123','Refresh balance after success')
+    check($('#aiLiveStatus').dataset.state === 'done' && calls.queries === 2,'Done and archived')
+  }
+  const png = portrait()
+  const archive = zip([['output.png',8,png]])
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:
+      '(' + installMock + ')("' + png.toString('base64') + '","' + archive.toString('base64') + '");(' + arrange + ')()'})
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:705,mobile:true,deviceScaleFactor:1})
+    await send('Page.navigate',{url})
+    for (let i=0;i<150 && !await evalJS('document.body?.dataset.ready');i++) await sleep(20)
+    assert.deepEqual(errors,[])
+    await evalJS('(' + checkRetry + ')()')
+    assert.deepEqual(errors,[])
+  })
+})
+
+test('Chrome: cached quote before startup GET, refresh, token replacement and clearing', async () => {
+  function setupAccount() {
+    localStorage.nai = 'offline'
+    localStorage.naiAccount = JSON.stringify({anlas:27,opus:true,active:true,tier:3,usage:{isNegative:false},updatedAt:1})
+    window.gets = []
+    window.ShangAndroid = {
+      setSystemBars() {},
+      httpRequest(id,json) {
+        const {url,method} = JSON.parse(json)
+        if (!url.endsWith('/subscription') || method !== 'GET') throw Error('Unexpected request')
+        gets.push(id)
+      }
+    }
+    window.answerBalance = (i,n,spent) => window.__shangHttpCallback(gets[i],JSON.stringify({
+      status:200,body:JSON.stringify({active:true,tier:3,usage:{isNegative:spent},
+        trainingStepsLeft:{fixedTrainingStepsLeft:n,purchasedTrainingSteps:0}})
+    }))
+  }
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + setupAccount + ')()'})
+    await send('Page.navigate',{url})
+    for (let i=0;i<150 && !await evalJS('document.body?.dataset.ready');i++) await sleep(20)
+    const state = () => evalJS(`[gets.length, document.querySelector('#balance span').innerText,
+      document.querySelector('#price').textContent, document.querySelector('#run').disabled]`)
+    assert.deepEqual(await state(),[1,'27','· 0 点 · V5 额度内',false])
+    await evalJS('answerBalance(0,45,true)')
+    assert.deepEqual(await state(),[1,'45','· 30 点 · V5 额度已耗尽',false])
+    const cache = await evalJS('JSON.parse(localStorage.naiAccount)')
+    assert.ok(cache.updatedAt > 1)
+    assert.deepEqual({...cache,updatedAt:1},{anlas:45,active:true,opus:true,tier:3,usage:{isNegative:true},updatedAt:1})
+    await evalJS(`document.getElementById('balance').click()
+      document.getElementById('token').value='replacement'
+      document.getElementById('credentials').requestSubmit()
+      answerBalance(2,66,false)`)
+    await evalJS('answerBalance(1,99,true)')
+    assert.deepEqual(await state(),[3,'66','· 0 点 · V5 额度内',false])
+    assert.equal(await evalJS('JSON.parse(localStorage.naiAccount).anlas'),66)
+    await evalJS(`document.getElementById('token').value=''
+      document.getElementById('credentials').requestSubmit()`)
+    assert.equal(await evalJS('!localStorage.naiAccount && !localStorage.nai'),true)
+    assert.deepEqual(await state(),[3,'—','· 刷新余额后估算',false])
+    assert.deepEqual(errors,[])
+  })
+})
+
+test('Chrome: quick sizes, gallery v2 upgrade, folders, batch actions and editable archives', async t => {
+  const png = portrait()
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    const call = fn => evalJS('(' + fn + ')()')
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + installMock + ')("' + png.toString('base64') + '")'})
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:720,mobile:true,deviceScaleFactor:1})
+    async function load(id) {
+      await send('Page.navigate',{url:url+'?case='+id})
+      for (let i=0;i<150;i++) {
+        await sleep(20)
+        assert.deepEqual(errors,[])
+        if (await evalJS('location.search === "?case='+id+'" && document.body?.dataset.ready')) return
+      }
+      assert.fail('Studio did not start: ' + id)
+    }
+    await load('legacy-v2')
+    await call(async () => {
+      const {generationQuote} = await import('./novelai-client.js')
+      await until(() => $('#balance span').textContent === '123','Offline Opus balance')
+      checkQuickRail()
+      const size = () => $('#width').value + 'x' + $('#height').value
+      const active = group => $(group+' .active[aria-pressed=true]')?.dataset.value
+      for (const [width,height] of [[832,1216],[1216,832],[1024,1024],[1024,1536],[1088,1920]]) {
+        const value = width+'x'+height
+        calls.haptic = ''
+        click('#studioQuickSizes [data-width="'+width+'"][data-height="'+height+'"]')
+        check(document.body.dataset.page === 'studio' && size() === value && calls.haptic === 'tick',
+          'Quick choice without navigation: '+value)
+        check(active('#studioQuickSizes') === value && active('#sizes') === value &&
+          active('#sizeGroup') === (width === height ? 'square' : width > height ? 'landscape' : 'portrait'),
+          'Parameter and canvas selections in sync: '+value)
+        const {cost} = generationQuote({width,height,model:$('#model').value,steps:Number($('#steps').value)},
+          JSON.parse(localStorage.naiAccount))
+        check(!$('#cover').hidden && $('#caption').textContent.includes(width+' × '+height) &&
+          $('#seeParams').textContent.includes(width+'×'+height) && Number($('#price').textContent.match(/\d+/)[0]) === cost,
+          'Canvas and quote refreshed: '+value)
+      }
+      click('#quickSwap')
+      check(size() === '1920x1088' && active('#sizes') === size() && !active('#studioQuickSizes') &&
+        calls.haptic === 'tick','Swap to landscape wallpaper, no misleading chip')
+      click('#moreSizes')
+      check(document.body.dataset.page === 'params' && $('#sizes .active').offsetWidth,'Jump to visual presets')
+      click('#sizes [data-value="1216x832"]')
+      click('nav [data-page=studio]')
+      check(active('#studioQuickSizes') === '1216x832','Parameter choice reflected on canvas')
+      click('#quickSwap')
+      await until(() => JSON.parse(localStorage.draft || '{}').width === 832,'Quick dimensions persisted')
+    })
+    await call(async () => {
+      const {listFolders,getImage} = await import('./gallery-store.js')
+      const counts = await listFolders()
+      check(counts.get('Archive') === 3 && counts.get(null) === 27 && counts.get('') === 30 &&
+        (await getImage(2)).favorite,'v2 image-only folders, counts and favorite survive v3')
+      const ids = () => [...document.querySelectorAll('.tile')].map(tile => Number(tile.dataset.id))
+      const cols = () => getComputedStyle($('#tiles')).gridTemplateColumns.split(' ').length
+      click('nav [data-page=gallery]')
+      await until(() => ids().length === 24,'First page of migrated rows')
+      for (const [sort,first] of [['oldest',1],['latest',30],['name',2]]) {
+        click('#gallerySort [data-sort='+sort+']')
+        await until(() => !$('#tiles').hasAttribute('aria-busy') && ids()[0] === first,'Order: '+sort)
+        check(localStorage.gallerySort === sort,'Persist sort: '+sort)
+      }
+      for (const n of [3,2,3]) {
+        click('#galleryCols [data-cols="'+n+'"]')
+        check(cols() === n && localStorage.galleryCols === String(n),'Density: '+n)
+      }
+      await fit('three columns')
+      window.scrollTo(0,document.documentElement.scrollHeight)
+      await until(() => ids().length === 30,'Second page ordered by title')
+      check(ids().join() === [2,1,...Array.from({length:28},(_,i)=>i+3)].join(),'Stable pagination across identical titles')
+      window.scrollTo(0,0)
+      click('#manageFolders')
+      input('#folderName','Trips')
+      click('#createFolder')
+      await until(() => $('#folder [data-value=Trips] small')?.textContent === '0','Empty folder in gallery rail')
+      if ($('#folderManagerDialog').open) click('#folderManagerDialog [data-close]')
+      click('#folder [data-value=Trips]')
+      await until(() => !$('.tile') && !$('#empty').hidden,'Select a new empty folder')
+      click('#folder [data-value=""]')
+      await until(() => $('.tile[data-id="2"]'),'Back to all images')
+      click('.tile[data-id="2"] button')
+      await until(() => $('#full').naturalHeight === 1216,'Migrated original decodes')
+      check($('#detailPrompt').value === 'lake' && $('#detailNegative').value === 'fog','Initial archive fields')
+      click('#folders [data-value=Trips]')
+      check($('#group').value === 'Trips','Pick a folder from the chips')
+      input('#group','Leaf')
+      input('#title','Canvas sample')
+      input('#detailPrompt','sunlit lake, sky')
+      input('#detailNegative','clouds, snow')
+      click('#update')
+      await idle()
+      await until(() => !$('#detail').open && $('#folder [data-value=Leaf] small')?.textContent === '1',
+        'Archive save creates a new folder')
+      const row = await getImage(2)
+      check(row.params.seed === 2 && row.params.characters[0].negative === 'coat' && row.favorite,
+        'Archive editing preserves seed, cast and favorite')
+    })
+    await load('gallery-reload')
+    await call(async () => {
+      const {listFolders,listImages,getImage} = await import('./gallery-store.js')
+      const tile = id => '.tile[data-id="'+id+'"] button'
+      const folder = name => '[data-folder-name="'+name+'"]'
+      const action = (name,kind) => click(folder(name)+' [data-folder-action='+kind+']')
+      const selectPair = async () => {
+        await until(() => $(tile(1)) && $(tile(2)) && !$('#tiles').hasAttribute('aria-busy'),'Two gallery items')
+        click('#galleryMulti')
+        click(tile(2))
+        click(tile(1))
+        click(tile(1))
+        check($('#batchCount').textContent.includes('1') && !$('#detail').open,'Selection toggles, never opens detail')
+        click(tile(1))
+        check($('#batchCount').textContent.includes('2'),'Selected two pictures')
+      }
+      const manager = async name => {
+        if (!$('#folderManagerDialog').open) click('#manageFolders')
+        await until(() => $(folder(name)),'Manage '+name)
+      }
+      click('nav [data-page=gallery]')
+      await until(() => $(tile(2)),'Reload sorted gallery')
+      check($('.tile').dataset.id === '2' && getComputedStyle($('#tiles')).gridTemplateColumns.split(' ').length === 3 &&
+        (await listFolders()).get('Trips') === 0,'Sort, density and empty folder survive reload')
+      input('#prompt','daybreak')
+      click(tile(2))
+      await until(() => $('#full').naturalHeight === 1216,'Reloaded original')
+      check($('#title').value === 'Canvas sample' && $('#group').value === 'Leaf' &&
+        $('#detailPrompt').value === 'sunlit lake, sky' && $('#detailNegative').value === 'clouds, snow',
+        'Reload archived title, folder and both prompts')
+      click('#setRef')
+      await idle()
+      check($('#refOptions .reference-card'),'Set a gallery image as an active reference')
+      click('#setMain')
+      await until(() => document.body.dataset.page === 'studio' && localStorage.currentImageId === '2' &&
+        $('#photo').naturalHeight === 1216,'Set gallery image as canvas')
+      check($('#prompt').value === 'daybreak' && !$('#undesired').value,'Setting the canvas does not replace the draft')
+      click('nav [data-page=gallery]')
+      click(tile(2))
+      await until(() => $('#full').naturalHeight === 1216,'Original ready to reuse')
+      click('#reuse')
+      check($('#prompt').value === 'sunlit lake, sky' && $('#undesired').value === 'clouds, snow','Reuse edited archive')
+      click('nav [data-page=gallery]')
+      await selectPair()
+      click('#batchMove')
+      await until(() => $('#folderPicker').open,'Batch move targets')
+      await fit('folder picker')
+      click('#folderPicker [data-target-folder=Trips]')
+      await idle()
+      await until(() => $('#folder [data-value=Trips] small')?.textContent === '2','Moved two pictures')
+      await manager('Trips')
+      action('Trips','rename')
+      input(folder('Trips')+' input','Treks')
+      action('Trips','rename')
+      await idle()
+      await until(() => $('#folder [data-value=Treks] small')?.textContent === '2','Folder rename')
+      check(!(await listFolders()).has('Trips') && (await getImage(2)).folder === 'Treks','Rename updates image records')
+      await manager('Treks')
+      action('Treks','merge')
+      await until(() => $('#folderPicker').open,'Folder merge targets')
+      click('#folderPicker [data-target-folder=Archive]')
+      await idle()
+      await until(() => $('#folderManagerDialog').open,'Back to the folder manager')
+      await until(() => $('#folder [data-value=Archive] small')?.textContent === '3','Merge into a nonempty folder')
+      check(!(await listFolders()).has('Treks') && (await getImage(1)).folder === 'Archive','Merged label removed')
+      await manager('Archive')
+      window.confirm = () => true
+      action('Archive','delete')
+      await idle()
+      await until(() => !$('#folder [data-value=Archive]'),'Remove folder label')
+      if ($('#folderManagerDialog').open) click('#folderManagerDialog [data-close]')
+      check((await listFolders()).get(null) === 30 && (await listImages()).every(r=>r.folder===''),
+        'Delete folder, keep all images as unfiled')
+      click('#folder [data-value=""]')
+      input('#query','Study')
+      await until(() => $('.tile span')?.textContent === 'Study' && !$('#tiles').hasAttribute('aria-busy'),'Filtered gallery')
+      check(document.querySelectorAll('.tile').length === 24,'One page mounted before selecting all')
+      click('#galleryMulti')
+      click('#batchAll')
+      await idle()
+      await until(() => $('#batchCount').textContent.includes('28'),'Select all filtered rows beyond the first page')
+      click('#batchFavorite')
+      await idle()
+      await until(() => $('.tile button.starred'),'Batch favorite')
+      check((await listImages()).every(r => r.favorite === (r.id !== 1)),'Only filtered images were starred')
+      input('#query','')
+      await selectPair()
+      const saves = []
+      ShangAndroid.saveToGalleryAsync = (id,filename,data) => {
+        saves.push({filename,bytes:atob(data)})
+        window.__shangActionCallback(id,JSON.stringify({ok:true}))
+      }
+      click('#batchSave')
+      await idle()
+      check(saves.length === 2 && new Set(saves.map(row=>row.filename)).size === 2 &&
+        saves.every(({filename,bytes})=>!filename.includes('Canvas sample') && bytes.startsWith('\x89PNG') &&
+          !bytes.includes('Comment') && !bytes.includes('masterpiece')),'Batch saves stripped images with neutral names')
+      let confirmations = 0
+      window.confirm = () => ++confirmations === 2
+      click('#batchDelete')
+      await idle()
+      check(confirmations === 1 && (await listFolders()).get('') === 30,'Reject batch deletion')
+      click('#batchDelete')
+      await idle()
+      await until(() => !$(tile(2)) && localStorage.currentImageId === '30','Deleting selected canvas frames newest remaining picture')
+      check(confirmations === 2 && (await listFolders()).get('') === 28 && !(await getImage(1)) && !(await getImage(2)),
+        'Confirmed batch deletes selected metadata only')
+      const db = await readIDB(indexedDB.open('NovelAI-Shang'))
+      const keys = await readIDB(db.transaction('blobs').objectStore('blobs').getAllKeys())
+      db.close()
+      check(keys.length === 28 && !keys.includes(1) && !keys.includes(2),'Confirmed batch deletes matching original blobs')
+    })
+    assert.deepEqual(errors,[])
+    t.diagnostic('v2 → v3, dual-view sizing, 30 rows, two-page name order, empty folders, edited prompts, safe bulk operations')
+  })
+})
+
+test('Chrome: rotate the live canvas and draft through both landscape workspaces', async t => {
+  async function checkLandscape(lang,theme) {
+    if (theme !== document.documentElement.dataset.theme) click('#theme')
+    click('#settings')
+    click('#language [lang="' + lang + '"]')
+    click('#config [data-close]')
+    await until(() => $('#write').offsetWidth,'Landscape defaults to writing beside the canvas')
+    checkQuickRail()
+    const rect = selector => $(selector).getBoundingClientRect()
+    for (const page of ['studio','write','params','palette','gallery','edit']) {
+      click(page === 'edit' ? '#toEdit' : 'nav [data-page=' + page + ']')
+      await fit('landscape ' + page)
+      const left = rect('#studio'), right = rect('#workspace')
+      const share = left.width / (left.width + right.width)
+      check(document.body.dataset.page === page && left.right < right.left && share >= .50 && share <= .55 &&
+        [...$('#workspace').children].filter(el => el.offsetWidth).map(el => el.id).join() ===
+          (page === 'studio' ? 'write' : page),'Two independent panels on ' + page)
+      for (const el of document.querySelectorAll('.bar>*,nav,#studio,#workspace,#run')) {
+        const box = el.getBoundingClientRect()
+        if (box.width) check(box.left >= 24 && box.right <= innerWidth - 16,'Landscape safe areas: ' + (el.id || el.className))
+      }
+      check(left.top >= rect('.bar').bottom && left.bottom <= rect('footer').top &&
+        rect('#exportBar').bottom <= left.bottom + 1 && rect('#mediaBar').height > 0 &&
+        $('#photo').naturalHeight === 1216,'Canvas and controls visible beside ' + page)
+      for (const pane of [$('#studio'),$('#workspace')]) {
+        check(pane.scrollWidth <= pane.clientWidth,page + ' clips ' + pane.id)
+      }
+      if (page === 'params') {
+        const top = rect('#photo').top
+        $('#workspace').scrollTop = 150
+        check($('#workspace').scrollTop > 0 && rect('#photo').top === top,'Independent parameter scrolling')
+      }
+      if (page === 'gallery') {
+        await fitGallery()
+        click('.tile button')
+        await until(() => $('#full').naturalHeight === 1216,'Landscape detail image')
+        await fit('landscape detail')
+        click('#detail [data-close]')
+      }
+    }
+    click('#backStudio')
+    check($('#instruction').value === 'sunlit lake' && window.canvasId === localStorage.currentImageId,
+      'Draft and image preserved across rotations')
+  }
+  const png = portrait()
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    const call = (fn,...args) => evalJS('(' + fn + ')(...' + JSON.stringify(args) + ')')
+    const resize = (width,height) => send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1})
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + installMock + ')("' + png.toString('base64') + '")'})
+    await resize(390,844)
+    await send('Page.navigate',{url})
+    for (let i=0;i<150 && !await evalJS('document.body?.dataset.ready');i++) await sleep(20)
+    await call(async () => {
+      attach('#upload')
+      await idle()
+      await $('#photo').decode()
+      window.canvasId = localStorage.currentImageId
+      click('nav [data-page=write]')
+      input('#instruction','sunlit lake')
+      click('nav [data-page=studio]')
+    })
+    for (const [width,height] of [[844,390],[932,430]]) {
+      await resize(width,height)
+      await send('Emulation.setSafeAreaInsetsOverride',{insets:{left:24,right:16}})
+      for (const theme of ['light','dark']) {
+        for (const lang of ['zh-CN','en','ja']) {
+          await call(checkLandscape,lang,theme)
+          assert.deepEqual(errors,[])
+          t.diagnostic(width + '×' + height + ' · ' + theme + ' · ' + lang + ': two panels, no horizontal overflow')
+        }
+      }
+      await send('Emulation.setSafeAreaInsetsOverride',{insets:{}})
+      await resize(390,844)
+      await call(async () => {
+        await until(() => !$('#workspace').offsetWidth,'Single canvas after rotating back')
+        check($('#photo').naturalHeight === 1216 && $('#instruction').value === 'sunlit lake','Portrait recovery')
+      })
+    }
+    assert.deepEqual(errors,[])
   })
 })
 
@@ -1217,7 +2047,7 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
     }
     async function drag(selector,from,to) {
       const rect = await call(async selector => {
-        await Promise.all(document.getAnimations().map(animation => animation.finished))
+        await settle()
         const target = $(selector)
         target.scrollIntoView({ block:'center' })
         return target.getBoundingClientRect().toJSON()
@@ -1233,9 +2063,12 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
     await call(checkMotion)
     await call(checkMigration)
     assert.deepEqual(errors,[])
-    t.diagnostic('IndexedDB v1 → v2: preserved metadata and PNG, resized WebP, sync bridge and deletion verified')
+    t.diagnostic('IndexedDB v1 → v3: preserved metadata and PNG, resized WebP, sync bridge and deletion verified')
+    const payload = {ai_chat_mode:'strict',ai_fixed_instructions_v1:'示例 · Lake',ai_strict_instructions_v1:'例 · Forest'}
+    await call(checkSystemPrompts,payload)
+    let previous = payload.ai_chat_mode
     let total = 0
-    for (const [width,height] of [[390,844],[360,720]]) {
+    for (const [width,height] of [[360,720],[430,932],[390,844]]) {
       await send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1})
       for (const theme of ['light','dark']) {
         for (const lang of ['zh-CN','en','ja']) {
@@ -1243,7 +2076,10 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
           await navigate(++total)
           assert.deepEqual(await evalJS('[innerWidth,innerHeight]'),[width,height])
           if (total > 1) assert.equal(await evalJS('$("#preview").dataset.bg'),'gray')
-          await call(setup,lang,theme,total === 1)
+          assert.equal(await evalJS("$('#aiChatMode .active').dataset.chatMode"),previous,'Restore mode after reload')
+          const mode = {'zh-CN':'prompt',en:'strict',ja:'pure_chat'}[lang]
+          await call(setup,lang,theme,total === 1,mode)
+          previous = mode
           await call(checkMaterials,theme,false)
           if (lang === 'zh-CN') {
             await send('Emulation.setSafeAreaInsetsOverride',{insets:{top:24,bottom:32}})
@@ -1253,10 +2089,12 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
             }
             await send('Emulation.setEmulatedMedia',{features:[]})
             await call(() => {
+              click('nav [data-page=params]')
               window.scrollTo(0,document.documentElement.scrollHeight)
               const rect = selector => $(selector).getBoundingClientRect()
               check(rect('.bar').top >= 24 && rect('nav').bottom <= innerHeight - 32,'System insets')
               check(rect('#seed').bottom < rect('#run').top,'Last field clears the generation dock')
+              click('nav [data-page=write]')
             })
             await send('Emulation.setSafeAreaInsetsOverride',{insets:{}})
           }
@@ -1268,13 +2106,13 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
             await drag('#mask',[.35,.5],[.65,.5])
             await call(checkErase)
           }
-          await call(afterPaint)
+          await call(afterPaint,payload,mode)
           assert.deepEqual(errors,[],label)
-          t.diagnostic(label + ': 0 JS errors, 0 horizontal overflow, 0 brush pointermove rect reads')
+          t.diagnostic(label + ': 0 JS errors, 0 horizontal overflow, 0 native selects, 0 brush pointermove rect reads')
         }
       }
     }
-    assert.equal(total,12)
+    assert.equal(total,18)
     assert.equal(await call(checkImagePipeline),true)
     await call(async () => {
       const {request} = await import('./http.js')

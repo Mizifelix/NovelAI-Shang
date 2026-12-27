@@ -289,7 +289,7 @@ export function mountTags(root, t, icon) {
       tags = []
       list.replaceChildren()
     }
-    if (!chips) {
+    if (!chips && !reset) {
       if (snapshot === area.value && (editing || input.value)) commit()
       return
     }

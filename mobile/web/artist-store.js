@@ -1,20 +1,10 @@
 import { icon } from './icons.js'
+import { haptic, paintRange } from './gestures.js'
+import { t as ui } from './i18n.js'
 import { asDataUrl } from './http.js'
-import { SITE_URL, parseImageUrl, resolveQuicktag, quicktagThumbnail } from './quicktag-client.js'
+import { getImageBlob, listImages } from './gallery-store.js'
+import { SITE_URL, parseImageUrl, resolveQuicktag, quicktagThumbnail, sourceKey } from './quicktag-client.js'
 
-// Original style studies: names are localized, prompt text is portable.
-const studies = [
-  ['厚涂光影幻想','Painterly fantasy','幻想の厚塗り','style','impasto, fantasy illustration, volumetric light, dramatic chiaroscuro, rich brush strokes'],
-  ['透明感水彩','Clear watercolor','透明水彩','style','watercolor (medium), translucent color, wet-on-wet, soft edges, pastel palette'],
-  ['电影感黄昏','Cinema at dusk','映画の黄昏','scene','cinematic lighting, sunset, backlighting, long shadows, glowing clouds'],
-  ['赛璐璐清透','Cel clarity','セルの透明感','style','cel shading, crisp lineart, flat color, clear sky, high contrast'],
-  ['复古胶片柔光','Vintage film','フィルムの光','style','retro artstyle, film grain, faded colors, soft focus, light leak'],
-  ['华丽哥特蕾丝','Gothic lace','ゴシックレース','outfit','gothic fashion, layered lace, velvet, ornate embroidery, rose ornament'],
-  ['和风浮世水墨','Ink & woodcut','浮世の墨絵','style','sumi-e, ukiyo-e, ink wash, washi paper texture, muted colors'],
-  ['赛博霓虹夜景','Neon nights','ネオンの夜景','scene','cyberpunk, night city, neon lighting, rainy street, colorful reflections'],
-  ['少年热血网点漫','Action manga','少年漫画','style','manga (medium), monochrome, screentones, speed lines, dynamic angle'],
-  ['柔光少女漫画风','Soft shōjo','少女漫画の光','style','shoujo manga, delicate lineart, soft glow, sparkles, floral border']
-]
 const words = {
   all:['全部','All','全て'], favorites:['我的收藏','Saved','お気に入り'], artist:['画师','Artist','作家'],
   style:['风格','Style','画風'], scene:['场景','Scene','背景'], outfit:['服饰','Outfit','衣装'],
@@ -51,7 +41,6 @@ const words = {
 }
 const lang = () => ['zh-CN','en','ja'].indexOf(document.documentElement.lang)
 const t = key => words[key][lang()]
-const label = item => item.name === studies[item.plate][0] ? studies[item.plate][lang()] : item.name
 const $ = id => document.getElementById(id)
 const categories = ['artist','style','scene','outfit']
 const desktopCategories = new Map([['v5_style','style'],['v5_clothing','outfit'],['v5_scene','scene']])
@@ -83,9 +72,13 @@ function artistTags(prompt) {
   return result.join(', ')
 }
 
+const validKey = key => typeof key === 'string' && /^(?:codex|community|external):[\w-]+\/[\w.-]+$/.test(key)
+const sourceKeys = row => row.sourceKey ? [row.sourceKey,...(row.sourceAliases || [])] : []
+const signature = ({name,prompt,negative,characters}) => JSON.stringify([name,prompt,negative,characters])
+
 function importRecords(data) {
   const rows = Array.isArray(data) ? data : data.artist_styles_v1 ?? data.items ?? data.artists ?? [data]
-  return rows.map((row,i) => {
+  return rows.map(row => {
     const bundle = row.prompt_data ?? data.artist_style_prompts_v1?.[row.id] ?? row.ai_reference ?? row
     const prompt = bundle.positive ?? bundle.prompt ?? row.text
     const negative = bundle.negative ?? ''
@@ -108,22 +101,52 @@ function importRecords(data) {
     const section = row.category ?? data.artist_style_sections_v1?.[row.id]?.category
     const category = categories.includes(section) ? section : desktopCategories.get(section) || 'artist'
     const favorite = row.favorite === true || section === 'my_favorites'
-    const plate = Number.isInteger(row.plate) && studies[row.plate] ? row.plate : i % studies.length
     const cover = row.cover || row.thumb
     if (cover && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(cover)) throw new Error()
-    return {name,category,text,prompt,negative,characters,favorite,plate,cover}
+    const item = {name,category,text,prompt,negative,characters,favorite,cover}
+    const key = row.sourceKey ?? row.source_key
+    if (validKey(key)) {
+      item.sourceKey = key
+      item.sourceAliases = (row.sourceAliases ?? []).filter(validKey)
+    }
+    return item
   })
 }
 
-// Seed only at creation; intentionally empty libraries must stay empty after reload.
+// These exact literals are used only by the v1 migration. Never match by name
+// alone: v1 assigned the same decorative plate numbers to user-created styles.
+function removeUntouchedV1(store) {
+  const originals = [
+    ['厚涂光影幻想','style','impasto, fantasy illustration, volumetric light, dramatic chiaroscuro, rich brush strokes'],
+    ['透明感水彩','style','watercolor (medium), translucent color, wet-on-wet, soft edges, pastel palette'],
+    ['电影感黄昏','scene','cinematic lighting, sunset, backlighting, long shadows, glowing clouds'],
+    ['赛璐璐清透','style','cel shading, crisp lineart, flat color, clear sky, high contrast'],
+    ['复古胶片柔光','style','retro artstyle, film grain, faded colors, soft focus, light leak'],
+    ['华丽哥特蕾丝','outfit','gothic fashion, layered lace, velvet, ornate embroidery, rose ornament'],
+    ['和风浮世水墨','style','sumi-e, ukiyo-e, ink wash, washi paper texture, muted colors'],
+    ['赛博霓虹夜景','scene','cyberpunk, night city, neon lighting, rainy street, colorful reflections'],
+    ['少年热血网点漫','style','manga (medium), monochrome, screentones, speed lines, dynamic angle'],
+    ['柔光少女漫画风','style','shoujo manga, delicate lineart, soft glow, sparkles, floral border']
+  ]
+  const request = store.openCursor(IDBKeyRange.bound(1,originals.length))
+  request.onsuccess = () => {
+    const cursor = request.result
+    if (!cursor) return
+    const row = cursor.value
+    const [name,category,prompt] = originals[row.id - 1]
+    if (row.plate === row.id - 1 && row.name === name && row.category === category &&
+        row.text === prompt && row.prompt === prompt && row.negative === '' && row.characters.length === 0 &&
+        row.favorite === false && !row.cover && !row.sourceKey && !row.source_key) cursor.delete()
+    cursor.continue()
+  }
+}
+
 function openArtists() {
   return new Promise((resolve,reject) => {
-    const req = indexedDB.open('NovelAI-Shang-Artists',1)
-    req.onupgradeneeded = () => {
-      const store = req.result.createObjectStore('artists',{keyPath:'id',autoIncrement:true})
-      studies.forEach(([name,,,category,prompt],plate) => {
-        store.add({name,category,plate,prompt,text:prompt,negative:'',characters:[],favorite:false})
-      })
+    const req = indexedDB.open('NovelAI-Shang-Artists',2)
+    req.onupgradeneeded = event => {
+      if (!event.oldVersion) req.result.createObjectStore('artists',{keyPath:'id',autoIncrement:true})
+      else removeUntouchedV1(req.transaction.objectStore('artists'))
     }
     req.onerror = () => reject(req.error)
     req.onsuccess = () => resolve(req.result)
@@ -149,9 +172,35 @@ function button(key,glyph,compact = false) {
   return node
 }
 
+function choices(group,title,options,selected,change) {
+  group.className = 'artist-choices rail'
+  group.dataset.hscroll = ''
+  group.setAttribute('role','group')
+  group.setAttribute('aria-label',title)
+  group.value = selected
+  group.replaceChildren(...options.map(([value,label]) => {
+    const node = document.createElement('button')
+    node.type = 'button'
+    node.textContent = label
+    node.dataset.value = value
+    node.setAttribute('aria-pressed',value === selected)
+    node.onclick = () => {
+      group.value = value
+      for (const el of group.children) el.setAttribute('aria-pressed',node === el)
+      if (change) change(value)
+    }
+    return node
+  }))
+}
+
 function createPanel() {
   $('artists').insertAdjacentHTML('beforeend',`
-    <div class="row artist-tools">
+    <article id="artistWelcome" class="stack" hidden>
+      <h2 data-i="artistEmptyTitle"></h2>
+      <button id="welcomeNew" data-i="artistEmptyCreate"></button>
+      <button id="welcomeImport" data-i="artistEmptyImport"></button>
+    </article>
+    <div id="artistTools" class="row artist-tools">
       <input type="search" id="artistSearch">
       <button id="artistImportBtn" data-at-tip="import"><i data-at-icon="download"></i></button>
       <input type="file" id="artistImport" accept="application/json,.json" hidden>
@@ -164,8 +213,8 @@ function createPanel() {
         <i data-at-icon="dice"></i><strong data-at="mixer"></strong><small>MIX</small><i data-at-icon="chevron"></i>
       </button>
       <div id="mixBoard" hidden>
+        <div id="mixCount"></div>
         <div class="row">
-          <select id="mixCount"></select>
           <button id="mixShuffle"><i data-at-icon="dice"></i><span data-at="shuffle"></span></button>
           <button id="mixWeights"><i data-at-icon="sliders"></i><span data-at="weights"></span></button>
         </div>
@@ -187,10 +236,8 @@ function createPanel() {
   editor.innerHTML = `
     <div class="row spread"><h2></h2><button class="icon" data-at-tip="close"><i data-at-icon="close"></i></button></div>
     <form class="stack">
-      <div class="row">
-        <label><span data-at="name"></span><input id="artistName" required pattern=".*\\S.*"></label>
-        <label><span data-at="category"></span><select id="artistCategory"></select></label>
-      </div>
+      <label><span data-at="name"></span><input id="artistName" required pattern=".*\\S.*"></label>
+      <div id="artistCategory"></div>
       <label><span data-at="prompt"></span><textarea id="artistPrompt" rows="3" required></textarea></label>
       <label><span data-at="negative"></span><textarea id="artistNegative" rows="2"></textarea></label>
       <div id="artistRoles"></div>
@@ -231,6 +278,7 @@ function createPanel() {
         <button id="quicktagSave" class="primary"><i data-at-icon="bookmark"></i><span data-at="collect"></span></button>
         <button id="quicktagAI"><i data-at-icon="bot"></i><span data-at="ai"></span></button>
       </div>
+      <button id="quicktagDraft" data-i="codexDraft"></button>
     </div>`
   for (const dialog of [draft,editor,sheet]) {
     dialog.querySelector('.icon').onclick = () => dialog.close()
@@ -240,32 +288,64 @@ function createPanel() {
   return {editor,draft,sheet}
 }
 
-export function initArtists({apply,notify,exportJSON}) {
+export function initArtists({apply,notify,exportJSON,openImages}) {
   const {editor,draft,sheet} = createPanel()
   const grid = $('artistGrid')
   const board = $('mixBoard')
   const filterBar = $('artistFilters')
-  let db, items = [], filter = 'all', limit = 24
+  let db, items = [], matches = [], filter = 'all', limit = 24
   let slots = []
   const ready = openArtists().then(async database => {
     db = database
     items = await transact(db,'readonly',store => store.getAll())
-    // User additions appear before the original studies, newest first.
-    items.sort((a,b) => a.id <= studies.length && b.id <= studies.length ? a.id - b.id : b.id - a.id)
+    items.reverse()
     render()
   })
 
-  function showCover(button,cover) {
-    button.className = 'artist-thumb'
-    button.style.backgroundPositionY = ''
-    button.style.backgroundImage = 'url("' + cover + '")'
+  async function coverImage(item) {
+    // Gallery styles retain a portable thumbnail even after the art is deleted.
+    if (item.galleryId) {
+      const [record] = await listImages({before:item.galleryId + 1,limit:1})
+      if (record?.id === item.galleryId) return getImageBlob(record.id)
+    }
+    return (await fetch(item.cover)).blob()
+  }
+
+  function coverButton(item) {
+    const preview = document.createElement('button')
+    preview.type = 'button'
+    preview.className = 'artist-thumb'
+    preview.dataset.action = 'preview'
+    preview.setAttribute('aria-label',ui('expand') + ' · ' + item.name)
+    preview.setAttribute('aria-haspopup','dialog')
+    const img = new Image()
+    img.alt = item.name
+    img.loading = 'lazy'
+    img.src = item.cover
+    preview.append(img)
+    preview.onclick = () => {
+      const covers = item.id ? matches.filter(row => row.cover) : [item]
+      openImages(covers.map(row => ({
+        title:row.name, thumb:row.cover, blob:() => coverImage(row)
+      })),covers.findIndex(row => row.id === item.id))
+    }
+    return preview
+  }
+
+  function dialogCover(dialog,item,id) {
+    dialog.querySelector('.artist-thumb')?.remove()
+    if (item.cover) {
+      const preview = coverButton(item)
+      preview.id = id
+      dialog.firstElementChild.after(preview)
+    }
   }
 
   function render() {
     const q = $('artistSearch').value.trim().toLowerCase()
-    const matches = items.filter(item =>
+    matches = items.filter(item =>
       (filter === 'all' || (filter === 'favorites' ? item.favorite : item.category === filter)) &&
-      (!q || [label(item),item.text,item.prompt,item.negative,...item.characters.flatMap(c => [c.prompt,c.negative])]
+      (!q || [item.name,item.text,item.prompt,item.negative,...item.characters.flatMap(c => [c.prompt,c.negative])]
         .join(' ').toLowerCase().includes(q)))
     const fragment = document.createDocumentFragment()
     for (const item of matches.slice(0,limit)) {
@@ -274,10 +354,9 @@ export function initArtists({apply,notify,exportJSON}) {
       const cover = button('edit','pen',true)
       cover.dataset.action = 'edit'
       cover.dataset.artistId = item.id
-      if (item.cover) showCover(cover,item.cover)
-      else cover.style.backgroundPositionY = (100 * item.plate / (studies.length - 1)) + '%'
+      if (item.cover) card.append(coverButton(item))
       const name = document.createElement('strong')
-      name.textContent = label(item)
+      name.textContent = item.name
       cover.setAttribute('aria-label',t('edit') + ' · ' + name.textContent)
       cover.append(name)
       cover.onclick = () => edit(item)
@@ -299,7 +378,15 @@ export function initArtists({apply,notify,exportJSON}) {
       fragment.append(card)
     }
     grid.replaceChildren(fragment)
-    $('artistEmpty').hidden = matches.length > 0
+    const empty = !items.length
+    $('artistEmpty').hidden = empty || matches.length > 0
+    $('artistWelcome').hidden = !empty
+    $('artistTools').hidden = $('artistFilters').hidden = $('mixer').hidden = empty
+    const open = $('openQuicktagBtn')
+    open.lastElementChild.textContent = empty ? ui('artistEmptyOpen') : t('codex')
+    open.firstElementChild.hidden = empty
+    if (empty) $('welcomeNew').before(open)
+    else $('artistWelcome').before(open)
     $('artistMore').hidden = matches.length <= limit
     $('artistMixer').disabled = !items.length
     if (!items.length) setMixer(false)
@@ -312,6 +399,8 @@ export function initArtists({apply,notify,exportJSON}) {
     render()
   }
   $('artistSearch').oninput = () => selectFilter(filter)
+  $('welcomeNew').onclick = () => $('artistNew').click()
+  $('welcomeImport').onclick = () => $('artistImport').click()
   $('artistMore').onclick = () => { limit += 24; render() }
 
   function translate() {
@@ -328,9 +417,6 @@ export function initArtists({apply,notify,exportJSON}) {
       b.onclick = () => selectFilter(key)
       filterBar.append(b)
     }
-    $('artistCategory').replaceChildren(...categories.map(key => new Option(t(key),key)))
-    $('mixCount').replaceChildren(...[2,3,4,5].map(n => new Option(n + ' ' + t('count'),n)))
-    $('mixCount').setAttribute('aria-label',t('count'))
     $('mixPreview').setAttribute('aria-label',t('mixer'))
     selectFilter(filter)
     if (slots.length) drawSlots()
@@ -339,6 +425,7 @@ export function initArtists({apply,notify,exportJSON}) {
   async function save(item) {
     await ready
     const id = await transact(db,'readwrite',store => store.put(item))
+    if (item.favorite) haptic('success')
     if (item.id) {
       items[items.findIndex(row => row.id === id)] = item
       render()
@@ -353,8 +440,9 @@ export function initArtists({apply,notify,exportJSON}) {
 
   function edit(item) {
     editor.querySelector('h2').textContent = t(item.id ? 'edit' : 'create')
-    $('artistName').value = label(item)
-    $('artistCategory').value = item.category
+    dialogCover(editor,item,'artistEditorCover')
+    $('artistName').value = item.name
+    choices($('artistCategory'),t('category'),categories.map(key => [key,t(key)]),item.category)
     $('artistPrompt').value = item.prompt
     $('artistNegative').value = item.negative
     $('artistStar').checked = item.favorite
@@ -400,7 +488,7 @@ export function initArtists({apply,notify,exportJSON}) {
       })
       const name = $('artistName').value.trim()
       const text = prompt === item.prompt ? item.text : artistTags(prompt) || prompt
-      await save({...item,name:name === label(item) ? item.name : name,category:$('artistCategory').value,
+      await save({...item,name,category:$('artistCategory').value,
         favorite:$('artistStar').checked,prompt,text,negative:$('artistNegative').value,characters})
       editor.close()
       notify(t('saved'))
@@ -408,11 +496,11 @@ export function initArtists({apply,notify,exportJSON}) {
     editor.showModal()
   }
   $('artistNew').onclick = () => edit({name:'',category:categories.includes(filter) ? filter : 'artist',
-    plate:items.length % studies.length,prompt:'',negative:'',characters:[],favorite:filter === 'favorites'})
+    prompt:'',negative:'',characters:[],favorite:filter === 'favorites'})
 
-  async function saveGallery({title,thumb,params}) {
+  async function saveGallery({id,title,thumb,params}) {
     const {prompt = '',negative = '',characters = []} = params
-    const item = {name:title,category:'artist',plate:0,cover:await asDataUrl(thumb),
+    const item = {name:title,category:'artist',galleryId:id,cover:await asDataUrl(thumb),
       prompt,text:artistTags(prompt) || prompt,negative,characters,favorite:true}
     if (!prompt.trim()) {
       edit(item)
@@ -436,12 +524,12 @@ export function initArtists({apply,notify,exportJSON}) {
       return
     }
     await ready
-    const key = ({name,prompt,negative,characters}) => JSON.stringify([name,prompt,negative,characters])
-    const known = new Set(items.map(key))
+    const known = new Set(items.map(signature))
+    const sources = new Set(items.flatMap(sourceKeys))
     const added = rows.filter(row => {
-      const signature = key(row)
-      if (known.has(signature)) return false
-      known.add(signature)
+      if (known.has(signature(row)) || sourceKeys(row).some(key => sources.has(key))) return false
+      known.add(signature(row))
+      for (const key of sourceKeys(row)) sources.add(key)
       return true
     })
     if (added.length) {
@@ -459,13 +547,14 @@ export function initArtists({apply,notify,exportJSON}) {
   }
   $('artistExport').onclick = async () => {
     await ready
-    await exportJSON(JSON.stringify(items.map(({id,...entry}) => entry),null,2),'SHANG-styles.json')
+    await exportJSON(JSON.stringify(items.map(({id,galleryId,...entry}) => entry),null,2),'SHANG-styles.json')
   }
 
   function fill(item,mode) {
-    const data = {name:label(item),prompt:item.prompt,text:item.text,negative:item.negative,characters:item.characters}
+    const data = {name:item.name,prompt:item.prompt,text:item.text,negative:item.negative,characters:item.characters,cover:item.cover}
     if (mode === 'ai') return apply(data,'ai')
     draft.querySelector('h2').textContent = data.name
+    dialogCover(draft,item,'artistDraftCover')
     draft.querySelector('p').textContent = data.text
     $('artistFull').hidden = !(data.prompt !== data.text || data.negative || data.characters.length)
     for (const [id,key] of [['artistAppend','append'],['artistReplace','replace'],['artistFull','full']]) {
@@ -488,19 +577,56 @@ export function initArtists({apply,notify,exportJSON}) {
     if (item) {
       item.cover = cover
       const button = grid.querySelector('[data-artist-id="' + id + '"]')
-      if (button) showCover(button,cover)
+      if (button) button.before(coverButton(item))
     }
   }
 
+  function syncCodex(done) {
+    // Only public gallery keys and UI labels may cross into the remote WebView.
+    window.ShangAndroid?.syncCodexState?.(JSON.stringify({
+      keys:items.flatMap(sourceKeys), done,
+      save:ui('codexSave'), saved:ui('codexSaved'), draft:ui('codexDraft'),
+      badge:ui('codexBadge'), badgeSaved:ui('codexBadgeSaved')
+    }))
+  }
+  const saving = new Map()
   async function pickQuicktag(input,action) {
+    await ready
+    if (action === 'save' && input.url) {
+      const key = sourceKey(input.url)
+      if (items.some(row => sourceKeys(row).includes(key))) return ui('codexSaved')
+    }
     const pick = await resolveQuicktag(input)
     const [item] = importRecords({...pick,favorite:true})
-    if (action === 'ai') fill(item,'ai')
-    else {
-      const id = await save(item)
-      if (pick.preview) attachCover(id,pick.preview).catch(() => notify(t('noCover')))
+    if (action === 'draft') {
+      apply(item,'full')
+      return ui('codexFilled')
     }
-    return t(pick.unverified ? 'unverified' : action === 'ai' ? 'attached' : 'collected')
+    const key = item.sourceKey || signature(item)
+    const existing = items.find(row => item.sourceKey
+      ? sourceKeys(row).some(value => sourceKeys(item).includes(value))
+      : signature(row) === key)
+    if (action === 'ai') {
+      if (pick.preview) {
+        try {
+          item.cover = existing?.cover || await quicktagThumbnail(pick.preview)
+        } catch {
+          fill(item,'ai')
+          return ui('codexTextOnly')
+        }
+      }
+      fill(item,'ai')
+    } else {
+      if (existing) return ui('codexSaved')
+      if (saving.has(key)) return saving.get(key)
+      const task = save(item).then(id => {
+        if (pick.preview) attachCover(id,pick.preview).catch(() => notify(t('noCover')))
+        return t(pick.unverified ? 'unverified' : 'collected')
+      }).finally(() => saving.delete(key))
+      saving.set(key,task)
+      return task
+    }
+    return t(pick.unverified ? 'unverified' : 'attached')
   }
 
   const paste = $('quicktagPaste')
@@ -511,8 +637,15 @@ export function initArtists({apply,notify,exportJSON}) {
     paste.hidden = false
     sheet.showModal()
   }
-  $('openQuicktagBtn').onclick = $('quicktagShortcut').onclick = () => {
-    if (window.ShangAndroid?.openCodexBrowser) window.ShangAndroid.openCodexBrowser(SITE_URL)
+  function openCodex() {
+    syncCodex()
+    window.ShangAndroid.openCodexBrowser(SITE_URL)
+  }
+  $('openQuicktagBtn').onclick = $('quicktagShortcut').onclick = async () => {
+    if (window.ShangAndroid?.openCodexBrowser) {
+      await ready
+      openCodex()
+    }
     else openSheet()
   }
   $('quicktagBack').onclick = () => {
@@ -525,7 +658,7 @@ export function initArtists({apply,notify,exportJSON}) {
     if (window.ShangAndroid?.openCodexBrowser) {
       event.preventDefault()
       sheet.close()
-      window.ShangAndroid.openCodexBrowser(SITE_URL)
+      openCodex()
     }
   }
   window.__shangCodexReturn = () => {
@@ -546,7 +679,7 @@ export function initArtists({apply,notify,exportJSON}) {
     }
     if (!text?.trim()) return notify(t('pasteManually'))
     text = text.trim()
-    // Validate links locally. Only Save or AI may perform a catalog lookup.
+    // Validate links locally. Look up the catalog only on an explicit action.
     try {
       if (/^\{\s*"/.test(text)) {
         const entry = JSON.parse(text)
@@ -561,19 +694,20 @@ export function initArtists({apply,notify,exportJSON}) {
   window.__shangCodexPick = async json => {
     let message
     const pick = JSON.parse(json)
-    if (pick.action === 'ai') notify(t('reading'))
+    if (pick.action !== 'save') notify(t('reading'))
     try {
-      if (!['save','ai'].includes(pick.action)) throw new Error('Invalid QuickTag action')
+      if (!['save','ai','draft'].includes(pick.action)) throw new Error('Invalid QuickTag action')
       message = await pickQuicktag(pick,pick.action)
     } catch {
       message = t('noEntry')
     }
+    if (pick.action === 'save') syncCodex(pick.url || '')
     if (pick.action === 'save' && window.ShangAndroid?.showCodexToast) window.ShangAndroid.showCodexToast(message)
     else notify(message)
   }
-  for (const [id,action] of [['quicktagSave','save'],['quicktagAI','ai']]) {
+  for (const [id,action] of [['quicktagSave','save'],['quicktagAI','ai'],['quicktagDraft','draft']]) {
     $(id).onclick = async () => {
-      $('quicktagSave').disabled = $('quicktagAI').disabled = true
+      $('quicktagSave').disabled = $('quicktagAI').disabled = $('quicktagDraft').disabled = true
       notify(t('reading'))
       try {
         const message = await pickQuicktag($('quicktagInput').value,action)
@@ -583,7 +717,7 @@ export function initArtists({apply,notify,exportJSON}) {
       } catch {
         notify(t('noEntry'))
       } finally {
-        $('quicktagSave').disabled = $('quicktagAI').disabled = false
+        $('quicktagSave').disabled = $('quicktagAI').disabled = $('quicktagDraft').disabled = false
       }
     }
   }
@@ -631,21 +765,26 @@ export function initArtists({apply,notify,exportJSON}) {
     $('mixPreview').value = parts.join(', ')
   }
   function drawSlots() {
-    $('mixCount').value = slots.length
+    choices($('mixCount'),t('count'),[2,3,4,5].map(n => [n,n + ' ' + t('count')]),slots.length,resize)
     const fragment = document.createDocumentFragment()
     for (const [i,slot] of slots.entries()) {
       const line = document.createElement('div')
       line.className = 'mix-slot'
-      const select = document.createElement('select')
-      select.setAttribute('aria-label',t('mixer') + ' ' + (i + 1))
-      for (const item of items) select.add(new Option(label(item),item.id,false,item.id === slot.id))
-      select.onchange = () => { slot.id = +select.value; preview() }
+      const group = document.createElement('div')
+      const selected = items.find(item => item.id === slot.id)
+      const ordered = [selected,...items.filter(item => item !== selected)]
+      choices(group,t('mixer') + ' ' + (i + 1),ordered.map(item => [item.id,item.name]),slot.id,id => {
+        slot.id = id
+        preview()
+      })
       const weight = document.createElement('input')
       Object.assign(weight,{type:'range',min:0.1,max:2.5,step:0.01,value:slot.weight})
+      paintRange(weight)
       weight.setAttribute('aria-label',t('weight') + ' ' + (i + 1))
       const value = document.createElement('output')
       value.value = slot.weight.toFixed(2)
       weight.oninput = () => {
+        paintRange(weight)
         slot.weight = weight.valueAsNumber
         value.value = slot.weight.toFixed(2)
         preview()
@@ -654,15 +793,15 @@ export function initArtists({apply,notify,exportJSON}) {
       lock.className = 'mix-lock'
       lock.setAttribute('aria-pressed',slot.locked)
       lock.onclick = () => { slot.locked = !slot.locked; drawSlots() }
-      select.disabled = weight.disabled = slot.locked
-      line.append(select,weight,value,lock)
+      if (slot.locked) for (const node of group.children) node.disabled = true
+      weight.disabled = slot.locked
+      line.append(group,weight,value,lock)
       fragment.append(line)
     }
     $('mixSlots').replaceChildren(fragment)
     preview()
   }
   $('artistMixer').onclick = () => setMixer(board.hidden)
-  $('mixCount').onchange = e => resize(+e.target.value)
   $('mixBan').onchange = preview
   $('mixShuffle').onclick = () => {
     const exclude = new Set(slots.filter(s => s.locked).map(s => s.id))
@@ -681,7 +820,7 @@ export function initArtists({apply,notify,exportJSON}) {
   function mix() {
     const prompt = $('mixPreview').value
     const first = items.find(row => row.id === slots[0].id)
-    return {name:'Mix · ' + label(first) + ' × ' + slots.length,category:'style',plate:first.plate,cover:first.cover,
+    return {name:'Mix · ' + first.name + ' × ' + slots.length,category:'style',cover:first.cover,
       prompt,text:prompt,negative:'',characters:[],favorite:true}
   }
   $('mixAI').onclick = () => fill(mix(),'ai')

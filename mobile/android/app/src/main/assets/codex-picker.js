@@ -1,60 +1,132 @@
 // Evaluated only in the top document of the isolated QuickTag WebView.
-({ nonce, origin, dark, back, save, saving, ai, toggle }) => {
+({ nonce, origin, dark, back, saving, ai, toggle, state }) => {
   if (top !== window || location.origin !== origin || document.getElementById('shangCodexBar')) return
   const sample = /^https:\/\/(?:assets\.quicktagcloud\.com\/(?:images|cards|originals)\/[\w-]{1,80}\/[\w.-]{1,160}|(?:novelai-strings\.quicktagcloud\.com\/community\/(?:img|protected-img)|novelai\.quicktagcloud\.com\/r2\/community\/(?:img|protected-img))\/[\w-]+\/[\w.-]+|prompt-vault-gallery\.pages\.dev\/images\/[\w-]{1,160}|pub-a66b6b5ffa0d44a89eb7dd6fa1070b58\.r2\.dev\/images\/strings\/[\w.-]+)\.(?:jpe?g|png|webp)(?:\?[^#\s]*)?$/
   const zoom = '[data-zoom],[aria-label*="放大"],[aria-label*="zoom" i],[title*="放大"],[title*="zoom" i],button[class*="zoom" i],.zoom-btn'
   const entry = '[data-artist],[data-prompt],[data-positive],[data-tags],[data-tag],[role="option"],.tag,.tag-item,code'
+  const { save, saved, draft, badge, badgeSaved } = state
+  let keys = new Set(state.keys)
+  const pending = new Set()
+  let pick, frame = 0
+
+  // Mirrors quicktag-client.js sourceKey after sample has validated the URL.
+  function keyOf(url) {
+    if (!url) return ''
+    const { hostname, pathname } = new URL(url)
+    if (hostname === 'assets.quicktagcloud.com') return 'codex:' + pathname.split('/').slice(2).join('/')
+    if (hostname === 'prompt-vault-gallery.pages.dev') return 'external:' + pathname.slice(1)
+    return 'community:' + pathname.replace(/^\/(?:r2\/)?community\/(?:protected-)?img\/|^\/images\//,'')
+      .replace(/(?:\.(?:preview-q80|orig))?\.(?:webp|png|jpe?g)$/i,'')
+  }
+  const cardSelector = 'article,figure,[data-entry],.card,.entry,li'
+  function imageUrl(image, el = image) {
+    return [image?.currentSrc, image?.src, image?.dataset.src, image?.dataset.original, el.closest('a')?.href]
+      .find(src => sample.test(src)) || ''
+  }
+  function read(el, image, url) {
+    const word = el.closest(entry)
+    const card = image?.closest(cardSelector) || el.closest(cardSelector) || word
+    const data = { ...card?.dataset, ...word?.dataset, ...image?.dataset }
+    let characters = []
+    const roles = data.characters || data.characterPrompts
+    if (roles) {
+      try {
+        characters = JSON.parse(roles)
+      } catch (error) {
+        console.warn('Invalid QuickTag character data', error.message)
+      }
+    }
+    return {
+      url, title: data.title || image?.alt || card?.querySelector('figcaption,h2,h3')?.textContent.trim() || '',
+      artist: data.artist || '', negative: data.negative || data.uc || '', characters,
+      prompt: data.rawTag || data.prompt || data.positive || data.tags || data.tag || (!url && !data.artist ? word.textContent.trim() : '')
+    }
+  }
+  function send(action, selection) {
+    const key = keyOf(selection.url)
+    if (action === 'save') {
+      if (keys.has(key) || pending.has(key)) return
+      pending.add(key)
+    }
+    window.ShangCodex.sendPick(JSON.stringify({ nonce, action, ...selection }))
+    refresh()
+  }
+  window.__shangCodexSync = ({ keys: current, done }) => {
+    keys = new Set(current)
+    pending.delete(keyOf(done))
+    refresh()
+  }
+
   const host = document.createElement('div')
   host.id = 'shangCodexBar'
   host.style.cssText = 'all:initial;position:fixed;z-index:2147483646;bottom:12px;left:50%;transform:translateX(-50%);pointer-events:none;display:flex;gap:6px;width:max-content;max-width:calc(100vw - 12px);flex-wrap:wrap;justify-content:center;align-items:center'
   const bar = host.attachShadow({ mode: 'open' })
-  document.documentElement.append(host)
-  let pick, savingTimer
+  // Anchor badges to the visible image rectangles, not recycled card containers.
+  // A separate layer avoids modifying the site's layout or nesting buttons in links.
+  const layer = document.createElement('div')
+  layer.id = 'shangCodexBadges'
+  layer.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483645;pointer-events:none'
+  const corners = layer.attachShadow({ mode:'open' })
+  document.documentElement.append(layer,host)
+
+  const surface = dark ? '#201C18' : '#FFFDF9'
+  const ink = dark ? '#F4EFE7' : '#1E1A17'
+  const primary = dark ? '#F2EAE0' : '#231D18'
+  const inverse = dark ? '#161310' : '#FFFFFF'
+  const shadow = '0 1px 2px #231D181C,0 5px 18px #231D1826'
   function collapse(collapsed) {
-    favorite.hidden = fill.hidden = collapsed || !pick
+    favorite.hidden = fill.hidden = apply.hidden = collapsed || !pick
     close.hidden = collapsed
     fold.setAttribute('aria-expanded', String(!collapsed))
     arrow.style.display = collapsed ? 'none' : 'inline'
-    fold.style.background = collapsed ? 'radial-gradient(circle,#fff 3px,#141416 4px 10px,#fff9 11px,transparent 12px)' : foldColor
+    fold.style.background = collapsed ? 'radial-gradient(circle,#FFFDF9 3px,#96642D 4px 10px,#FFFDF999 11px,transparent 12px)' : surface
     fold.style.boxShadow = collapsed ? 'none' : shadow
-    fold.style.borderColor = collapsed ? 'transparent' : '#8882'
-    place()
+    fold.style.borderColor = collapsed ? 'transparent' : '#C291524D'
+    refresh()
   }
-  const shadow = '0 1px 2px #0001,0 6px 20px #0002'
-  function button(action, label) {
+  function button(action, label, image) {
     const node = document.createElement('button')
     node.type = 'button'
     node.dataset.action = action
     node.textContent = label
-    node.style.cssText = 'pointer-events:auto;touch-action:manipulation;min-width:44px;height:44px;padding:0 clamp(5px,9vw - 24px,14px);border-radius:24px;white-space:nowrap;font:600 13px system-ui;border:1px solid #8882'
+    node.style.cssText = 'pointer-events:auto;touch-action:manipulation;min-width:44px;height:44px;padding:0 11px;border-radius:24px;white-space:nowrap;font:600 13px system-ui;border:1px solid #C291524D'
     node.style.boxShadow = shadow
-    const primary = action === 'save' || action === 'back'
-    node.style.background = primary ? (dark ? '#F5F5F7' : '#141416') : (dark ? '#121216' : '#FFFFFF')
-    node.style.color = primary ? (dark ? '#09090B' : '#FFFFFF') : (dark ? '#F5F5F7' : '#111113')
+    node.style.background = action === 'back' ? primary : surface
+    node.style.color = action === 'back' ? inverse : ink
     node.addEventListener('click', event => {
+      event.preventDefault()
       event.stopPropagation()
       if (!event.isTrusted) return
+      if (image) {
+        const url = imageUrl(image)
+        if (url && keyOf(url) === node.dataset.key) send('save', read(image,image,url))
+        return
+      }
       if (action === 'toggle') return collapse(!close.hidden)
       if (action === 'back') return window.ShangCodex.closeBrowser(nonce)
-      window.ShangCodex.sendPick(JSON.stringify({ nonce, action, ...pick }))
-      if (action === 'save') {
-        clearTimeout(savingTimer)
-        favorite.textContent = saving
-        place()
-        savingTimer = setTimeout(() => {
-          favorite.textContent = save
-          place()
-        }, 1200)
-      }
+      send(action, pick)
     })
-    bar.append(node)
+    if (image) {
+      node.style.cssText += ';position:absolute;height:40px;padding:0;font-size:12px'
+      corners.append(node)
+    } else bar.append(node)
     return node
+  }
+  function mark(node,key,small) {
+    const collected = keys.has(key)
+    const busy = pending.has(key)
+    node.dataset.key = key
+    node.setAttribute('aria-pressed',String(collected))
+    node.setAttribute('aria-busy',String(busy))
+    node.textContent = collected ? (small ? badgeSaved : saved) : busy ? (small ? '…' : saving) : (small ? badge : save)
+    node.style.background = collected ? '#F2CF93' : small ? surface : primary
+    node.style.color = collected ? '#4E3012' : small ? (dark ? '#D7A764' : '#96642D') : inverse
   }
   const favorite = button('save', save)
   const fill = button('ai', ai)
+  const apply = button('draft', draft)
   const close = button('back', back)
   const fold = button('toggle', '')
-  const foldColor = fold.style.background
   fold.style.padding = '0'
   fold.setAttribute('aria-label', toggle)
   const ns = 'http://www.w3.org/2000/svg'
@@ -69,82 +141,119 @@
   arrow.append(path)
   fold.append(arrow)
 
-  // Keep blank spaces touch-through. Move the buttons above a nearby zoom control,
-  // including controls inserted by a gallery lightbox after the original tap.
-  let frame = 0
   const visible = new Set()
+  const badges = new Map()
   const observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
-      if (isIntersecting) visible.add(target)
+      if (isIntersecting && target.isConnected) visible.add(target)
       else visible.delete(target)
     }
     place()
   })
+  function refresh() {
+    if (pick) mark(favorite,keyOf(pick.url),false)
+    for (const node of badges.values()) mark(node,node.dataset.key,true)
+    place()
+  }
   function place() {
-    if (frame) return
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      const rect = host.getBoundingClientRect()
-      let bottom = 12
-      const boxes = [...visible].map(node => node.getBoundingClientRect())
-        .filter(r => r.width && r.height <= 88 && r.right > rect.left && r.left < rect.right)
-        .sort((a,b) => b.bottom - a.bottom)
-      for (const r of boxes) {
-        const y = innerHeight - bottom
-        if (r.top < y && r.bottom > y - rect.height) bottom = innerHeight - r.top + 6
+    if (!frame) frame = requestAnimationFrame(layout)
+  }
+  function layout() {
+    frame = 0
+    // A native modal is painted above even the highest fixed z-index.
+    const parent = document.querySelector('dialog[open]') || document.documentElement
+    if (host.parentNode !== parent) parent.append(layer,host)
+    const rect = host.getBoundingClientRect()
+    const controls = [], images = []
+    for (const node of visible) {
+      const r = node.getBoundingClientRect()
+      if (!r.width || !r.height) continue
+      if (node.tagName === 'IMG') images.push([node,r])
+      else if (r.height <= 88) controls.push(r)
+    }
+    // Leave zoom buttons and the spaces between floating controls touchable.
+    let bottom = 12
+    for (const r of controls.sort((a,b) => b.bottom - a.bottom)) {
+      const y = innerHeight - bottom
+      if (r.right > rect.left && r.left < rect.right && r.top < y && r.bottom > y - rect.height) {
+        bottom = innerHeight - r.top + 6
       }
-      host.style.bottom = bottom + 'px'
-    })
+    }
+    host.style.bottom = bottom + 'px'
+    controls.push(host.getBoundingClientRect())
+    const live = new Map()
+    for (const [image,r] of images) {
+      const url = imageUrl(image)
+      if (!url) continue
+      const width = Math.min(68,r.width-6)
+      const left = Math.max(0,r.left) + 3, right = Math.min(innerWidth,r.right) - width - 3
+      const top = Math.max(0,r.top) + 3, base = Math.min(innerHeight,r.bottom) - 43
+      if (width < 56 || left > right || top > base) continue
+      const pos = [[right,top],[right,base],[left,top],[left,base]].find(([x,y]) =>
+        !controls.some(b => b.left < x+width && b.right > x && b.bottom > y && b.top < y+40) &&
+        document.elementsFromPoint(x+width/2,y+20).find(el => el.tagName === 'IMG') === image)
+      if (!pos) continue
+      const [x,y] = pos
+      controls.push({left:x,top:y,right:x+width,bottom:y+40})
+      live.set(image,{x,y,width,key:keyOf(url)})
+    }
+    // Do all hit testing before inserting or moving any badges.
+    for (const [image,{x,y,width,key}] of live) {
+      const node = badges.get(image) || button('badge',badge,image)
+      if (node.dataset.key !== key) mark(node,key,true)
+      node.style.width = width + 'px'
+      node.style.left = x + 'px'
+      node.style.top = y + 'px'
+      badges.set(image,node)
+    }
+    for (const [image,node] of badges) {
+      if (!live.has(image)) {
+        node.remove()
+        badges.delete(image)
+      }
+    }
   }
   document.addEventListener('scroll', place, { capture: true, passive: true })
+  document.addEventListener('load', place, true)
   window.addEventListener('resize', place)
+  const targets = 'img,' + zoom
   function watch(node) {
-    if (node.isConnected) observer.observe(node)
-    else {
+    if (node.isConnected && node.matches(targets)) {
+      observer.observe(node)
+      const r = node.getBoundingClientRect()
+      if (r.width && r.height && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) {
+        visible.add(node)
+      }
+    } else {
       observer.unobserve(node)
       visible.delete(node)
     }
   }
-  for (const node of document.querySelectorAll(zoom)) watch(node)
+  for (const node of document.querySelectorAll(targets)) watch(node)
   new MutationObserver(changes => {
     for (const change of changes) {
+      if (change.type === 'attributes') watch(change.target)
       for (const node of [...change.addedNodes, ...change.removedNodes]) {
         if (node.nodeType !== Node.ELEMENT_NODE) continue
-        if (node.matches(zoom)) watch(node)
-        for (const child of node.querySelectorAll(zoom)) watch(child)
+        if (node.matches(targets)) watch(node)
+        for (const child of node.querySelectorAll(targets)) watch(child)
       }
     }
     place()
-  }).observe(document.documentElement, { childList: true, subtree: true })
+  }).observe(document.documentElement, { childList:true, subtree:true,
+    attributeFilter:['src','srcset','data-src','data-original','data-zoom','aria-label','title','href','open'] })
   collapse(false)
 
   document.addEventListener('click', event => {
     const el = event.target
-    if (!event.isTrusted || el === host || (el.tagName !== 'IMG' && el.closest(zoom))) return
+    if (!event.isTrusted || el === host || el === layer || (el.tagName !== 'IMG' && el.closest(zoom))) return
     const word = el.closest(entry)
-    const card = el.closest('article,figure,[data-entry],.card,.entry,li') || word
     const image = el.closest('img') ||
       document.elementsFromPoint(event.clientX,event.clientY).find(node => node.tagName === 'IMG') ||
-      card?.querySelector('img')
-    const url = [image?.currentSrc, image?.src, image?.dataset.src, el.closest('a')?.href]
-      .find(src => sample.test(src)) || ''
+      (el.closest(cardSelector) || word)?.querySelector('img')
+    const url = imageUrl(image,el)
     if (!url && !word) return
-    const data = { ...card?.dataset, ...word?.dataset, ...image?.dataset }
-    let characters = []
-    if (data.characters) {
-      try {
-        characters = JSON.parse(data.characters)
-      } catch (error) {
-        console.warn('Invalid QuickTag character data', error.message)
-      }
-    }
-    pick = {
-      url, title: data.title || image?.alt || card?.querySelector('figcaption,h2,h3')?.textContent.trim() || '',
-      artist: data.artist || '', negative: data.negative || data.uc || '', characters,
-      prompt: data.prompt || data.positive || data.tags || data.tag || (!url && !data.artist ? word.textContent.trim() : '')
-    }
-    clearTimeout(savingTimer)
-    favorite.textContent = save
+    pick = read(el,image,url)
     collapse(false)
   }, true)
 }

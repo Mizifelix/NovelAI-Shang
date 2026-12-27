@@ -1,15 +1,18 @@
 const database = new Promise((resolve, reject) => {
-  const open = indexedDB.open('NovelAI-Shang', 2)
+  const open = indexedDB.open('NovelAI-Shang', 3)
   open.onupgradeneeded = event => {
     const db = open.result
     const images = event.oldVersion === 0
       ? db.createObjectStore('images', { keyPath:'id', autoIncrement:true })
       : open.transaction.objectStore('images')
-    const blobs = db.createObjectStore('blobs', { keyPath:'id' })
-    images.createIndex('folder', 'folder')
-    images.createIndex('legacyThumb', 'legacyThumb')
+    if (event.oldVersion < 2) {
+      db.createObjectStore('blobs', { keyPath:'id' })
+      images.createIndex('folder', 'folder')
+      images.createIndex('legacyThumb', 'legacyThumb')
+    }
     if (event.oldVersion === 1) {
       // Move one PNG at a time, in the same atomic upgrade as its metadata.
+      const blobs = open.transaction.objectStore('blobs')
       const request = images.openCursor()
       request.onsuccess = () => {
         const cursor = request.result
@@ -19,6 +22,17 @@ const database = new Promise((resolve, reject) => {
         cursor.update({ ...record, legacyThumb:1 })
         cursor.continue()
       }
+    }
+    // The ID breaks title ties at page boundaries. Backfill folder names from
+    // the v2 index, without loading thumbnails or copying original PNGs.
+    images.createIndex('title', ['title','id'])
+    const folders = db.createObjectStore('folders')
+    const names = images.index('folder').openKeyCursor(IDBKeyRange.lowerBound('',true),'nextunique')
+    names.onsuccess = () => {
+      const cursor = names.result
+      if (!cursor) return
+      folders.add(cursor.key,cursor.key)
+      cursor.continue()
     }
   }
   open.onerror = () => reject(open.error)
@@ -33,7 +47,7 @@ async function run(stores, mode, action) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(stores, mode)
     const req = action(tx)
-    tx.oncomplete = () => resolve(req.result)
+    tx.oncomplete = () => resolve(req?.result)
     tx.onabort = () => reject(tx.error)
   })
 }
@@ -91,35 +105,102 @@ export async function addImage(blob, title, params) {
   return record
 }
 
-export const saveImage = record => run('images', 'readwrite', tx => tx.objectStore('images').put(record))
-export async function deleteImage(id) {
-  await run(both, 'readwrite', tx => {
-    tx.objectStore('blobs').delete(id)
-    return tx.objectStore('images').delete(id)
+const catalog = ['images','folders']
+export const saveImage = record => run(catalog, 'readwrite', tx => {
+  if (record.folder) tx.objectStore('folders').put(record.folder,record.folder)
+  return tx.objectStore('images').put(record)
+})
+export const getImage = id => run('images', 'readonly', tx => tx.objectStore('images').get(id))
+export const deleteImage = id => batchImages([id],{delete:true})
+
+export async function batchImages(ids,changes) {
+  if (changes.delete) {
+    await run(both, 'readwrite', tx => {
+      const images = tx.objectStore('images'), blobs = tx.objectStore('blobs')
+      for (const id of ids) {
+        images.delete(id)
+        blobs.delete(id)
+      }
+    })
+    for (const id of ids) evict(id)
+    return
+  }
+  await run(catalog, 'readwrite', tx => {
+    const images = tx.objectStore('images')
+    if (changes.folder) tx.objectStore('folders').put(changes.folder,changes.folder)
+    for (const id of ids) {
+      const read = images.get(id)
+      read.onsuccess = () => {
+        if (read.result) images.put({...read.result,...changes})
+      }
+    }
   })
-  evict(id)
+}
+
+export const createFolder = name => run('folders', 'readwrite', tx => tx.objectStore('folders').add(name,name))
+
+// A rename, a merge and a label removal differ only in the destination.
+// Commit the catalog entry and all its image labels in a single transaction.
+export function changeFolder(from,to) {
+  return run(catalog, 'readwrite', tx => {
+    const folders = tx.objectStore('folders')
+    folders.delete(from)
+    if (to) folders.put(to,to)
+    const rows = tx.objectStore('images').index('folder').openCursor(from)
+    rows.onsuccess = () => {
+      const cursor = rows.result
+      if (!cursor) return
+      cursor.update({...cursor.value,folder:to})
+      cursor.continue()
+    }
+  })
 }
 
 export async function listFolders() {
-  const folders = []
-  await run('images', 'readonly', tx => {
-    const keys = tx.objectStore('images').index('folder').openKeyCursor(IDBKeyRange.lowerBound('', true), 'nextunique')
+  const counts = new Map([['',0],[null,0]])
+  await run(catalog, 'readonly', tx => {
+    const images = tx.objectStore('images')
+    const index = images.index('folder')
+    const total = images.count()
+    total.onsuccess = () => counts.set('',total.result)
+    const unfiled = index.count('')
+    unfiled.onsuccess = () => counts.set(null,unfiled.result)
+    const keys = tx.objectStore('folders').getAllKeys()
     keys.onsuccess = () => {
-      if (!keys.result) return
-      folders.push(keys.result.key)
-      keys.result.continue()
+      for (const name of keys.result) {
+        const count = index.count(name)
+        count.onsuccess = () => counts.set(name,count.result)
+      }
     }
-    return keys
   })
-  return folders
+  return counts
 }
 
-export async function listImages({ before, after, limit, matches } = {}) {
+export async function matchingIds(matches) {
+  const ids = []
+  await run('images', 'readonly', tx => {
+    const rows = tx.objectStore('images').openCursor()
+    rows.onsuccess = () => {
+      const cursor = rows.result
+      if (!cursor) return
+      if (matches(cursor.value)) ids.push(cursor.primaryKey)
+      cursor.continue()
+    }
+  })
+  return ids
+}
+
+export async function listImages({ before, after, sort = 'latest', cursor:anchor, limit, matches } = {}) {
   const rows = []
   await run('images', 'readonly', tx => {
-    const range = after !== undefined ? IDBKeyRange.lowerBound(after, true)
-      : before === undefined ? null : IDBKeyRange.upperBound(before, true)
-    const request = tx.objectStore('images').openCursor(range, after !== undefined ? 'next' : 'prev')
+    const images = tx.objectStore('images')
+    const byName = sort === 'name'
+    const ascending = byName || sort === 'oldest' || after !== undefined
+    const key = byName && anchor ? [anchor.title,anchor.id] : anchor?.id ?? after ?? before
+    const range = key === undefined ? null
+      : ascending ? IDBKeyRange.lowerBound(key,true) : IDBKeyRange.upperBound(key,true)
+    const source = byName ? images.index('title') : images
+    const request = source.openCursor(range, ascending ? 'next' : 'prev')
     request.onsuccess = () => {
       const cursor = request.result
       if (!cursor) return

@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.142"
+        version = "2.0.143"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200142", "versionName": f'"{version}"',
+            "versionCode": "200143", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -64,8 +64,13 @@ class AndroidProject(unittest.TestCase):
         web = MOBILE / "web"
         for filename in ("index.html", "style.css", "app.js", "novelai-client.js", "tag-chips.js", "tag-lexicon.js",
                          "ai-client.js", "model-switcher.js", "gallery-store.js", "png-meta.js", "http.js",
-                         "artist-store.js", "reference-store.js", "gestures.js", "icons.js", "quicktag-client.js"):
+                         "artist-store.js", "reference-store.js", "gestures.js", "icons.js", "quicktag-client.js",
+                         "send-filter.js", "prompt-store.js"):
             self.assertTrue((web / filename).stat().st_size, filename)
+        self.assertFalse((web / "artist-plates.svg").exists())
+        for path in web.iterdir():
+            if path.is_file():
+                self.assertNotIn("artist-plates.svg", read(path))
         # A clean checkout has no generated assets. The CI job also compares the APK bytes.
         synced = MAIN / "assets/web"
         if synced.exists():
@@ -94,6 +99,9 @@ class AndroidProject(unittest.TestCase):
         self.assertEqual(activity.get(A + "name"), ".MainActivity")
         self.assertEqual(activity.get(A + "exported"), "true")
         self.assertEqual(activity.get(A + "launchMode"), "singleTask")
+        self.assertNotIn(A + "screenOrientation", activity.attrib)
+        self.assertCountEqual(activity.get(A + "configChanges").split("|"),
+                              ["orientation", "screenSize", "screenLayout", "smallestScreenSize", "keyboardHidden"])
         self.assertEqual(activity.find("intent-filter/action").get(A + "name"), "android.intent.action.MAIN")
         self.assertEqual(activity.find("intent-filter/category").get(A + "name"), "android.intent.category.LAUNCHER")
         link = activity.findall("intent-filter")[1]
@@ -146,6 +154,79 @@ class AndroidProject(unittest.TestCase):
             self.assertIn(entry, source)
         self.assertNotRegex(source, r"file://|allow(?:Universal|File)AccessFromFileURLs\s*=\s*true")
 
+    def test_photo_and_json_pickers(self):
+        source = read(KOTLIN / "MainActivity.kt")
+        for entry in ("registerForActivityResult(ActivityResultContracts.PickVisualMedia())",
+                      "registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia())",
+                      "openSelection(fileChooserParams.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)",
+                      "finishSelection(listOfNotNull(uri), fromPhotoPicker = true)",
+                      "finishSelection(uris, fromPhotoPicker = true)",
+                      "finishSelection(uris, fromPhotoPicker = false)"):
+            self.assertIn(entry, source)
+        choose = source.split("private fun openSelection(", 1)[1].split("\n    }", 1)[0]
+        json, images = choose.split("ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(this) ->")
+        self.assertIn("selectingJson -> picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT)", json)
+        self.assertIn('type = "*/*"', json)
+        self.assertNotIn("ACTION_OPEN_DOCUMENT", images)
+        for entry in ("PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)",
+                      "if (multiple) photosPicker.launch(request) else photoPicker.launch(request)",
+                      "Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)",
+                      'setDataAndType(data, "image/*")', "putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)"):
+            self.assertIn(entry, images)
+        result = source.split("private fun finishSelection(", 1)[1].split("private fun openSelection(", 1)[0]
+        for entry in ('uri.scheme != "content"', 'host.equals("$packageName.files", ignoreCase = true)',
+                      "selectingJson -> isJsonDocument(uri)", 'startsWith("image/")',
+                      'setOf("application/json", "text/json")', "OpenableColumns.DISPLAY_NAME",
+                      'endsWith(".json", ignoreCase = true)', "if (allowed.isEmpty()) null else allowed.toTypedArray()"):
+            self.assertIn(entry, result)
+        self.assertLess(result.index('uri.scheme != "content"'), result.index("fromPhotoPicker -> true"))
+        self.assertLess(result.index('$packageName.files'), result.index("fromPhotoPicker -> true"))
+
+    def test_http_body_and_diagnostics(self):
+        source = read(KOTLIN / "ShangBridge.kt")
+        method = source.split("fun httpRequest(", 1)[1].split("fun cancelRequest(", 1)[0]
+        for entry in ('key.equals("Content-Type", ignoreCase = true)', "mediaType = value.toMediaType()",
+                      "body?.toRequestBody(mediaType)", "!it.isSuccessful -> it.peekBody(16384L).string()",
+                      "binary -> Base64.encodeToString(content.bytes(), Base64.NO_WRAP)"):
+            self.assertIn(entry, method)
+        self.assertEqual(method.count("networkFailure(e)"), 2)
+        self.assertIn(".readTimeout(5, TimeUnit.MINUTES)", source)
+        self.assertIn(".writeTimeout(2, TimeUnit.MINUTES)", source)
+        diagnosis = source.split("private fun networkFailure(", 1)[1].split("\n    }", 1)[0]
+        for entry in ("SocketTimeoutException", "UnknownHostException", "ConnectException", "SSLException",
+                      "SocketException", "EOFException", "error.javaClass.simpleName"):
+            self.assertIn(entry, diagnosis)
+        self.assertNotRegex(diagnosis, r"error\.(?:message|localizedMessage|toString)")
+
+    def test_mobile_network_routes_and_retry_budget(self):
+        source = read(KOTLIN / "ShangBridge.kt")
+        for entry in (".connectTimeout(45, TimeUnit.SECONDS)", ".connectionPool(ConnectionPool(5, 2, TimeUnit.MINUTES))",
+                      ".retryOnConnectionFailure(false)", ".followRedirects(false)", ".dns(MobileDns)",
+                      "Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }",
+                      ".proxySelector(proxySelector)", "ProxySelector.getDefault()?.select(uri)",
+                      "connectivity.defaultProxy", "Proxy.NO_PROXY", "Proxy(Proxy.Type.HTTP",
+                      "proxy.pacFileUrl", "proxy.exclusionList", "lastProxy.getAndSet(routes)",
+                      "client.connectionPool.evictAll()", "override fun isOneShot() = true"):
+            self.assertIn(entry, source)
+        self.assertNotIn(".retryOnConnectionFailure(true)", source)
+        method = source.split("fun httpRequest(", 1)[1].split("fun cancelRequest(", 1)[0]
+        self.assertIn('if (method == "GET") AtomicInteger(2) else null', method)
+        self.assertIn("remaining.decrementAndGet() < 0", source)
+        self.assertIn("body?.toRequestBody(mediaType)?.let(::SingleUseBody)", method)
+        retry = method.split("private fun failed(", 1)[1].split("override fun onFailure", 1)[0]
+        for check in ("evictConnections()", "getBudget != null && getBudget.get() > 0 && !retried && error.retryable",
+                      "!call.isCanceled() && calls[reqId] === call", "retried = true", "calls[reqId] = retry"):
+            self.assertLess(retry.index(check), retry.index("retry.enqueue(this)"))
+        self.assertEqual(method.count("retry.enqueue("), 1)
+        self.assertIn("response.isSuccessful && (error.retryable || e is ProtocolException)", method)
+        self.assertIn("calls.remove(reqId, call)", method)
+        self.assertIn("failure(error, wireRequest.url.host)", retry)
+        diagnostics = source.split("private fun failure(error: NetworkError", 1)[1].split("private fun respond(", 1)[0]
+        self.assertEqual(re.findall(r'\.put\("(\w+)"', diagnostics), ["error", "errorKind", "host"])
+        for kind in ("offline", "timeout", "dns", "ssl", "refused", "io"):
+            self.assertIn('"' + kind + '"', diagnostics)
+        self.assertNotRegex(diagnostics, r"error\.(?:message|localizedMessage|toString)|\.url|\.headers")
+
     def test_bridge(self):
         source = read(KOTLIN / "ShangBridge.kt")
         methods = re.findall(r"@JavascriptInterface\s+fun (\w+\([^)]*\))", source)
@@ -155,16 +236,20 @@ class AndroidProject(unittest.TestCase):
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
             "shareImageAsync(reqId: String, filename: String, base64Data: String)",
             "exportJsonAsync(reqId: String, filename: String, base64Data: String)",
-            "openCodexBrowser(url: String)", "readCodexClipboard()", "showCodexToast(message: String)",
+            "openCodexBrowser(url: String)", "syncCodexState(json: String)", "readCodexClipboard()", "showCodexToast(message: String)",
             "haptic(kind: String)", "setSystemBars(isDark: Boolean)", "getAppInfo()",
         ])
         haptic = source.split("fun haptic(kind: String)", 1)[1].split("@JavascriptInterface", 1)[0]
-        for entry in ('"tick" -> android.view.HapticFeedbackConstants.CLOCK_TICK',
-                      '"light" -> android.view.HapticFeedbackConstants.KEYBOARD_TAP',
-                      '"confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)',
+        for entry in ('"tick" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)',
+                      "HapticFeedbackConstants.SEGMENT_TICK", "HapticFeedbackConstants.CLOCK_TICK",
+                      '"tap" -> HapticFeedbackConstants.VIRTUAL_KEY', '"light" -> HapticFeedbackConstants.KEYBOARD_TAP',
+                      '"success", "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)',
                       "HapticFeedbackConstants.CONFIRM", "HapticFeedbackConstants.CONTEXT_CLICK",
+                      '"error" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)',
+                      "HapticFeedbackConstants.REJECT", "HapticFeedbackConstants.LONG_PRESS",
                       "webView.post", "webView.performHapticFeedback(feedback)"):
             self.assertIn(entry, haptic)
+        self.assertNotIn("FLAG_IGNORE_", haptic)
         for entry in ("OkHttpClient.Builder()", 'startsWith("https://"', 'startsWith("http://"',
                       ".toHttpUrl()", ".followRedirects(false)", ".connectionPool(ConnectionPool(",
                       '"GET", "POST", "PUT", "DELETE"', "request.header(", '"bodyBase64"', "Charsets.UTF_8",
@@ -174,7 +259,7 @@ class AndroidProject(unittest.TestCase):
                       '"Pictures/NovelAI-Shang/"', "getExternalFilesDir", "MediaScannerConnection.scanFile",
                       'File(activity.cacheDir, "shared")', "FileProvider.getUriForFile", "Intent.ACTION_SEND",
                       "Intent.FLAG_GRANT_READ_URI_PERMISSION", "Intent.createChooser", "isAppearanceLightStatusBars",
-                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#09090B" else "#F6F6F7")',
+                      "isAppearanceLightNavigationBars", 'Color.parseColor(if (isDark) "#12100E" else "#F7F4EE")',
                       'put("standalone", true)', 'put("platform", "android")',
                       'put("version", BuildConfig.VERSION_NAME)', 'put("versionCode", BuildConfig.VERSION_CODE)',
                       'put("sdk", Build.VERSION.SDK_INT)', 'openOutputStream(uri, "wt")', 'createDocument(filename)'):
@@ -189,6 +274,11 @@ class AndroidProject(unittest.TestCase):
                       'if (!isCodexPage(url)) return false', 'showCodex(url, dark)'):
             self.assertIn(entry, bridge)
         activity = read(KOTLIN / "MainActivity.kt")
+        self.assertIn('root.setBackgroundColor(Color.parseColor("#F7F4EE"))', activity)
+        self.assertIn('Color.parseColor(if (dark) "#12100E" else "#F7F4EE")', activity)
+        self.assertIn('window.__shangCodexSync($state)', activity)
+        self.assertIn('options.put("state", codexState)', activity)
+        self.assertIn('webView.post { syncCodex(state) }', bridge)
         self.assertEqual(activity.count('.addJavascriptInterface('), 2)
         self.assertEqual(re.findall(r'@JavascriptInterface\s+fun (\w+)', activity), ["closeBrowser", "sendPick"])
         remote = activity.split("private fun openCodex(", 1)[1]
@@ -209,7 +299,8 @@ class AndroidProject(unittest.TestCase):
         self.assertNotIn('browser.addJavascriptInterface(bridge', remote)
         send = remote.split('fun sendPick(', 1)[1].split('private fun closeCodex()', 1)[0]
         self.assertEqual(send.count('closeCodex()'), 1)
-        self.assertIn('if (pick.getString("action") == "ai") closeCodex()', send)
+        self.assertIn('pick.optString("action") !in setOf("save", "ai", "draft")', send)
+        self.assertIn('if (pick.getString("action") != "save") closeCodex()', send)
         self.assertLess(send.index('closeCodex()'), send.index('window.__shangCodexPick'))
         self.assertLess(activity.index('if (it.canGoBack()) it.goBack() else closeCodex()'),
                         activity.index('window.__shangHandleBack'))
@@ -233,6 +324,8 @@ class AndroidProject(unittest.TestCase):
         picker = read(MAIN / "assets/codex-picker.js")
         for entry in ('location.origin !== origin', 'pointer-events:none', 'pointer-events:auto',
                       'aria-expanded', 'data-zoom', 'event.isTrusted', 'window.ShangCodex.sendPick(',
+                      'shangCodexBadges', 'new IntersectionObserver', 'new MutationObserver',
+                      'window.__shangCodexSync', "button('draft', draft)", 'event.stopPropagation()',
                       'window.ShangCodex.closeBrowser(nonce)'):
             self.assertIn(entry, picker)
         self.assertNotIn('ShangAndroid', picker)

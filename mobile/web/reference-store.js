@@ -1,7 +1,9 @@
 import { getImageBlob, listImages, thumbnail } from './gallery-store.js'
 import { MAX_REFERENCES, REFERENCE_POINTS, supportsReference } from './novelai-client.js'
 import { icon } from './icons.js'
+import { paintRange } from './gestures.js'
 import { asDataUrl } from './http.js'
+import { t as ui } from './i18n.js'
 
 const labels = {
   active:['当前参考','References','適用中の参照'],
@@ -81,7 +83,7 @@ const initial = record => ({
 })
 const original = id => transaction('blobs', 'readonly', tx => tx.objectStore('blobs').get(id))
 
-export function initReferences({ changed, notify, exportJSON }) {
+export function initReferences({ changed, notify, exportJSON, openImages }) {
   const root = $('references')
   root.innerHTML = `
     <article id="refDeck">
@@ -187,6 +189,16 @@ export function initReferences({ changed, notify, exportJSON }) {
     await update(fromGallery(record), { favorite:true })
   }
 
+  async function attachGallery(record) {
+    await pending
+    if (!compatible()) return notify(t('model'))
+    const ref = fromGallery(record)
+    if (catalog.get(ref.id)?.slot) await update(ref,{enabled:true})
+    else if (mounted.length === MAX_REFERENCES) return notify(t('limit'))
+    else await attach(ref)
+    notify(t('attached') + ' · ' + t('rate'))
+  }
+
   function star(row) {
     const button = tool('star', 'star', t(row.favorite ? 'unstar' : 'star'),
       () => edit(() => update(row, { favorite:!row.favorite })))
@@ -194,13 +206,22 @@ export function initReferences({ changed, notify, exportJSON }) {
     return button
   }
 
-  function photo(row) {
+  function photo(row, list, index) {
     if (!urls.has(row.id)) urls.set(row.id, URL.createObjectURL(row.thumb))
     const img = new Image()
     img.src = urls.get(row.id)
     img.alt = row.title
     img.loading = 'lazy'
-    return img
+    const preview = document.createElement('button')
+    preview.dataset.refAction = 'preview'
+    preview.setAttribute('aria-label',ui('expand') + ' · ' + row.title)
+    preview.setAttribute('aria-haspopup','dialog')
+    preview.append(img)
+    preview.onclick = () => openImages(list.map(item => ({
+      title:item.title, thumb:item.thumb,
+      blob:() => catalog.has(item.id) ? original(item.id) : getImageBlob(item.gallery)
+    })),index)
+    return preview
   }
 
   function control(row, field) {
@@ -218,7 +239,10 @@ export function initReferences({ changed, notify, exportJSON }) {
     range.max = 1
     range.step = 0.01
     range.value = row[field]
-    const show = () => output.value = range.valueAsNumber.toFixed(2)
+    const show = () => {
+      paintRange(range)
+      output.value = range.valueAsNumber.toFixed(2)
+    }
     range.oninput = () => {
       show()
       saveSetting(row.id, field, range.valueAsNumber)
@@ -240,25 +264,34 @@ export function initReferences({ changed, notify, exportJSON }) {
     const head = document.createElement('div'), panel = document.createElement('div')
     head.className = 'row ref-menu'
     panel.className = 'ref-panel'
-    const type = document.createElement('select')
-    type.className = 'ref-type'
+    const type = document.createElement('div')
+    type.className = 'ref-type choices'
+    type.setAttribute('role','group')
     type.setAttribute('aria-label', t('type'))
-    for (const key of types) type.add(new Option(t(key), key))
-    type.value = row.type
-    type.oninput = () => saveSetting(row.id, 'type', type.value)
+    for (const key of types) {
+      const button = document.createElement('button')
+      button.dataset.value = key
+      button.textContent = t(key)
+      button.setAttribute('aria-pressed', key === row.type)
+      button.onclick = () => {
+        for (const item of type.children) item.setAttribute('aria-pressed',item === button)
+        saveSetting(row.id, 'type', key)
+      }
+      type.append(button)
+    }
     const toggle = row.enabled ? 'pause' : 'play'
     const pause = tool('pause', toggle, t(toggle), () =>
       edit(() => update(row, { enabled:!row.enabled })))
     const remove = tool('remove', 'close', t('remove'), () => edit(() => update(row, { slot:0 })))
     if (!index) remove.id = 'removeRef'
-    head.append(type, star(row), pause, remove)
-    panel.append(photo(row), control(row, 'strength'), control(row, 'fidelity'))
-    card.append(head, panel)
+    head.append(star(row), pause, remove)
+    panel.append(photo(row,mounted,index), control(row, 'strength'), control(row, 'fidelity'))
+    card.append(head, type, panel)
     return card
   }
 
   const description = row => t(row.type) + ' · ' + row.strength.toFixed(2)
-  function tile(record) {
+  function tile(record, index, list) {
     const row = catalog.get(record.id) || initial(record)
     const card = document.createElement('div')
     card.dataset.refId = row.id
@@ -273,8 +306,8 @@ export function initReferences({ changed, notify, exportJSON }) {
     const title = document.createElement('b'), subtitle = document.createElement('small')
     title.textContent = row.title
     subtitle.textContent = description(row)
-    pick.append(photo(row), badge, title, subtitle)
-    card.append(pick, star(row))
+    pick.append(badge, title, subtitle)
+    card.append(photo(row,list,index), pick, star(row))
     if (source === 'recent') {
       card.append(tool('forget','trash',t('forget'),() => edit(() => update(row, { used:0 }))))
     }
@@ -414,5 +447,5 @@ export function initReferences({ changed, notify, exportJSON }) {
   }
 
   translate()
-  return { ready, saveGallery, translate, refreshGallery, count, payload, syncModel }
+  return { ready, saveGallery, attachGallery, translate, refreshGallery, count, payload, syncModel }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {setTimeout as sleep} from 'node:timers/promises'
-import {parseImageUrl, resolveQuicktag, SITE_URL} from '../web/quicktag-client.js'
+import {parseImageUrl, resolveQuicktag, sourceKey, SITE_URL} from '../web/quicktag-client.js'
 import {withChrome} from './chrome.mjs'
 
 const host = 'https://assets.quicktagcloud.com'
@@ -21,6 +21,61 @@ const files = {
   ]}
 }
 const card = host + '/cards/artist_nai5_personal/sample.webp?v=2'
+
+// Fixed v1 database fixture, independent from the current migration code.
+const legacy = [
+  ['厚涂光影幻想','style','impasto, fantasy illustration, volumetric light, dramatic chiaroscuro, rich brush strokes'],
+  ['透明感水彩','style','watercolor (medium), translucent color, wet-on-wet, soft edges, pastel palette'],
+  ['电影感黄昏','scene','cinematic lighting, sunset, backlighting, long shadows, glowing clouds'],
+  ['赛璐璐清透','style','cel shading, crisp lineart, flat color, clear sky, high contrast'],
+  ['复古胶片柔光','style','retro artstyle, film grain, faded colors, soft focus, light leak'],
+  ['华丽哥特蕾丝','outfit','gothic fashion, layered lace, velvet, ornate embroidery, rose ornament'],
+  ['和风浮世水墨','style','sumi-e, ukiyo-e, ink wash, washi paper texture, muted colors'],
+  ['赛博霓虹夜景','scene','cyberpunk, night city, neon lighting, rainy street, colorful reflections'],
+  ['少年热血网点漫','style','manga (medium), monochrome, screentones, speed lines, dynamic angle'],
+  ['柔光少女漫画风','style','shoujo manga, delicate lineart, soft glow, sparkles, floral border']
+].map(([name,category,prompt],plate) => ({
+  name,category,prompt,plate,text:prompt,negative:'',characters:[],favorite:false
+}))
+
+async function checkUpgrade(rows, expected) {
+  await withChrome(async ({send,url,evalJS,errors}) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+      const req = indexedDB.open('NovelAI-Shang-Artists',1)
+      req.onupgradeneeded = () => {
+        const store = req.result.createObjectStore('artists',{keyPath:'id',autoIncrement:true})
+        for (const row of ${JSON.stringify(rows)}) store.add(row)
+      }
+      req.onsuccess = () => req.result.close()
+    `})
+    await send('Page.navigate',{url})
+    for (let i=0;i<150;i++) {
+      if (await evalJS('document.body?.dataset.ready')) break
+      assert.deepEqual(errors,[])
+      await sleep(20)
+    }
+    const upgraded = await evalJS(`new Promise(done => {
+      const req = indexedDB.open('NovelAI-Shang-Artists')
+      req.onsuccess = () => {
+        const db = req.result
+        const query = db.transaction('artists').objectStore('artists').getAll()
+        query.onsuccess = () => done([db.version,query.result])
+      }
+    })`)
+    assert.deepEqual(upgraded,[2,expected])
+    assert.deepEqual(errors,[])
+  })
+}
+
+test('Artists: v2 removes only pristine v1 styles and retains manual duplicates, saved and edited rows', async () => {
+  const rows = [...legacy,legacy[0],{...legacy[1],name:'My own style'}]
+  await checkUpgrade(rows,rows.slice(10).map((row,i) => ({...row,id:i+11})))
+  const edited = [{favorite:true},{cover:'data:image/webp;base64,AA=='},{negative:'mist'},
+    {characters:[{prompt:'scarf'}]},{text:'edited'},{category:'artist'},{source_key:'codex:album/style.png'},
+    {name:'edited'},{prompt:'new tags'}]
+  const changed = legacy.map((row,i) => ({...row,...edited[i]}))
+  await checkUpgrade(changed,changed.slice(0,9).map((row,i) => ({...row,id:i+1})))
+})
 
 function mockCatalog(t,resources) {
   const calls = []
@@ -67,6 +122,8 @@ test('QuickTag: cards, previews, originals, aliases, moved catalogs and image ov
   assert.equal(picked.characters[0].name,'A')
   assert.equal(picked.characters[0].negative,'hat')
   assert.equal(picked.preview,host + '/images/artist_nai5_personal/sample.jpg')
+  assert.equal(picked.sourceKey,'codex:artist_nai5_personal/sample.jpg')
+  assert.deepEqual(picked.sourceAliases,['codex:artist_nai5_personal/sample.png','codex:artist_nai5_personal/sample.webp'])
   assert.deepEqual(await resolveQuicktag(picked.preview),picked)
   assert.deepEqual(await resolveQuicktag(host + '/originals/artist_nai5_personal/sample.png'),picked)
   assert.equal((await resolveQuicktag(host + '/originals/artist_nai5_personal/plain.png')).prompt,'cover')
@@ -94,6 +151,8 @@ test('QuickTag: approved community album identity and external data; pasted entr
   assert.equal((await resolveQuicktag(JSON.stringify({positive:'ink',characters:[{positive:'scarf'}]}))).characters[0].prompt,'scarf')
   assert.deepEqual(calls,[])
   const url = 'https://novelai-strings.quicktagcloud.com/community/protected-img/album/scene.orig.png'
+  assert.equal(sourceKey(url),sourceKey('https://novelai.quicktagcloud.com/r2/community/img/album/scene.preview-q80.webp?v=2'))
+  assert.notEqual(sourceKey(url),sourceKey(url.replace('album','different')))
   assert.equal((await resolveQuicktag(url)).name,'Record')
   await assert.rejects(resolveQuicktag(url.replace('album','wrong')),/not found/)
   await assert.rejects(resolveQuicktag('https://pub-a66b6b5ffa0d44a89eb7dd6fa1070b58.r2.dev/images/strings/sample.png'))
@@ -116,7 +175,11 @@ async function browserPicks(files,card,site) {
   const read = req => new Promise(resolve => { req.onsuccess = () => resolve(req.result) })
   const db = await read(indexedDB.open('NovelAI-Shang-Artists'))
   const styles = () => read(db.transaction('artists').objectStore('artists').getAll())
+  check(db.version === 2 && !(await styles()).length,'Fresh database has no styles')
+  check(!$('#artistWelcome').hidden && $('#artistWelcome').querySelectorAll('button').length === 3,'Welcome actions')
+  check(!document.querySelector('select'),'No native menus in dynamic editors')
   const sheet = $('#quicktagSheet')
+  click('nav [data-page=write]')
   click('#quicktagShortcut')
   check(sheet.open && $('#quicktagExternal').href === site && sheet.scrollWidth <= sheet.clientWidth,'Browser sheet')
   $('#quicktagInput').value = 'artist:paper, rain'
@@ -132,17 +195,23 @@ async function browserPicks(files,card,site) {
   check(!$('#detachArtist').hidden && $('#artistBadge').textContent === 'Full cast','AI reference attached')
   // A pasted image link uses the browser branch of http.js. No network is allowed.
   const original = window.fetch
-  window.fetch = async url => Response.json(files[url])
+  const canvas = document.createElement('canvas')
+  canvas.width = 960
+  canvas.height = 540
+  const preview = await new Promise(done => canvas.toBlob(done,'image/png'))
+  window.fetch = async url => url.endsWith('.jpg') ? new Response(preview) : Response.json(files[url])
   click('#quicktagShortcut')
   $('#quicktagInput').value = card
   click('#quicktagAI')
   await until(() => !sheet.open,'Fill via browser URL')
   window.fetch = original
   check($('#artistBadge').textContent === 'Silver study','Resolved browser URL')
+  check($('#detachArtist img').src.startsWith('data:image/webp;'),'Browser reference includes sample')
 
-  let opened, imageRequest, sent
+  let opened, imageRequest, sent, state
   const reply = (id,body,status=200) => window.__shangHttpCallback(id,JSON.stringify({status,body}))
   window.ShangAndroid = {
+    syncCodexState(json) { state = JSON.parse(json) },
     openCodexBrowser(url) { opened = url; return true },
     httpRequest(id,json) {
       const {url,responseType,body} = JSON.parse(json)
@@ -159,9 +228,11 @@ async function browserPicks(files,card,site) {
   }
   click('#artistBadge')
   click('#openQuicktagBtn')
-  check(opened === site && !sheet.open,'Open native browser')
-  const pick = action => window.__shangCodexPick(JSON.stringify({action,url:card}))
-  await pick('save')
+  await until(() => opened === site && !sheet.open,'Open native browser')
+  check(!state.keys.length && state.badge === '＋ 收藏','Initial bridge state')
+  const pick = (action,url = card) => window.__shangCodexPick(JSON.stringify({action,url}))
+  await Promise.all([pick('save'),pick('save')])
+  check((await styles()).length === 2 && state.keys.includes('codex:artist_nai5_personal/sample.webp'),'Concurrent saves deduplicated')
   let item = (await styles()).at(-1)
   check(item.favorite && item.text === '1.3::artist:sora::' && item.prompt.endsWith('coast') &&
     item.negative === 'fog' && item.characters[0].prompt === 'scarf' && !item.cover,'Commit before image')
@@ -170,9 +241,6 @@ async function browserPicks(files,card,site) {
   $('#artistName').value = 'While downloading'
   click('#artistSave')
   await until(() => !$('#artistEditor').open,'Edit pending preview')
-  const canvas = document.createElement('canvas')
-  canvas.width = 960
-  canvas.height = 540
   reply(imageRequest.id,canvas.toDataURL().split(',')[1])
   await until(() => $('.artist-card .artist-thumb'),'Display real thumbnail')
   item = (await styles()).at(-1)
@@ -181,15 +249,37 @@ async function browserPicks(files,card,site) {
   image.src = item.cover
   await image.decode()
   check(image.width === 480 && image.height === 270,'Proportional WebP size')
-  await pick('save')
+  await pick('save',card.replace('cards','originals').replace('webp','png'))
+  check((await styles()).length === 2 && (await styles()).at(-1).name === 'While downloading','Original deduplicated without overwriting edits')
+  await pick('save',card.replace('sample','plain'))
   reply(imageRequest.id,'',504)
   await until(() => $('#toast').textContent.includes('例图不可用'),'Failed thumbnail')
-  check((await styles()).at(-1).prompt === item.prompt,'Text survives failed preview')
+  check((await styles()).at(-1).prompt === 'cover','Text survives failed preview')
+  await pick('draft')
+  check($('#prompt').value === item.prompt && $('#undesired').value === item.negative &&
+    $('#people [data-field=prompt] input').value === 'scarf' &&
+    $('#people [data-field=negative] input').value === 'hat','Draft receives scene and both character fields')
   await pick('ai')
+  check($('#detachArtist img').src === item.cover,'AI receives cached reference preview')
+  check(['coast','fog','scarf','hat'].every(s => $('#styleSummary').textContent.includes(s)),'Review both scene and role captions locally')
   check(document.body.dataset.page === 'write' && !$('#detachArtist').hidden && !sent,'No automatic request')
+  check(!$('#aiAttachImage').checked,'Covers are local-only by default')
   click('[data-ai=write]')
-  await until(() => sent,'Explicit offline AI request')
-  check(['artist:sora','coast','fog','scarf','hat'].every(s => sent.includes(s)),'Complete AI reference')
+  await until(() => sent && $('#cancel').hidden,'Explicit offline AI request')
+  check(typeof sent === 'string' && ['artist:sora','coast','fog','scarf','hat'].every(s => sent.includes(s)) &&
+    !sent.includes('data:image'),'Complete AI text reference, without sending the cover')
+  click('[data-for=ai]')
+  click('#aiQuickFold')
+  click('#aiAttachImage')
+  click('[data-ai=write]')
+  await until(() => Array.isArray(sent) && $('#cancel').hidden,'Explicitly attach cover')
+  const [description,picture] = sent
+  check(description.text.includes('artist:sora') && picture.image_url.url.startsWith('data:image/jpeg;base64,'),
+    'Reference image is re-encoded, never the original WebP')
+  const attached = new Image()
+  attached.src = picture.image_url.url
+  await attached.decode()
+  check(attached.naturalWidth === image.width && attached.naturalHeight === image.height,'Correct cover dimensions')
   db.close()
 }
 
@@ -205,6 +295,7 @@ test('QuickTag: browser and native picks, IndexedDB, delayed WebP, failed previe
       assert.deepEqual(errors,[])
       await sleep(20)
     }
+    await evalJS("document.querySelector('nav [data-page=write]').click()")
     assert.equal(await evalJS(`['ja','en','zh-CN'].every(lang => {
       document.querySelector('#language [lang="'+lang+'"]').click()
       document.querySelector('#quicktagShortcut').click()
@@ -216,6 +307,21 @@ test('QuickTag: browser and native picks, IndexedDB, delayed WebP, failed previe
     })`),true,'Single-line sheet controls at 320 px')
     await size(390)
     await evalJS('(' + browserPicks + ')(...' + JSON.stringify([files,card,SITE_URL]) + ')')
+    await send('Page.reload')
+    for (let n=0;n<150;n++) {
+      await sleep(20)
+      if (await evalJS('document.body?.dataset.ready && !window.ShangAndroid')) break
+    }
+    assert.equal(await evalJS("document.querySelector('#aiAttachImage').checked"),true,'Explicit image opt-in persists')
+    const keys = await evalJS(`new Promise(resolve => {
+      window.ShangAndroid = {
+        syncCodexState(json) { resolve(JSON.parse(json).keys) },
+        openCodexBrowser() {}
+      }
+      document.querySelector('nav [data-page=write]').click()
+      document.querySelector('#quicktagShortcut').click()
+    })`)
+    assert.ok(keys.includes(sourceKey(card)),'Reopening the app restores saved gallery identities')
     assert.deepEqual(errors,[])
   })
 })

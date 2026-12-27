@@ -24,7 +24,7 @@ export function installBrush(canvas) {
     context.globalCompositeOperation = erase ? 'destination-out' : 'source-over'
     context.lineWidth = width
     context.lineCap = context.lineJoin = 'round'
-    context.strokeStyle = '#A1A9C4'
+    context.strokeStyle = '#D7A764'
     context.beginPath()
     context.moveTo(...points[from])
     for (let i = from; i < points.length; i++) context.lineTo(...points[i])

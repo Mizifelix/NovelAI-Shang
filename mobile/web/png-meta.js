@@ -84,6 +84,7 @@ function toDraft(fields) {
   for (const key of ['seed', 'steps', 'scale', 'width', 'height']) {
     if (Number.isFinite(meta[key])) draft[key] = meta[key]
   }
+  if (typeof meta.noise_schedule === 'string') draft.noise_schedule = meta.noise_schedule
   if (typeof meta.sampler === 'string') draft.sampler = meta.sampler
   const model = [meta.model, meta.model_name, fields.get('Source')]
     .filter(value => typeof value === 'string').map(modelId).find(Boolean)
@@ -109,6 +110,47 @@ function toDraft(fields) {
 export async function readPngMeta(blob) {
   const fields = await pngFields(blob)
   return fields ? toDraft(fields) : {}
+}
+
+// NovelAI can store a bit stream down columns of the alpha channel, including
+// cutouts. Only clear low bits of semitransparent pixels on marked images.
+function hasStealthAlpha(ctx, width, height) {
+  const marker = 'stealth_png'
+  const bits = marker.length * 8
+  if (width * height < bits) return false
+  const columns = Math.ceil(bits / height)
+  const pixels = ctx.getImageData(0,0,columns,Math.min(height,bits)).data
+  for (let i = 0; i < bits; i++) {
+    const offset = ((i % height) * columns + Math.floor(i / height)) * 4 + 3
+    const expected = marker.charCodeAt(i >> 3) >> (7 - (i % 8))
+    if ((pixels[offset] & 1) !== (expected & 1)) return false
+  }
+  return true
+}
+
+// Never copy source chunks into a clean export. Work in strips so that 4×
+// upscales don't need a second full-size RGBA buffer for the alpha pass.
+export async function stripPngMeta(blob) {
+  const image = await createImageBitmap(blob)
+  const {width,height} = image
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d',{willReadFrequently:true})
+  ctx.drawImage(image,0,0)
+  image.close()
+  const marked = hasStealthAlpha(ctx,width,height)
+  for (let y = 0; y < height; y += 128) {
+    const strip = ctx.getImageData(0,y,width,Math.min(128,height-y))
+    const {data} = strip
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] === 254) data[i] = 255
+      else if (marked && data[i] < 254) data[i] &= 254
+    }
+    ctx.putImageData(strip,0,y)
+  }
+  return new Promise((resolve,reject) => canvas.toBlob(
+    png => png ? resolve(png) : reject(new Error('PNG encoding failed')), 'image/png'))
 }
 
 function textChunk(kind, data) {
@@ -138,12 +180,12 @@ export async function writePngMeta(blob, draft) {
     chunks.push(textChunk('tEXt', 'Source\0' + source))
   }
   if (!fields.has('Comment')) {
-    const { model, prompt, negative, seed, width, height, scale, sampler, steps, characters } = draft
+    const { model, prompt, negative, seed, width, height, scale, sampler, noise_schedule, steps, characters } = draft
     const { v4_prompt, v4_negative_prompt, seed:usedSeed } = generationPayload({
-      model, prompt, negative, seed, width, height, scale, sampler, steps, characters
+      model, prompt, negative, seed, width, height, scale, sampler, noise_schedule, steps, characters
     }).parameters
     const comment = JSON.stringify({
-      model, prompt, uc:negative, seed:usedSeed, width, height, scale, sampler, steps, v4_prompt, v4_negative_prompt
+      model, prompt, uc:negative, seed:usedSeed, width, height, scale, sampler, noise_schedule, steps, v4_prompt, v4_negative_prompt
     })
     fields.set('Comment', comment)
     chunks.push(textChunk('iTXt', 'Comment\0\0\0\0\0' + comment))

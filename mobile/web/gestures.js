@@ -1,20 +1,26 @@
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const motion = {duration:300, easing:'cubic-bezier(0.22, 1, 0.36, 1)'}
+const instant = () => reduced.matches || document.documentElement.classList.contains('power-save')
+const motion = {duration:260, easing:'cubic-bezier(0.22, 1, 0.36, 1)'}
 const clamp = (x,min,max) => Math.min(max,Math.max(min,x))
 const translate = (x,y) => 'translate3d(' + x + 'px,' + y + 'px,0)'
-const segment = '.seg, #brushes, #artistFilters, #modelFilters, .sizes, .presets, #providers'
+const segment = '.seg, #brushes, #artistFilters, #modelFilters, .sizes, .presets'
 const selected = ':is(.active,[aria-pressed=true])'
+
+export function paintRange(range) {
+  const progress = (range.valueAsNumber - range.min) / (range.max - range.min)
+  range.style.setProperty('--val', progress * 100 + '%')
+}
 
 export function haptic(kind) {
   window.ShangAndroid?.haptic?.(kind)
 }
 
 function feedback(button) {
-  if (button.matches('.primary')) haptic('confirm')
-  else if (button.matches('#favorite,#favorites,#saveArtist,#mixSave,#artistStar,.tile button:last-child,' +
-    '[data-star],[data-action=favorite],[data-ref-action=star]')) haptic('light')
-  else if (button.parentElement.matches(segment + ', #backgrounds') &&
-    !button.matches(selected + ', #undo, #redo, #clear')) haptic('tick')
+  if (button.matches(':disabled,#delete,#moreSizes,nav button')) return
+  if (button.matches('input[type=checkbox]') ||
+      button.parentElement.matches(segment + ', #backgrounds, .choices, .rail') &&
+      !button.matches('#undo,#redo,#clear')) haptic('tick')
+  else haptic('tap')
 }
 
 // Measure only when a segment is resized or selected, never while a finger moves.
@@ -22,61 +28,49 @@ function installPills() {
   const selector = segment + ', nav'
   const pending = new Set()
   let frame
-  function layout() {
-    frame = 0
+  function layout(groups) {
     const targets = []
-    for (const group of pending) {
-      const active = group.querySelector(':scope > button' + selected)
-      if (!active) targets.push([group,'scaleX(0)'])
-      else if (active.offsetWidth) {
-        const nav = group.matches('nav')
-        const position = translate(active.offsetLeft,nav ? 0 : active.offsetTop)
-        targets.push([group,position + ' scale(' + active.offsetWidth / 100 + ',' +
-          (nav ? 1 : active.offsetHeight / 44) + ')'])
+    for (const group of groups) {
+      const active = group.querySelector(':scope > button:not([hidden])' + selected)
+      if (active && active.offsetWidth) {
+        // Keep a restored tier in view even in a narrow, horizontally scrollable group.
+        const center = group.hasAttribute('data-option') && group.scrollWidth > group.clientWidth
+          ? active.offsetLeft - (group.clientWidth - active.offsetWidth) / 2 : null
+        targets.push([group, translate(active.offsetLeft,group.matches('nav') ? 0 : active.offsetTop),
+          active.offsetWidth, active.offsetHeight, center])
+      } else targets.push([group])
+    }
+    // Batch reads before writes; a hidden sheet gets a fresh origin before first paint.
+    for (const [group,position,width,height,center] of targets) {
+      group.toggleAttribute('data-pill', !!position)
+      if (position) {
+        if (center !== null) group.scrollLeft = center
+        group.style.setProperty('--pill',position)
+        group.style.setProperty('--pill-w',width + 'px')
+        group.style.setProperty('--pill-h',height + 'px')
       }
     }
-    pending.clear()
-    for (const [group,value] of targets) group.style.setProperty('--pill',value)
   }
   function schedule(group) {
     pending.add(group)
-    if (!frame) frame = requestAnimationFrame(layout)
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0
+      layout(pending)
+      pending.clear()
+    })
   }
-  const resize = new ResizeObserver(entries => entries.forEach(entry => schedule(entry.target)))
+  const resize = new ResizeObserver(entries => layout(entries.map(entry => entry.target)))
   for (const group of document.querySelectorAll(selector)) {
     resize.observe(group)
     const changes = new MutationObserver(() => schedule(group))
-    changes.observe(group, { childList:true, attributes:true, subtree:true, attributeFilter:['class','aria-pressed'] })
+    changes.observe(group, { childList:true, subtree:true, attributeFilter:['class','aria-pressed','hidden'] })
   }
 }
 
 function installThumbnails() {
   document.addEventListener('load', e => {
-    if (e.target.matches('.tile img,.reference-card img')) e.target.classList.add('loaded')
+    if (e.target.matches('.tile img,.reference-card img,.artist-thumb img')) e.target.classList.add('loaded')
   }, true)
-
-  // Artist covers are CSS images. Built-in cards share one sprite; QuickTag can
-  // replace an existing cover later without replacing the card itself.
-  const grid = document.querySelector('#artistGrid')
-  const sprite = new Image()
-  sprite.src = 'artist-plates.svg'
-  function reveal(button) {
-    const url = button.style.backgroundImage
-    const image = url ? new Image() : sprite
-    const ready = () => {
-      if (button.style.backgroundImage === url) button.classList.add('loaded')
-    }
-    if (url) image.src = url.slice(5,-2)
-    if (image.complete && image.naturalWidth) ready()
-    else image.addEventListener('load',ready,{once:true})
-  }
-  new MutationObserver(entries => {
-    for (const entry of entries) {
-      if (entry.target === grid) {
-        for (const card of entry.addedNodes) reveal(card.firstElementChild)
-      } else if (entry.target.matches('[data-action=edit]')) reveal(entry.target)
-    }
-  }).observe(grid,{childList:true,subtree:true,attributeFilter:['style']})
 }
 
 function rubberBand(distance) {
@@ -86,7 +80,7 @@ function rubberBand(distance) {
 
 // The final style is already committed. Only the release animates toward it.
 function spring(view,from,done) {
-  if (reduced.matches) return done?.()
+  if (instant()) return done?.()
   const animation = view.animate([from,{}],motion)
   if (done) animation.onfinish = done
 }
@@ -108,7 +102,7 @@ function installDepth(main) {
   const layers = [document.querySelector('header'),main,document.querySelector('footer')]
   const shade = document.querySelector('#sheetShade')
   function draw(progress,smooth) {
-    const scale = reduced.matches || !progress ? '' : 'scale(' + (0.965 + 0.035 * progress) + ')'
+    const scale = instant() || !progress ? '' : 'scale(' + (0.965 + 0.035 * progress) + ')'
     for (const layer of layers) {
       if (!smooth) {
         layer.style.transform = scale
@@ -181,7 +175,7 @@ function photoZoom() {
       const focus = center(rect,p)
       set(view,rect,zoom.scale > 1 ? identity : anchored(identity,focus,focus,2.5),true)
     } else {
-      // Defer the original single-tap immersive toggle until a double tap is ruled out.
+      // Only the already immersive detail waits for a possible double tap.
       tap = {...p,view,timer:setTimeout(() => {
         tap = null
         if (view.id === 'full' && zoom.scale === 1) view.click()
@@ -202,7 +196,7 @@ function photoZoom() {
 // The neighbor peeking in during a swipe is a thumbnail, not another original.
 function removePreview(drag) {
   if (!drag.preview) return
-  URL.revokeObjectURL(drag.preview.src)
+  if (drag.preview.src.startsWith('blob:')) URL.revokeObjectURL(drag.preview.src)
   drag.preview.remove()
   drag.preview = null
 }
@@ -210,7 +204,7 @@ function preview(drag,record) {
   const img = new Image()
   img.className = 'swipe-preview'
   img.alt = ''
-  img.src = URL.createObjectURL(record.thumb)
+  img.src = typeof record.thumb === 'string' ? record.thumb : URL.createObjectURL(record.thumb)
   drag.frame.append(img)
   drag.preview = img
 }
@@ -248,7 +242,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
 
   // Includes the artist editor, mix draft and QuickTag dialogs built at startup.
   const dialogs = new MutationObserver(() => {
-    const next = document.querySelector('dialog[open]')
+    const next = document.querySelector('#lightbox[open]') || document.querySelector('dialog[open]')
     if (next === modal) return
     abortDrag()
     if (modal) {
@@ -283,7 +277,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
       return
     }
     if (e.button !== 0 || e.target.closest(
-      '#mask,#positions,[data-hscroll],input,textarea,select,[contenteditable],label,.scrolled:is(#modelList,p)')) return
+      '#mask,#positions,[data-hscroll],input,textarea,[contenteditable],label,.scrolled:is(#modelList,p)')) return
     const dialog = e.target.closest('dialog')
     if (!dialog && !main.contains(e.target)) return
     const frame = e.target.closest('#fullFrame,#pictureFrame')
@@ -356,7 +350,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
 
     const progress = clamp(dy / d.height,0,1)
     const y = dy < 0 ? rubberBand(dy) : dy
-    const scale = d.photo && !reduced.matches ? Math.max(0.85,1 - progress * 0.15) : 1
+    const scale = d.photo && !instant() ? Math.max(0.85,1 - progress * 0.15) : 1
     d.view.style.transform = translate(d.photo ? dx * 0.35 : 0,y) + ' scale(' + scale + ')'
     depth.draw(progress,false)
     if (!d.crossed && dy > d.threshold) {
@@ -433,14 +427,14 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
   document.addEventListener('pointercancel',finish)
   window.addEventListener('blur',abortDrag)
   document.addEventListener('click', e => {
-    const frame = e.target.closest('#fullFrame,#pictureFrame')
+    const frame = e.target.closest('#detail.immersive #fullFrame,#fullFrame.zoomed,#pictureFrame')
     if (e.detail && (suppress || frame)) {
       e.preventDefault()
       e.stopImmediatePropagation()
       if (!suppress) zoom.click(e,frame.firstElementChild)
       return
     }
-    const button = e.target.closest('button,#artistStar')
+    const button = e.target.closest('button,input[type=checkbox]')
     if (!button) return
     if (button.id === 'detailExpand') zoom.reset(document.querySelector('#full'))
     feedback(button)

@@ -15,6 +15,9 @@ export const SAMPLERS = {
   k_dpmpp_sde: 'DPM++ SDE',
   k_dpmpp_2s_ancestral: 'DPM++ 2S Ancestral'
 }
+export const SCHEDULES = {
+  karras:'Karras', native:'Native', exponential:'Exponential', polyexponential:'Polyexponential'
+}
 export const EMOTIONS = [
   'happy', 'sad', 'angry', 'scared', 'surprised', 'tired', 'excited', 'nervous',
   'thinking', 'confused', 'shy', 'disgusted', 'smug', 'bored', 'laughing', 'irritated',
@@ -27,19 +30,31 @@ export const supportsReference = model => isV5(model) || model.startsWith('nai-d
 const auth = token => 'Bearer ' + token.trim().replace(/^Bearer\s+/i, '')
 
 export async function subscription(token, signal) {
-  const { tier, active, trainingStepsLeft, usage = null } = JSON.parse(await request({
+  const body = await request({
     url: 'https://image.novelai.net/user/subscription', method: 'GET',
-    headers: { Authorization: auth(token) }, responseType: 'text', signal
-  }))
-  const { fixedTrainingStepsLeft, purchasedTrainingSteps } = trainingStepsLeft
-  if (![tier, fixedTrainingStepsLeft, purchasedTrainingSteps].every(Number.isInteger) ||
-      typeof active !== 'boolean') throw new Error('Invalid NovelAI subscription')
-  if (usage !== null && typeof usage.isNegative !== 'boolean') throw new Error('Invalid NovelAI V5 allowance')
-  return { anlas: fixedTrainingStepsLeft + purchasedTrainingSteps, opus: active && tier >= 3, usage }
+    headers: { Authorization: auth(token), Accept: 'application/json' }, responseType: 'text', signal
+  })
+  let account
+  try {
+    account = JSON.parse(body)
+  } catch {
+    throw new Error('NovelAI 余额响应不是有效的 JSON，请稍后刷新')
+  }
+  if (!Number.isInteger(account?.tier) || typeof account.active !== 'boolean') {
+    throw new Error('NovelAI 订阅信息不完整，请刷新余额')
+  }
+  const { tier, active, trainingStepsLeft, usage = null } = account
+  if (!Number.isInteger(trainingStepsLeft?.fixedTrainingStepsLeft) ||
+      !Number.isInteger(trainingStepsLeft.purchasedTrainingSteps)) {
+    throw new Error('NovelAI 余额信息不完整，请稍后刷新')
+  }
+  if (usage !== null && typeof usage.isNegative !== 'boolean') throw new Error('NovelAI V5 额度信息不完整，请刷新余额')
+  const anlas = trainingStepsLeft.fixedTrainingStepsLeft + trainingStepsLeft.purchasedTrainingSteps
+  return { anlas, opus: active && tier >= 3, active, tier, usage }
 }
 
 function basePrice(pixels, steps) {
-  return Math.ceil(pixels * (2.951823174884865e-6 + 5.753298233447344e-7 * steps))
+  return Math.ceil(2.951823174884865e-6 * pixels + 5.753298233447344e-7 * pixels * steps)
 }
 
 export const REFERENCE_POINTS = 5
@@ -53,28 +68,61 @@ function referenceList(reference) {
   return list
 }
 
-export function generationQuote({ model, width, height, steps, image, strength, reference, usage,
-  referenceCount = referenceList(reference).length }, opus = false) {
+export function generationQuote({ model, width, height, steps, image, mask, strength, reference, usage,
+  referenceCount = referenceList(reference).length, count = 1 }, account = null) {
+  if (account === null) return { known:false, account:null }
+  // Older callers pass an explicit Opus flag and keep the allowance on the draft.
+  const legacy = typeof account === 'boolean'
+  const opus = legacy ? account : account.active && account.tier >= 3
+  if (!legacy) usage = account.usage
+  const pixels = width * height
   const v5 = isV5(model)
-  const extra = image && !v5 ? 0 : referenceCount * REFERENCE_POINTS
-  const paid = Math.max(2, Math.ceil(basePrice(width * height, steps) * (v5 ? 1.5 : 1) * (image ? strength : 1)))
-  if (!image && opus && width * height <= MP && steps <= 28) {
-    // A verified subscription without a reported V5 allowance is quoted at the paid ceiling.
-    if (v5 && usage === null) return { cost: paid + extra, note: 'quotaUnknown' }
-    if (v5 && usage?.isNegative) return { cost: paid + extra, note: 'quotaSpent' }
-    return { cost: extra, note: v5 ? 'quotaFree' : 'opusFree' }
+  const paid = Math.max(2, Math.ceil(basePrice(pixels, steps) * (v5 ? 1.5 : 1) * (image ? strength : 1)))
+  const eligible = opus && pixels <= MP && steps <= 28
+  let mode = 'paid', cost = paid, note = 'paidGeneration'
+  if (image) {
+    note = mask ? 'inpaint' : 'image'
+  } else if (eligible && !v5) {
+    mode = 'free'
+    cost = 0
+    note = 'opusFree'
+  } else if (eligible && (usage && !usage.isNegative || legacy && usage === undefined)) {
+    mode = 'allowance'
+    cost = 0
+    note = 'quotaFree'
+  } else if (eligible && !usage) {
+    mode = 'uncertain'
+    note = 'quotaUnknown'
+  } else if (eligible) {
+    note = 'quotaSpent'
+  } else if (opus && steps > 28) {
+    note = pixels > MP ? 'overStepsSize' : 'overSteps'
+  } else if (opus && pixels > MP) {
+    note = 'overSize'
   }
-  return { cost: paid + extra }
+  if (referenceCount && !cost) mode = 'reference'
+  const referenceCost = referenceCount * REFERENCE_POINTS
+  cost += referenceCost
+  if (legacy) return eligible && !image ? { cost, note } : { cost }
+  const { anlas } = account
+  const total = cost * count
+  return {
+    known:true, mode, cost, note, paidPerImage:paid + referenceCost, count, total,
+    referenceCount, referenceCost, inpaintRef:!!(image && mask && v5 && referenceCount),
+    overLimit:pixels > 3 * MP, balance:anlas, after:anlas - total, affordable:anlas >= total
+  }
 }
 
-export const estimate = (draft, opus) => generationQuote(draft, opus).cost
+export const estimate = (draft, account = false) => generationQuote(draft, account).cost
 
 // Image, mask and reference.image are PNGs already encoded without the data: prefix.
 export function generationPayload({ model, prompt, negative, characters, width, height,
-  steps, scale, sampler, seed, image, mask, strength, noise = 0, reference }) {
+  steps, scale, sampler, seed, image, mask, strength, noise = 0, noise_schedule = 'karras', reference }) {
   if (!Object.hasOwn(MODELS, model) || !Object.hasOwn(SAMPLERS, sampler)) {
     throw new Error('Invalid model or sampler')
   }
+  if (!prompt.trim() && !characters.length) throw new Error('请填写提示词或角色词')
+  if (!Object.hasOwn(SCHEDULES, noise_schedule)) throw new Error('Invalid noise schedule')
   if (![width, height].every(n => n >= 64 && n <= 2048 && n % 64 === 0) ||
       !Number.isInteger(steps) || steps < 1 || steps > 50 || !(scale >= 0 && scale <= 10)) {
     throw new RangeError('Size: 64–2048 (×64), Steps: 1–50, Scale: 0–10')
@@ -87,7 +135,7 @@ export function generationPayload({ model, prompt, negative, characters, width, 
   }
   const parameters = {
     params_version: 3, width, height, steps, scale, sampler, seed, n_samples: 1,
-    noise_schedule: 'karras', cfg_rescale: 0, negative_prompt: negative,
+    noise_schedule, cfg_rescale: 0, negative_prompt: negative,
     qualityToggle: false, ucPreset: 3, sm: false, sm_dyn: false, dynamic_thresholding: false,
     legacy: false, legacy_v3_extend: false, image_format: 'png'
   }
@@ -120,7 +168,7 @@ export function generationPayload({ model, prompt, negative, characters, width, 
       if (strength < 1) parameters.img2img = { strength, color_correct: true }
     }
   }
-  if (reference && (!image || isV5(model))) {
+  if (reference) {
     const list = referenceList(reference)
     if (!list.length) return payload
     if (!supportsReference(model)) throw new Error('Precise Reference requires V5 or V4.5')
@@ -204,17 +252,18 @@ async function referencePng(image) {
   return encode(ctx)
 }
 
-export async function prepareGeneration(draft) {
+export async function prepareGeneration(draft, signal) {
+  signal?.throwIfAborted()
   const { width, height, mask } = draft
   // Snapshot the mask before yielding to the image decoder.
   const maskData = mask && await maskPng(mask, width, height)
   const reference = []
-  if (!draft.image || isV5(draft.model)) {
-    // Decode one original at a time to bound peak bitmap memory on phones.
-    for (const ref of referenceList(draft.reference)) {
-      reference.push({ ...ref, image: await referencePng(ref.image) })
-    }
+  // Decode one original at a time to bound peak bitmap memory on phones.
+  for (const ref of referenceList(draft.reference)) {
+    signal?.throwIfAborted()
+    reference.push({ ...ref, image: await referencePng(ref.image) })
   }
+  signal?.throwIfAborted()
   if (!draft.image) return generationPayload({ ...draft, reference })
   return generationPayload({
     ...draft, reference,
@@ -224,7 +273,7 @@ export async function prepareGeneration(draft) {
 }
 
 export async function generate(token, draft, signal) {
-  return postImages('generate-image', token, await prepareGeneration(draft), signal)
+  return postImages('generate-image', token, await prepareGeneration(draft, signal), signal)
 }
 
 function fit(width, height, area) {
@@ -310,47 +359,61 @@ function tiles(width, height) {
   return result
 }
 
+export const fitsUpscale = (width, height, scale) =>
+  width * height * scale * scale <= 64 * MP && Math.max(width,height) * scale <= 16384
+
 export function upscaleQuote(width, height, scale) {
   if (![2, 4].includes(scale)) throw new RangeError('Upscale: 2× / 4×')
+  if (!fitsUpscale(width,height,scale)) throw new RangeError('Upscale output: ≤64 MP, ≤16384 px per side')
   const cost = tiles(width,height).length + (scale === 4 ? tiles(width * 2,height * 2).length : 0)
   return { width: width * scale, height: height * scale, cost }
 }
 
-export async function upscale(token, blob, scale, signal) {
+export async function upscale(token, blob, scale, signal, onProgress) {
+  signal?.throwIfAborted()
   const source = await createImageBitmap(blob)
-  const { width, height } = upscaleQuote(source.width, source.height, scale)
-  const twice = async ctx => postImages('upscale', token, {
-    image: await encode(ctx), model: 'nai-diffusion-5-curated', declared_blur_sigma: 0
-  }, signal)
-  // Reject an oversized final canvas before billing for the first tile.
-  if (width * height > 64 * MP || Math.max(width,height) > 16384) {
-    source.close()
-    throw new RangeError('Upscale output: ≤64 MP, ≤16384 px per side')
-  }
-  async function pass(input) {
+  const passes = scale === 4 ? 2 : 1
+  async function pass(input, stage) {
     const {width,height} = input
-    if (width * height <= MP) return twice(render(input,width,height))
-    const out = canvas2d(width * 2,height * 2)
+    let out
     try {
-      for (const { x0, y0, x1, y1, left, top, w, h } of tiles(width,height)) {
+      signal?.throwIfAborted()
+      // Reject an oversized final canvas before billing for the first tile.
+      if (stage === 1) upscaleQuote(width,height,scale)
+      const parts = tiles(width,height)
+      if (parts.length > 1) out = canvas2d(width * 2,height * 2)
+      for (const [index,part] of parts.entries()) {
+        const { x0, y0, x1, y1, left, top, w, h } = part
+        signal?.throwIfAborted()
+        onProgress?.({ stage, passes, tile:index + 1, total:parts.length })
         signal?.throwIfAborted()
         const ctx = canvas2d(w,h)
         ctx.drawImage(input,left,top,w,h,0,0,w,h)
-        const [result] = await twice(ctx)
+        const [result] = await postImages('upscale', token, {
+          image:await encode(ctx), model:'nai-diffusion-5-curated', declared_blur_sigma:0
+        }, signal)
+        signal?.throwIfAborted()
         const tile = await createImageBitmap(result)
-        const dw = 2 * (x1 - x0), dh = 2 * (y1 - y0)
-        out.drawImage(tile, 2 * (x0 - left), 2 * (y0 - top), dw, dh, 2 * x0, 2 * y0, dw, dh)
-        tile.close()
+        try {
+          if (tile.width !== 2 * w || tile.height !== 2 * h) throw new Error('Invalid 2× tile size')
+          if (!out) return result
+          const dw = 2 * (x1 - x0), dh = 2 * (y1 - y0)
+          out.drawImage(tile, 2 * (x0 - left), 2 * (y0 - top), dw, dh, 2 * x0, 2 * y0, dw, dh)
+        } finally {
+          tile.close()
+        }
       }
-      return [await pngBlob(out)]
+      return await pngBlob(out)
     } finally {
       input.close()
-      out.canvas.width = 0
+      if (out) out.canvas.width = 0
     }
   }
-  const first = await pass(source)
-  if (scale === 2) return first
-  return pass(await createImageBitmap(first[0]))
+  let result = await pass(source,1)
+  signal?.throwIfAborted()
+  if (passes === 2) result = await pass(await createImageBitmap(result),2)
+  signal?.throwIfAborted()
+  return [result]
 }
 
 async function postImages(endpoint, token, payload, signal) {
@@ -369,6 +432,9 @@ async function postImages(endpoint, token, payload, signal) {
 // Use central directory lengths: streamed ZIPs can leave local sizes blank and
 // append a data descriptor. No filenames are ever used as filesystem paths.
 export async function unzipImages(bytes) {
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((value,i) => bytes[i] === value)) {
+    return [new Blob([bytes], { type:'image/png' })]
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const u32 = at => view.getUint32(at, true)
   const u16 = at => view.getUint16(at, true)

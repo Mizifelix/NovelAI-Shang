@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#F6F6F7">
+  <meta name="theme-color" content="#F7F4EE">
   <title data-i="brand">NovelAI-Shang 工作台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
@@ -12,34 +12,43 @@
   <link rel="stylesheet" href="gestures.css">
   <script type="module" src="app.js"></script>
 </head>
-<body data-page="write">
+<body data-page="studio">
   <header>
     <div class="row bar">
       <strong class="brand"><i data-icon="frame"></i><span>SHANG</span><small id="modelBadge"></small></strong>
+      <button id="backStudio" data-i="backCanvas" hidden></button>
       <div class="row utilities">
+        <button id="apiShortcut" aria-haspopup="dialog" data-tip="apiAccess"><span class="api-face">API</span></button>
         <button id="balance" title="Anlas"><i data-icon="gem"></i><span>—</span></button>
         <button class="icon" id="theme" data-tip="theme"><i data-icon="moon"></i></button>
+        <button class="icon" id="openGuide" aria-haspopup="dialog" data-tip="guide"><b>?</b></button>
         <button class="icon" id="settings" data-tip="settings"><i data-icon="gear"></i></button>
       </div>
     </div>
   </header>
   <main>
     <section id="studio">
-      <div id="preview" data-bg="grid">
+      <div id="preview" data-bg="grid" class="empty">
         <div id="surface">
           <img id="photo" src="twilight.svg" alt="NovelAI-Shang">
           <canvas id="mask" hidden></canvas>
         </div>
         <div id="cover">
+          <div class="empty-art" aria-hidden="true">
+            <svg viewBox="0 0 118 98"><path d="M16 26V15q0-8 8-8h10m50 0h10q8 0 8 8v11m0 46v11q0 8-8 8H84m-50 0H24q-8 0-8-8V72"/>
+              <circle cx="68" cy="39" r="17"/><path d="M2 73q14 0 29-17t29 1q11 12 28-6t28-3M31 76q22-16 37-9t28 0"/></svg>
+          </div>
+          <h2 data-i="canvasReady"></h2>
           <small id="caption"></small>
+          <button id="connectNovel" data-i="connectNovel" aria-haspopup="dialog"></button>
           <button id="chooseBase" aria-haspopup="dialog"><i data-icon="plus"></i><span data-i="importBase"></span></button>
         </div>
         <div class="row" id="mediaBar">
           <button id="changeImage" hidden><i data-icon="image"></i><span data-i="change"></span></button>
           <button id="expand" data-tip="expand"><i data-icon="expand"></i><span data-i="zoom"></span></button>
-          <button id="toEdit"><i data-icon="palette"></i><span data-i="goEdit"></span></button>
-          <button data-out="save" data-tip="save"><i data-icon="download"></i><span data-i="saveShort"></span></button>
-          <button data-out="share"><i data-icon="share"></i><span data-i="share"></span></button>
+          <button id="toEdit"><i data-icon="palette"></i><span data-i="edit"></span></button>
+          <button id="again" data-tip="again"><i data-icon="dice"></i><span data-i="again"></span></button>
+          <button id="quickUpscale" data-tip="toUpscale" hidden><b>2×/4×</b></button>
           <div class="row" id="backgrounds">
             <button data-bg="grid" data-tip="grid"><span></span></button>
             <button data-bg="white" data-tip="white"><span></span></button>
@@ -48,12 +57,38 @@
           </div>
         </div>
       </div>
+      <div class="export-actions" id="exportBar" hidden>
+        <button data-out="save" data-clean data-i="cleanSave"></button>
+        <button data-out="share" data-clean data-i="cleanShare"></button>
+        <button data-out="save" data-i="metaSave"></button>
+        <button data-out="share" data-i="metaShare"></button>
+      </div>
+      <div id="studioQuickSizes" class="row rail" role="group" aria-labelledby="sizeLabel" data-hscroll>
+        <button id="quickSwap" data-tip="swapSize">⇄ <span data-i="quickSwap"></span></button>
+        <button id="moreSizes"><span data-i="moreSizes"></span> ▾</button>
+      </div>
+      <div id="glance" class="row">
+        <button id="seeParams"><i data-icon="sliders"></i><span></span></button>
+        <button id="seePrompt"><i data-icon="pen"></i><span></span></button>
+      </div>
+      <small id="balanceHint" hidden></small>
+      <div id="canvasTools" class="row">
+        <button id="newCanvas"><i data-icon="plus"></i><span data-i="blankCanvas"></span></button>
+        <button id="saveStudioPrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
+        <small id="lastSeed"></small>
+      </div>
     </section>
-    <section id="write">
+    <div id="workspace">
+    <section id="write" hidden>
       <div id="badges" class="row">
         <button id="artistBadge"><i data-icon="layers"></i><span data-i="artists"></span></button>
         <button id="quicktagShortcut"><i data-icon="library"></i><span data-at="codex"></span></button>
+        <button id="promptBadge"><i data-icon="text"></i><span data-i="promptBank"></span></button>
         <button id="refBadge"><i data-icon="bookmark"></i><span></span></button>
+      </div>
+      <div class="row spread" id="draftTools">
+        <button id="newPrompt"><i data-icon="plus"></i><span data-i="newDraft"></span></button>
+        <button id="savePrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
       </div>
       <article class="glass editor">
         <div class="seg row" id="polarity">
@@ -63,24 +98,78 @@
           <button data-for="cast"><i data-icon="person"></i><span data-i="cast"></span></button>
         </div>
         <div id="ai" class="pane">
-          <div class="row spread">
-            <label for="instruction" data-i="idea"></label>
-            <button id="chooseAI" data-tip="switchModel" aria-haspopup="dialog"><span id="aiModel"></span><i data-icon="chevron"></i></button>
+          <div class="row spread" id="aiHeading">
+            <button id="aiQuickFold" aria-expanded="false" aria-controls="aiOptionsPanel"><span id="aiSelection"></span><i data-icon="chevron"></i></button>
+            <button id="chooseAI" data-tip="switchModel" aria-haspopup="dialog"><span data-i="modelPlatform"></span></button>
+            <button id="addAPI" data-i="addAPI" aria-haspopup="dialog" hidden></button>
           </div>
-          <button id="detachArtist" hidden><i data-icon="layers"></i><span></span><i data-icon="close"></i></button>
-          <textarea id="instruction" rows="2" data-p="describe"></textarea>
+          <div id="aiOptionsPanel" inert><div>
+          <button id="connectGuide" data-i="connectGuide" aria-haspopup="dialog"></button>
+          <div id="providerRail" class="row rail" data-hscroll hidden></div>
+          <div id="aiInlineOptions" class="model-options" hidden>
+            <div class="row" id="inlineThinkingRow">
+              <small id="inlineThinkingLabel" data-i="optionThinking"></small>
+              <div class="seg row" role="group" aria-labelledby="inlineThinkingLabel" data-option="thinking" data-hscroll></div>
+            </div>
+            <div class="row" id="inlineEffortRow">
+              <small id="inlineEffortLabel" data-i="optionEffort"></small>
+              <div class="seg row" role="group" aria-labelledby="inlineEffortLabel" data-option="effort" data-hscroll></div>
+            </div>
+            <div class="row" id="inlineSpeedRow">
+              <small id="inlineSpeedLabel" data-i="optionSpeed"></small>
+              <div class="seg row" role="group" aria-labelledby="inlineSpeedLabel" data-option="speed" data-hscroll></div>
+            </div>
+          </div>
+          <label class="row spread attach-option"><span data-i="attachImage"></span><small id="attachmentHint"></small><input id="aiAttachImage" type="checkbox"></label>
+          </div></div>
+          <div class="row chat-controls">
+            <div class="seg row" id="aiChatMode" role="group" data-tip="chatMode">
+              <button data-chat-mode="prompt" class="active" aria-pressed="true" data-i="chatPrompt"></button>
+              <button data-chat-mode="strict" aria-pressed="false" data-i="chatStrict"></button>
+              <button data-chat-mode="pure_chat" aria-pressed="false" data-i="chatPure"></button>
+            </div>
+            <button id="openSystemPrompt" aria-haspopup="dialog" aria-controls="systemPromptDialog"><i data-icon="pen"></i><span data-i="systemPrompt"></span></button>
+          </div>
+          <div id="aiReference" hidden>
+            <small id="referenceMode"></small>
+            <button id="detachArtist" hidden><img alt="" hidden><i data-icon="layers"></i><span></span><i data-icon="close"></i></button>
+            <details><summary data-i="viewReference"></summary><div id="styleSummary"></div></details>
+          </div>
+          <textarea id="instruction" rows="5" data-p="describe" data-tip="idea"></textarea>
           <div class="row" id="quick" data-hscroll>
             <button data-ai="optimize"><i data-icon="wand"></i><span data-i="optimize"></span></button>
             <button data-ai="angle"><i data-icon="film"></i><span data-i="angle"></span></button>
             <button data-ai="style"><i data-icon="palette"></i><span data-i="style"></span></button>
             <button id="reverse"><i data-icon="image"></i><span data-i="reverse"></span></button>
-            <button id="nameMain"><i data-icon="pen"></i><span data-i="name"></span></button>
+            <button id="nameMain"><i data-icon="pen"></i><span data-i="nameShort"></span></button>
+          </div>
+          <div class="row spread filter-actions">
+            <label class="row"><input type="checkbox" id="sendFilter"><span data-i="sendFilter"></span></label>
+            <button id="filterSettings" aria-haspopup="dialog"><span data-i="filterSettings"></span><small id="filterCount"></small></button>
           </div>
           <div class="row compose">
             <label class="row"><input type="checkbox" id="autoRun"><span data-i="autoRun"></span></label>
             <button class="primary" data-ai="write"><i data-icon="spark"></i><span data-i="compose"></span></button>
           </div>
         </div>
+        <aside id="aiLiveStatus" hidden>
+          <div class="row live-head">
+            <strong id="liveSubject"></strong>
+            <small id="liveTimer"></small>
+            <button id="cancel" hidden data-i="stop"></button>
+          </div>
+          <div id="livePhase" role="status"></div>
+          <small id="liveHint" hidden data-i="deepWait"></small>
+          <div id="liveActions" class="row" hidden>
+            <button id="retryTask" data-i="retry"></button>
+            <button id="checkApi" data-i="checkApi"></button>
+          </div>
+          <div id="aiResult" hidden>
+            <strong id="fillStatus"></strong>
+            <button id="viewPositive" data-i="viewPositive"></button>
+            <button id="undoFill" data-i="undoFill"></button>
+          </div>
+        </aside>
         <div class="seg row" id="modes" hidden>
           <button data-mode="text" class="active"><i data-icon="text"></i><span data-i="text"></span></button>
           <button data-mode="chips"><i data-icon="chips"></i><span data-i="chips"></span></button>
@@ -101,33 +190,56 @@
           <div id="positions" hidden></div>
         </div>
       </article>
-      <details id="advanced">
+    </section>
+    <section id="params" hidden>
+      <article id="essentials" class="stack">
+        <strong id="modelLabel" data-i="imageModel"></strong>
+        <div id="model" role="group" aria-labelledby="modelLabel" class="choices"></div>
+        <small data-i="modelHint"></small>
+        <div class="row spread">
+          <strong id="sizeLabel" data-i="resolution"></strong>
+          <small id="pixelInfo" role="status"></small>
+        </div>
+        <div id="sizeGroup" role="group" aria-labelledby="sizeLabel" class="seg row"></div>
+        <div id="sizes" role="group" aria-labelledby="sizeLabel" class="row sizes"></div>
+        <small id="adjustHint" data-i="adjustSize" hidden></small>
+        <div class="row dimensions">
+          <div><label for="width" data-i="width"></label><div class="row adjust"><button data-dimension="width" data-delta="-64">−64</button><input id="width" type="number" inputmode="numeric" min="64" max="2048" step="64" value="832"><button data-dimension="width" data-delta="64">+64</button></div></div>
+          <button id="swapSize" data-tip="swapSize">⇄</button>
+          <div><label for="height" data-i="height"></label><div class="row adjust"><button data-dimension="height" data-delta="-64">−64</button><input id="height" type="number" inputmode="numeric" min="64" max="2048" step="64" value="1216"><button data-dimension="height" data-delta="64">+64</button></div></div>
+        </div>
+        <button id="opusSize" data-i="opusSize"></button>
+      </article>
+      <details id="advanced" open>
         <summary class="row"><i data-icon="sliders"></i><span id="summary"></span></summary>
-        <article>
-          <div class="row spread">
-            <strong data-i="params"></strong>
-            <select id="model" aria-label="Model"></select>
-          </div>
-          <div class="row sizes" id="sizes"></div>
-          <div class="cols">
-            <label><span data-i="width"></span><input id="width" type="number" min="64" max="2048" step="64" value="832"></label>
-            <label><span data-i="height"></span><input id="height" type="number" min="64" max="2048" step="64" value="1216"></label>
+        <article class="stack">
+          <div class="row">
             <label>Steps<input id="steps" type="number" min="1" max="50" value="28"></label>
             <label>Scale<input id="scale" type="number" min="0" max="10" step="0.1" value="5"></label>
-            <label>Sampler<select id="sampler"></select></label>
-            <label>Seed<input id="seed" type="number" min="0" max="4294967295" data-p="random"></label>
+            <div class="seed-field">
+              <label for="seed">Seed</label>
+              <div class="row"><input id="seed" type="number" min="0" max="4294967295" data-p="random">
+                <button id="randomSeed" data-i="randomSeed"></button></div>
+            </div>
           </div>
+          <strong id="samplerLabel" data-i="sampler"></strong>
+          <div id="sampler" role="group" aria-labelledby="samplerLabel" class="choices"></div>
+          <strong id="scheduleLabel" data-i="noiseSchedule"></strong>
+          <div id="noise_schedule" role="group" aria-labelledby="scheduleLabel" class="choices"></div>
         </article>
       </details>
+      <article id="costCard"><strong data-i="costBreakdown"></strong><div id="costRows"></div><p id="priceDetail" role="status"></p></article>
     </section>
     <section id="palette" hidden>
       <div class="seg row" id="sources">
         <button data-source="artists" class="active"><i data-icon="layers"></i><span data-i="artists"></span></button>
+        <button data-source="prompts"><i data-icon="text"></i><span data-i="promptSource"></span></button>
         <button data-source="references"><i data-icon="bookmark"></i><span data-i="refs"></span></button>
       </div>
       <div id="artists">
         <button id="openQuicktagBtn" class="primary"><i data-icon="library"></i><span data-at="codex"></span></button>
       </div>
+      <div id="prompts" hidden></div>
       <div id="references" hidden></div>
     </section>
     <section id="edit" hidden>
@@ -164,22 +276,20 @@
         <p data-i="editNote"></p>
       </article>
       <article class="glass stack" id="director" hidden>
-        <select id="directorType" aria-label="Director Tools">
-          <option value="bg-removal" data-i="cut"></option><option value="declutter" data-i="clean"></option>
-          <option value="line-art" data-i="line"></option><option value="sketch" data-i="sketch"></option>
-          <option value="colorize" data-i="color"></option><option value="emotion" data-i="emotion"></option>
-        </select>
+        <div id="directorType" class="choices" role="group" data-tip="director"></div>
         <label class="row"><input type="checkbox" id="saver" checked><span data-i="saver"></span></label>
         <p data-i="cutCost"></p>
         <label class="row" id="saveAllRow"><input type="checkbox" id="saveAll"><span data-i="saveAll"></span></label>
-        <select hidden id="emotion" aria-label="Emotion"></select>
+        <input type="search" id="emotionSearch" data-p="emotionSearch" data-tip="emotionSearch" hidden>
+        <div id="emotion" class="choices" role="group" data-tip="emotion" hidden></div>
         <div hidden id="directorExtra">
           <label class="row range-label">Defry<input type="range" min="0" max="5" value="0" id="defry"><output></output></label>
           <input id="directorPrompt" data-p="hint">
         </div>
       </article>
       <article class="glass stack" id="upscale" hidden>
-        <select id="factor" aria-label="Upscale"><option value="2">2×</option><option value="4">4×</option></select>
+        <div id="factor" class="choices" role="group" data-tip="upscale"></div>
+        <strong id="upProgress" role="status" hidden></strong>
         <p data-i="upNote"></p>
       </article>
       <p id="quote"></p>
@@ -187,31 +297,62 @@
     <section id="gallery" hidden>
       <div class="row spread">
         <h1 data-i="library"></h1>
+        <button id="galleryMulti" aria-pressed="false" data-i="multiSelect"></button>
         <button class="sub" data-import><i data-icon="plus"></i><span data-i="import"></span></button>
       </div>
       <div class="glass stack filters">
-        <input type="search" id="query" data-p="search">
         <div class="row">
-          <select id="folder" aria-label="Folder"></select>
-          <button id="favorites" data-tip="favorites"><i data-icon="star"></i></button>
+          <input type="search" id="query" data-p="search" data-tip="search">
+          <button class="icon" id="favorites" data-tip="favorites" aria-pressed="false"><i data-icon="star"></i></button>
           <button id="compare"><i data-icon="compare"></i><span data-i="compare"></span></button>
+        </div>
+        <div class="row gallery-view">
+          <div id="gallerySort" class="row seg" role="group" data-tip="sortGallery">
+            <button data-sort="latest" data-i="sortLatest"></button>
+            <button data-sort="oldest" data-i="sortOldest"></button>
+            <button data-sort="name" data-i="sortName"></button>
+          </div>
+          <div id="galleryCols" class="row seg" role="group" data-tip="gridSize">
+            <button data-cols="2" data-i="twoColumns"></button>
+            <button data-cols="3" data-i="threeColumns"></button>
+          </div>
+        </div>
+        <div class="row">
+          <div id="folder" class="row rail" role="group" data-tip="folder" data-hscroll></div>
+          <button id="manageFolders" data-i="manageFolders"></button>
+        </div>
+      </div>
+      <div id="galleryBatchBar" class="row" hidden>
+        <strong id="batchCount" aria-live="polite"></strong>
+        <div class="row rail" data-hscroll>
+          <button id="batchAll" data-i="selectAll"></button>
+          <button id="batchMove" data-i="moveToFolder"></button>
+          <button id="batchFavorite" data-i="favorite"></button>
+          <button id="batchSave" data-i="cleanSave"></button>
+          <button id="batchDelete" class="danger" data-i="remove"></button>
         </div>
       </div>
       <p id="pickTwo" hidden data-i="pickTwo"></p>
       <div id="tiles"></div>
       <p id="empty" data-i="empty"></p>
     </section>
+    </div>
   </main>
   <footer>
     <button id="run" class="primary"><i data-icon="spark"></i><span data-i="generate"></span><small id="price"></small></button>
     <nav class="glass bottom-nav">
-      <button class="active" data-page="write"><i data-icon="spark"></i><span data-i="write"></span></button>
+      <button class="active" data-page="studio"><i data-icon="frame"></i><span data-i="studio"></span></button>
+      <button data-page="write"><i data-icon="pen"></i><span data-i="write"></span></button>
+      <button data-page="params"><i data-icon="sliders"></i><span data-i="params"></span></button>
       <button data-page="palette"><i data-icon="library"></i><span data-i="palette"></span></button>
       <button data-page="gallery"><i data-icon="image"></i><span data-i="gallery"></span></button>
-      <button data-page="edit"><i data-icon="palette"></i><span data-i="edit"></span></button>
     </nav>
   </footer>
   <div id="sheetShade" aria-hidden="true"></div>
+  <dialog id="quickGuideDialog" aria-labelledby="guideTitle">
+    <div class="row spread"><h2 id="guideTitle" data-i="guide"></h2><button class="icon" data-close data-tip="close"><i data-icon="close"></i></button></div>
+    <div id="guideCards"></div>
+  </dialog>
   <dialog id="modelSwitcher" aria-labelledby="modelTitle">
     <div class="row">
       <h2 id="modelTitle" data-i="switchModel"></h2>
@@ -224,58 +365,65 @@
     </label>
     <div id="modelFilters" class="row" data-hscroll></div>
     <div id="modelList"></div>
-    <div id="modelOptions" hidden>
+    <div id="modelOptions" class="model-options" hidden>
       <div class="row model-current"><i data-icon="sliders"></i><span id="currentModel"></span></div>
       <div class="row" id="thinkingRow">
-        <small data-i="thinkingMode"></small>
-        <div class="seg row">
-          <button data-thinking="default" data-i="modelDefault"></button>
-          <button data-thinking="on" data-i="thinkingOn"></button>
-          <button data-thinking="off" data-i="thinkingOff"></button>
-        </div>
+        <small id="thinkingLabel" data-i="thinkingMode"></small>
+        <div class="seg row" role="group" aria-labelledby="thinkingLabel" data-option="thinking" data-hscroll></div>
       </div>
       <div class="row" id="effortRow">
-        <small data-i="reasoningEffort"></small>
-        <div class="seg row">
-          <button data-effort="default" data-i="modelDefault"></button>
-          <button data-effort="low" data-i="effortLow"></button>
-          <button data-effort="medium" data-i="effortMedium"></button>
-          <button data-effort="high" data-i="effortHigh"></button>
-        </div>
+        <small id="effortLabel" data-i="reasoningEffort"></small>
+        <div class="seg row" role="group" aria-labelledby="effortLabel" data-option="effort" data-hscroll></div>
+      </div>
+      <div class="row" id="speedRow">
+        <small id="speedLabel" data-i="optionSpeed"></small>
+        <div class="seg row" role="group" aria-labelledby="speedLabel" data-option="speed" data-hscroll></div>
       </div>
     </div>
   </dialog>
   <dialog id="config">
     <div class="row spread"><h2 data-i="settings"></h2><button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button></div>
     <form id="credentials">
-      <div class="row spread"><strong>NovelAI</strong><small id="status" role="status"></small></div>
+      <div class="row spread"><strong data-i="novelAccount"></strong><small id="status" role="status"></small></div>
       <div class="row">
         <input type="password" autocomplete="off" id="token" data-p="token" aria-label="NovelAI Token">
         <button class="sub"><i data-icon="check"></i><span data-i="connect"></span></button>
       </div>
+      <p data-i="tokenHelp"></p>
       <label class="row"><input type="checkbox" id="remember"><span data-i="remember"></span></label>
     </form>
     <form id="providerForm">
-      <div class="row spread">
-        <strong data-i="assistant"></strong>
-        <label class="more"><span data-i="providers"></span><select id="preset" data-tip="preset"></select></label>
+      <strong data-i="assistant"></strong>
+      <div id="connectedProviders" class="row rail" data-hscroll role="group" data-tip="modelConnected" hidden></div>
+      <label><span data-i="apiUrl"></span><input id="endpoint" type="text" inputmode="url" placeholder="https://" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <label><span id="apiName" data-i="apiName"></span><input type="password" autocomplete="off" id="key" data-p="key"></label>
+      <div id="apiDetection" class="row" role="status"><i data-icon="spark"></i><span></span></div>
+      <div id="preset" role="group" data-tip="preset">
+        <div id="popular" class="choices"></div>
+        <details id="allProviders">
+          <summary data-i="otherProviders"></summary>
+          <div id="otherProviders" class="choices"></div>
+        </details>
       </div>
-      <div id="providers"></div>
-      <input type="password" autocomplete="off" id="key" data-p="key" aria-label="API Key">
+      <div class="row spread">
+        <label for="modelName" data-i="apiModel"></label>
+        <button id="fetchModels" type="button" class="sub" data-i="fetchModels"></button>
+      </div>
+      <input id="modelName" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <div id="modelSuggestions" class="row rail" role="group" data-tip="modelPresets" data-hscroll hidden></div>
       <details id="apiAdvanced">
         <summary data-i="apiAdvanced"></summary>
         <div class="stack">
-          <label>Base URL<input type="url" required id="endpoint" autocomplete="off"></label>
-          <label><span data-i="protocol"></span><select id="protocol"></select></label>
-          <label><span data-i="apiModel"></span><input id="modelName" required></label>
+          <strong id="protocolLabel" data-i="protocol"></strong>
+          <div id="protocol" class="choices" role="group" aria-labelledby="protocolLabel"></div>
           <label><span data-i="headers"></span><textarea id="headers" rows="2" placeholder="{}"></textarea></label>
-          <label class="row"><input type="checkbox" id="rememberAI"><span data-i="remember"></span></label>
-          <p data-i="security"></p>
-          <button type="button" id="forgetAI" class="danger"><i data-icon="trash"></i><span data-i="forget"></span></button>
         </div>
       </details>
-      <button class="primary"><i data-icon="lightning"></i><span data-i="testAI"></span></button>
+      <label class="row"><input type="checkbox" id="rememberAI"><span data-i="remember"></span></label>
+      <button class="primary"><i data-icon="spark"></i><span data-i="testAI"></span></button>
       <small id="providerLabel" role="status"></small>
+      <button type="button" id="forgetAI" class="danger"><i data-icon="trash"></i><span data-i="forget"></span></button>
+      <p data-i="security"></p>
     </form>
     <article id="appearance">
       <strong data-i="appearance"></strong>
@@ -288,6 +436,64 @@
       <label class="row spread"><span data-i="powerSave"></span><input type="checkbox" id="powerSave"></label>
     </article>
   </dialog>
+  <dialog id="systemPromptDialog" aria-labelledby="systemPromptTitle" aria-describedby="systemPromptHelp">
+    <div class="row spread">
+      <h2 id="systemPromptTitle" data-i="systemPrompt"></h2>
+      <button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <div class="seg row" id="systemPromptTabs" role="group" aria-labelledby="systemPromptTitle">
+      <button data-prompt-mode="prompt" class="active" aria-pressed="true" data-i="promptModeTab"></button>
+      <button data-prompt-mode="strict" aria-pressed="false" data-i="strictModeTab"></button>
+    </div>
+    <p id="systemPromptHelp" data-i="promptHelp"></p>
+    <textarea id="systemPromptText" aria-labelledby="systemPromptTitle" aria-describedby="systemPromptBadge systemPromptCount" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+    <div class="row spread prompt-status">
+      <small id="systemPromptBadge" role="status"></small>
+      <small id="systemPromptCount"></small>
+    </div>
+    <div class="cols">
+      <button id="importSystemPrompt"><i data-icon="folder"></i><span data-i="promptImport"></span></button>
+      <button id="exportSystemPrompt"><i data-icon="download"></i><span data-i="promptExport"></span></button>
+      <button id="resetSystemPrompt"><i data-icon="undo"></i><span data-i="promptRestore"></span></button>
+      <button class="primary" id="saveSystemPrompt"><i data-icon="check"></i><span data-i="done"></span></button>
+    </div>
+    <input id="systemPromptFile" type="file" accept="application/json,.json" hidden>
+  </dialog>
+  <dialog id="filterSheet" aria-labelledby="filterTitle">
+    <div class="row spread"><h2 id="filterTitle" data-i="filterSettings"></h2><button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button></div>
+    <label class="row spread"><span data-i="sendFilter"></span><input id="sheetEnabled" type="checkbox"></label>
+    <p data-i="filterHelp"></p>
+    <div class="cols">
+      <button id="filterImport"><i data-icon="folder"></i><span data-i="filterImport"></span></button>
+      <button id="filterExport"><i data-icon="download"></i><span data-i="filterExport"></span></button>
+      <input id="filterFile" type="file" accept="application/json,.json" hidden>
+    </div>
+    <article id="protections">
+      <label class="row"><input type="checkbox" id="minorProtection"><span data-i="minorProtection"></span></label>
+      <label class="row"><input type="checkbox" id="filterArtistReferences"><span data-i="filterArtistReferences"></span></label>
+      <label class="row"><input type="checkbox" id="stripStyleReferenceCharacters"><span data-i="stripStyleReferenceCharacters"></span></label>
+    </article>
+    <article>
+      <strong data-i="filterPresets"></strong>
+      <div id="filterPresets"></div>
+    </article>
+    <article class="stack">
+      <div class="seg row" id="filterScope">
+        <button data-scope="global" data-i="globalRules"></button>
+        <button data-scope="draft" data-i="draftRules"></button>
+      </div>
+      <label class="row spread" id="localToggle"><span data-i="draftEnabled"></span><input type="checkbox" id="draftEnabled"></label>
+      <div id="filterFields" class="stack"></div>
+    </article>
+    <details id="sendPreview">
+      <summary data-i="previewSend"></summary>
+      <div class="row seg" id="previewActions"></div>
+      <h3 data-i="payloadText"></h3><pre id="sendText"></pre>
+      <h3 data-i="restoreText"></h3><pre id="restoreList"></pre>
+      <h3 data-i="blockedText"></h3><pre id="blockedList"></pre>
+    </details>
+    <button class="primary" data-close data-i="done"></button>
+  </dialog>
   <dialog id="picker">
     <div class="row spread"><h2 data-i="change"></h2><button class="icon" data-close data-tip="close"><i data-icon="close"></i></button></div>
     <div class="cols">
@@ -295,6 +501,25 @@
       <button id="fromGallery"><i data-icon="image"></i><span data-i="library"></span></button>
       <button data-import><i data-icon="plus"></i><span data-i="pickPhoto"></span></button>
     </div>
+  </dialog>
+  <dialog id="folderManagerDialog" aria-labelledby="folderHeading">
+    <div class="row spread">
+      <h2 id="folderHeading" data-i="manageFolders"></h2>
+      <button class="icon" data-close data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <div class="row">
+      <input id="folderName" data-p="folderName" data-tip="folderName" autocomplete="off">
+      <button class="sub" id="createFolder"><i data-icon="plus"></i><span data-i="newFolder"></span></button>
+    </div>
+    <div id="folderRows"></div>
+    <p class="hint" data-i="keepPhotos"></p>
+  </dialog>
+  <dialog id="folderPicker" aria-labelledby="targetHeading">
+    <div class="row spread">
+      <h2 id="targetHeading"></h2>
+      <button class="icon" data-close data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <div id="targetFolders"></div>
   </dialog>
   <dialog id="detail">
     <div class="row spread">
@@ -304,21 +529,36 @@
     </div>
     <div class="stack">
       <div id="fullFrame"><img id="full" alt=""></div>
+      <div class="export-actions">
+        <button data-out="save" data-clean data-i="cleanSave"></button>
+        <button data-out="share" data-clean data-i="cleanShare"></button>
+        <button data-out="save" data-i="metaSave"></button>
+        <button data-out="share" data-i="metaShare"></button>
+      </div>
+      <div class="cols">
+        <button id="setMain" class="sub"><i data-icon="frame"></i><span data-i="setMain"></span></button>
+        <button id="reuse"><i data-icon="text"></i><span data-i="reuse"></span></button>
+        <button id="retouch"><i data-icon="edit"></i><span data-i="edit"></span></button>
+        <button id="detailUpscale" data-i="toUpscale"></button>
+      </div>
       <div class="cols">
         <button id="saveArtist"><i data-icon="star"></i><span data-i="saveArtist"></span></button>
+        <button id="setRef"><i data-icon="image"></i><span data-i="setRef"></span></button>
+        <button id="favorite"><i data-icon="star"></i><span data-i="favorite"></span></button>
         <button id="saveRef"><i data-icon="bookmark"></i><span data-i="saveRef"></span></button>
       </div>
       <small id="time"></small>
-      <label><span data-i="title"></span><input id="title"></label>
-      <label><span data-i="folder"></span><input id="group" list="folders"></label>
-      <datalist id="folders"></datalist>
-      <div class="cols">
-        <button id="update"><i data-icon="check"></i><span data-i="done"></span></button><button id="rename"><i data-icon="pen"></i><span data-i="name"></span></button>
-        <button id="reuse"><i data-icon="text"></i><span data-i="reuse"></span></button><button id="retouch" class="sub"><i data-icon="edit"></i><span data-i="goEdit"></span></button>
-        <button data-out="save"><i data-icon="download"></i><span data-i="save"></span></button><button data-out="share"><i data-icon="share"></i><span data-i="share"></span></button>
+      <div class="row">
+        <label><span data-i="title"></span><input id="title"></label>
+        <button id="rename"><i data-icon="pen"></i><span data-i="name"></span></button>
       </div>
-      <div class="cols">
-        <button id="favorite"><i data-icon="star"></i><span data-i="favorite"></span></button>
+      <label><span data-i="folder"></span><input id="group"></label>
+      <div class="row rail" id="folders" data-hscroll hidden></div>
+      <label class="detail-words"><span data-i="positive"></span><textarea id="detailPrompt" rows="2"></textarea></label>
+      <label class="detail-words"><span data-i="negative"></span><textarea id="detailNegative" rows="2"></textarea></label>
+      <small data-i="archiveNote"></small>
+      <div class="row detail-footer">
+        <button id="update" class="primary"><i data-icon="check"></i><span data-i="saveChanges"></span></button>
         <button class="danger" id="delete"><i data-icon="trash"></i><span data-i="remove"></span></button>
       </div>
     </div>
@@ -330,6 +570,5 @@
   <input id="upload" type="file" accept="image/*" multiple hidden>
   <input id="vision" type="file" accept="image/*" hidden>
   <div id="toast" role="status" hidden></div>
-  <button id="cancel" hidden data-i="cancel"></button>
 </body>
 </html>
