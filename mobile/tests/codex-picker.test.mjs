@@ -32,7 +32,7 @@ test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and extern
       window.hostBar = () => document.querySelector('#shangCodexBar')
       window.find = selector => document.querySelector(selector) || hostBar().shadowRoot.querySelector(selector)
     `)
-    const settle = () => evalJS('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))')
+    const settle = () => evalJS('new Promise(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 30))')
     const tap = async selector => {
       const [x,y] = await evalJS(`(() => {
         const r = find('${selector}').getBoundingClientRect()

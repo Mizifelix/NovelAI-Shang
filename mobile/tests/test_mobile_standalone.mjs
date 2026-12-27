@@ -76,9 +76,12 @@ function installMock(png,archive) {
     if (!condition) throw new Error(why + ' · ' + ($('#toast')?.textContent || ''))
   }
   async function fit(label) {
+    // Allow dialog MutationObservers to flush before collecting backdrop animations.
+    await new Promise(resolve => requestAnimationFrame(resolve))
     const dialog = $('dialog[open]')
-    // Measure the resting 44px target, after the sheet's entry scale (0.98 → 1).
-    if (dialog) await Promise.all(dialog.getAnimations().map(animation => animation.finished))
+    // Measure the resting 44px target after sheet entry/exit and recessed backdrop spring settle.
+    const animated = [...document.querySelectorAll('header,main,footer'), ...(dialog ? [dialog] : [])]
+    await Promise.all(animated.flatMap(el => el.getAnimations()).map(animation => animation.finished.catch(() => {})))
     const root = document.documentElement
     const overflow = root.scrollWidth - innerWidth
     check(overflow <= 0, label + ' overflow: ' + overflow)
