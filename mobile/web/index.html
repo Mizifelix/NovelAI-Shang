@@ -7,6 +7,7 @@
   <title data-i="brand">NovelAI-Shang 工作台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="gallery-drag.css">
   <link rel="stylesheet" href="artist.css">
   <link rel="stylesheet" href="reference.css">
   <link rel="stylesheet" href="gestures.css">
@@ -26,6 +27,23 @@
       </div>
     </div>
   </header>
+  <aside id="taskAlert" role="status" aria-live="polite" hidden>
+    <div class="row task-alert-head">
+      <span class="task-alert-badge" aria-hidden="true"></span>
+      <div class="task-alert-copy">
+        <strong id="taskAlertTitle"></strong>
+        <small id="taskAlertMeta"></small>
+      </div>
+      <button id="taskAlertClose" class="icon" data-tip="dismissAlert"><i data-icon="close"></i></button>
+    </div>
+    <div id="taskAlertActions" class="row">
+      <button id="taskAlertStop" class="danger" data-i="stop" hidden></button>
+      <button id="taskAlertView" class="primary" data-i="viewResult" hidden></button>
+      <button id="taskAlertRetry" class="primary" data-i="retry" hidden></button>
+      <button id="taskAlertMute" data-i="muteAlerts"></button>
+    </div>
+    <div class="task-alert-bar" aria-hidden="true"></div>
+  </aside>
   <main>
     <section id="studio">
       <div id="preview" data-bg="grid" class="empty">
@@ -63,6 +81,7 @@
         <button data-out="save" data-i="metaSave"></button>
         <button data-out="share" data-i="metaShare"></button>
       </div>
+      <button id="viewImported" data-i="viewImported" hidden></button>
       <div id="studioQuickSizes" class="row rail" role="group" aria-labelledby="sizeLabel" data-hscroll>
         <button id="quickSwap" data-tip="swapSize">⇄ <span data-i="quickSwap"></span></button>
         <button id="moreSizes"><span data-i="moreSizes"></span> ▾</button>
@@ -75,6 +94,7 @@
       <div id="canvasTools" class="row">
         <button id="newCanvas"><i data-icon="plus"></i><span data-i="blankCanvas"></span></button>
         <button id="saveStudioPrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
+        <button class="alert-toggle" data-alert-toggle aria-pressed="true"><i data-icon="bell"></i><span></span></button>
         <small id="lastSeed"></small>
       </div>
     </section>
@@ -88,6 +108,7 @@
       </div>
       <div class="row spread" id="draftTools">
         <button id="newPrompt"><i data-icon="plus"></i><span data-i="newDraft"></span></button>
+        <button class="alert-toggle" data-alert-toggle aria-pressed="true"><i data-icon="bell"></i><span></span></button>
         <button id="savePrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
       </div>
       <article class="glass editor">
@@ -300,6 +321,29 @@
         <button id="galleryMulti" aria-pressed="false" data-i="multiSelect"></button>
         <button class="sub" data-import><i data-icon="plus"></i><span data-i="import"></span></button>
       </div>
+      <button id="galleryOrganize" aria-controls="galleryOrganizePanel" aria-expanded="false">
+        <span data-i="organize"></span><small id="namingBadge"></small><i data-icon="chevron"></i>
+      </button>
+      <article id="galleryOrganizePanel" class="stack" hidden>
+        <div id="namingMode" class="row seg" role="group" data-tip="organize">
+          <button data-value="local" data-i="localNaming"></button>
+          <button data-value="ai" data-i="aiNaming"></button>
+        </div>
+        <div id="namingProviders" class="row rail" data-hscroll hidden></div>
+        <p id="namingNotice"></p>
+        <button id="connectNaming" class="primary" data-i="connectNaming" hidden></button>
+        <label class="row spread"><span data-i="autoNaming"></span><input type="checkbox" id="autoNameOnGenerate"></label>
+        <div id="namingScope" class="row seg" role="group" data-tip="scope">
+          <button data-value="pending" data-i="scopePending"></button>
+          <button data-value="selected" data-i="scopeSelected"></button>
+          <button data-value="all" data-i="scopeAll"></button>
+        </div>
+        <div class="row">
+          <button id="startOrganize" class="primary" data-i="startOrganize"></button>
+          <strong id="organizeProgress" role="status" hidden></strong>
+          <button id="stopOrganize" class="danger" data-i="stop" hidden></button>
+        </div>
+      </article>
       <div class="glass stack filters">
         <div class="row">
           <input type="search" id="query" data-p="search" data-tip="search">
@@ -434,6 +478,7 @@
         <button lang="zh-CN"><i data-icon="globe"></i><span>中</span></button><button lang="en"><i data-icon="globe"></i><span>EN</span></button><button lang="ja"><i data-icon="globe"></i><span>日本語</span></button>
       </div>
       <label class="row spread"><span data-i="powerSave"></span><input type="checkbox" id="powerSave"></label>
+      <label class="row spread"><span data-i="taskAlertSetting"></span><input type="checkbox" id="taskAlerts"></label>
     </article>
   </dialog>
   <dialog id="systemPromptDialog" aria-labelledby="systemPromptTitle" aria-describedby="systemPromptHelp">
@@ -511,8 +556,19 @@
       <input id="folderName" data-p="folderName" data-tip="folderName" autocomplete="off">
       <button class="sub" id="createFolder"><i data-icon="plus"></i><span data-i="newFolder"></span></button>
     </div>
+    <button id="resetFolderOrder" data-i="resetFolderOrder"></button>
     <div id="folderRows"></div>
     <p class="hint" data-i="keepPhotos"></p>
+  </dialog>
+  <dialog id="dropCreateDialog" aria-labelledby="dropHeading">
+    <div class="row spread">
+      <h2 id="dropHeading" data-i="dropNew"></h2>
+      <button class="icon" data-close data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <div class="row">
+      <input id="dropName" data-p="folderName" data-tip="folderName" autocomplete="off">
+      <button class="primary" id="dropConfirm" data-i="done"></button>
+    </div>
   </dialog>
   <dialog id="folderPicker" aria-labelledby="targetHeading">
     <div class="row spread">
@@ -528,7 +584,17 @@
       <button class="icon" data-close data-tip="close"><i data-icon="close"></i></button>
     </div>
     <div class="stack">
+      <details id="metaInfo">
+        <summary><strong id="metaBadge"></strong><small id="metaSize"></small></summary>
+        <div id="metaSummary"></div>
+      </details>
       <div id="fullFrame"><img id="full" alt=""></div>
+      <div class="cols" id="metaActions">
+        <button id="reuse" class="primary"><i data-icon="text"></i><span data-i="reuse"></span></button>
+        <button id="reuseWords" data-i="reuseWords"></button>
+        <button id="reuseAI" data-i="reuseAI"></button>
+        <button id="setMain" class="sub"><i data-icon="frame"></i><span data-i="setMain"></span></button>
+      </div>
       <div class="export-actions">
         <button data-out="save" data-clean data-i="cleanSave"></button>
         <button data-out="share" data-clean data-i="cleanShare"></button>
@@ -536,8 +602,6 @@
         <button data-out="share" data-i="metaShare"></button>
       </div>
       <div class="cols">
-        <button id="setMain" class="sub"><i data-icon="frame"></i><span data-i="setMain"></span></button>
-        <button id="reuse"><i data-icon="text"></i><span data-i="reuse"></span></button>
         <button id="retouch"><i data-icon="edit"></i><span data-i="edit"></span></button>
         <button id="detailUpscale" data-i="toUpscale"></button>
       </div>
@@ -569,6 +633,7 @@
   </dialog>
   <input id="upload" type="file" accept="image/*" multiple hidden>
   <input id="vision" type="file" accept="image/*" hidden>
+  <div id="galleryDropZones" hidden></div>
   <div id="toast" role="status" hidden></div>
 </body>
 </html>

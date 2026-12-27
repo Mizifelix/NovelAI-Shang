@@ -6,14 +6,16 @@ import { t, translate } from './i18n.js'
 import { icon } from './icons.js'
 import { mountTags } from './tag-chips.js'
 import { installBrush } from './paint.js'
-import { base64 } from './http.js'
-import { readPngMeta, writePngMeta, stripPngMeta } from './png-meta.js'
+import { asDataUrl, base64 } from './http.js'
+import { readPngMeta, writePngMeta, stripPngMeta, alignDimension as snap } from './png-meta.js'
+import { localOrganizeRecord, orderedFolders, changedOrder } from './gallery-naming.js'
+import { setupGalleryDrag } from './gallery-drag.js'
 import {
   addImage, listFolders, listImages, saveImage, matchingIds, batchImages, createFolder, changeFolder,
-  getImage, getImageBlob, originalUrl, releaseOriginal
+  getImage, getImageBlob, originalUrl, releaseOriginal, restoreImage
 } from './gallery-store.js'
 import {
-  askAI, nameImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
+  askAI, nameImage, organizeImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
   DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, parseSystemPromptImport, exportSystemPromptPayload
 } from './ai-client.js'
 import {
@@ -70,38 +72,146 @@ function choices(id,items,changed) {
 }
 
 let timer
-function notify(message) {
+function notify(message,undo) {
   clearTimeout(timer)
   const node = $('toast')
   ;(document.querySelector('dialog[open]') || document.body).append(node)
   node.textContent = message
+  if (undo) {
+    const button = el('button',t('undo'))
+    button.id = 'toastUndo'
+    button.onclick = () => {
+      node.hidden = true
+      button.remove()
+      undo()
+    }
+    node.append(button)
+  }
   node.hidden = false
-  timer = setTimeout(() => node.hidden = true, 3200)
+  timer = setTimeout(() => {
+    node.hidden = true
+    node.querySelector('button')?.remove()
+  }, undo ? 7500 : 3200)
 }
 
 const live = $('aiLiveStatus')
 const cancel = $('cancel')
+const taskAlert = $('taskAlert')
 let task, started, waitingSince, ticker
+let taskAlertsEnabled = localStorage.taskAlerts !== 'false'
+let taskAlertHidden = false
+let taskKind = 'generate'
+let taskActionLabel = ''
+let taskSubjectLabel = ''
+let taskPhaseLabel = ''
 const seconds = () => ((performance.now() - started) / 1000).toFixed(1) + 's'
-function tick() {
-  $('liveTimer').textContent = t('waited') + seconds()
-  $('liveHint').hidden = !waitingSince || performance.now() - waitingSince < 12000
+function syncTaskAlertUI() {
+  $('taskAlerts').checked = taskAlertsEnabled
+  for (const button of all('[data-alert-toggle]')) {
+    button.setAttribute('aria-pressed', String(taskAlertsEnabled))
+    icon(button.querySelector('i'), taskAlertsEnabled ? 'bell' : 'bellOff')
+    button.querySelector('span').textContent = t(taskAlertsEnabled ? 'taskAlertOn' : 'taskAlertOff')
+  }
 }
-function stage(subject, message, action, waiting = false) {
+function setTaskAlerts(on, announce = false) {
+  taskAlertsEnabled = !!on
+  localStorage.setItem('taskAlerts', String(taskAlertsEnabled))
+  syncTaskAlertUI()
+  if (!taskAlertsEnabled) hideTaskAlert()
+  if (announce) notify(t(taskAlertsEnabled ? 'taskAlertEnabled' : 'taskAlertDisabled'))
+}
+for (const button of all('[data-alert-toggle]')) button.onclick = () => {
+  haptic('tick')
+  setTaskAlerts(!taskAlertsEnabled, true)
+}
+$('taskAlerts').onchange = e => setTaskAlerts(e.target.checked, true)
+function playCompletionChime() {
+  if (!taskAlertsEnabled) return
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const now = ctx.currentTime
+    for (const [freq, offset, dur] of [[523.25, 0, 0.14], [783.99, 0.11, 0.22]]) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, now + offset)
+      gain.gain.setValueAtTime(0.0001, now + offset)
+      gain.gain.exponentialRampToValueAtTime(0.07, now + offset + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now + offset)
+      osc.stop(now + offset + dur + 0.02)
+    }
+    setTimeout(() => ctx.close?.().catch?.(() => {}), 500)
+  } catch {}
+}
+function hideTaskAlert() {
+  taskAlert.hidden = true
+  $('taskAlertView').onclick = null
+  $('taskAlertRetry').onclick = null
+}
+function showTaskAlert(state, title, meta, { onView, onRetry } = {}) {
+  if (!taskAlertsEnabled) return hideTaskAlert()
+  if (state === 'running' && taskAlertHidden) return
+  const host = document.querySelector('dialog[open]') || document.body
+  if (taskAlert.parentNode !== host) host.append(taskAlert)
+  taskAlert.dataset.state = state
+  $('taskAlertTitle').textContent = title
+  $('taskAlertMeta').textContent = meta
+  $('taskAlertStop').hidden = state !== 'running'
+  $('taskAlertView').hidden = state !== 'done' || !onView
+  $('taskAlertRetry').hidden = state !== 'error' || !onRetry
+  $('taskAlertView').onclick = onView ? () => { hideTaskAlert(); onView() } : null
+  $('taskAlertRetry').onclick = onRetry ? () => { hideTaskAlert(); onRetry() } : null
+  taskAlert.hidden = false
+}
+$('taskAlertClose').onclick = () => {
+  if (task && taskAlert.dataset.state === 'running') taskAlertHidden = true
+  hideTaskAlert()
+}
+$('taskAlertStop').onclick = () => task?.abort()
+$('taskAlertMute').onclick = () => setTaskAlerts(false, true)
+
+function tick() {
+  const elapsed = seconds()
+  $('liveTimer').textContent = t('waited') + elapsed
+  $('liveHint').hidden = !waitingSince || performance.now() - waitingSince < 12000
+  if (task && !taskAlert.hidden && taskAlert.dataset.state === 'running') {
+    $('taskAlertMeta').textContent = taskSubjectLabel + ' · ' + taskPhaseLabel + ' · ' + t('waited') + elapsed
+  }
+}
+function stage(subject, message, action, waiting = false, kind) {
+  if (kind) taskKind = kind
+  taskSubjectLabel = subject
+  taskPhaseLabel = message
+  taskActionLabel = action
   $('liveSubject').textContent = subject
   $('livePhase').textContent = message
   $('run').querySelector('span').textContent = action + '…'
   waitingSince = waiting ? performance.now() : 0
   tick()
+  showTaskAlert('running', action + '…', subject + ' · ' + message + ' · ' + t('waited') + seconds())
 }
 // Yield to the UI between stages, including when a gateway returns immediately.
 async function paintStage(signal) {
   await new Promise(resolve => setTimeout(resolve,50))
   signal.throwIfAborted()
 }
+function doneHeadline(generated) {
+  if (taskKind === 'upscale') return t('taskDoneUpscale')
+  if (taskKind === 'director') return t('taskDoneDirector')
+  if (taskKind === 'edit') return t('taskDoneEdit')
+  if (taskKind === 'name') return t('taskDoneName')
+  if (generated || taskKind === 'generate') return t('taskDoneGenerate')
+  return t('taskDoneWrite')
+}
 function finish(state, message, generated = false) {
   live.dataset.state = state
-  $('liveTimer').textContent = t('elapsed') + seconds()
+  const elapsed = seconds()
+  $('liveTimer').textContent = t('elapsed') + elapsed
   $('livePhase').textContent = message
   $('liveHint').hidden = true
   $('liveActions').hidden = state !== 'error'
@@ -112,6 +222,28 @@ function finish(state, message, generated = false) {
   else $('ai').after(live)
   if (generated) $('preview').scrollIntoView({block:'start'})
   else live.scrollIntoView({block:'nearest'})
+  if (state === 'done') {
+    taskAlertHidden = false
+    const onView = generated || taskKind === 'generate' || taskKind === 'edit' || taskKind === 'upscale' || taskKind === 'director'
+      ? () => {
+        showPage(taskKind === 'edit' || taskKind === 'upscale' || taskKind === 'director' ? 'edit' : 'studio')
+        $('preview').scrollIntoView({block:'start'})
+      }
+      : taskKind === 'name'
+        ? () => { if (!$('detail').open) showPage('gallery') }
+        : () => {
+          showPage('write')
+          document.querySelector('[data-for=positive]').click()
+        }
+    showTaskAlert('done', doneHeadline(generated),
+      $('liveSubject').textContent + ' · ' + t('elapsed') + elapsed + ' · ' + message.replace(/^✓\s*/, ''), { onView })
+    playCompletionChime()
+  } else if (state === 'error') {
+    taskAlertHidden = false
+    showTaskAlert('error', t('taskFailedTitle'), message, { onRetry: () => $('retryTask').click() })
+  } else {
+    hideTaskAlert()
+  }
 }
 function failure(error) {
   if (error.message === 'Empty mask') return t('drawFirst')
@@ -124,6 +256,7 @@ async function work(fn, retry) {
   task = new AbortController()
   const parent = document.querySelector('dialog[open]') || document.body
   if (retry) {
+    taskAlertHidden = false
     parent.append(live)
     live.querySelector('.live-head').append(cancel)
     started = performance.now()
@@ -159,7 +292,10 @@ async function work(fn, retry) {
     if (retry) {
       clearInterval(ticker)
       $('run').removeAttribute('aria-busy')
-      if (live.dataset.state === 'running') live.hidden = true
+      if (live.dataset.state === 'running') {
+        live.hidden = true
+        hideTaskAlert()
+      }
     }
     task = null
     cancel.hidden = true
@@ -257,7 +393,12 @@ function setLanguage(lang) {
   updateCounts()
   refreshTool()
   updateBatchBar()
-  for (const star of all('.tile button:last-child')) star.title = t('favorites')
+  syncTaskAlertUI()
+  for (const star of all('.tile .tile-star')) star.title = t('favorites')
+  for (const del of all('.tile .tile-delete')) {
+    del.title = t('quickDelete')
+    del.setAttribute('aria-label', del.title)
+  }
 }
 for (const button of all('#language button')) button.onclick = () => setLanguage(button.lang)
 
@@ -297,6 +438,7 @@ function scrollHome() {
 }
 function showPage(name) {
   if (page === name) return scrollHome()
+  if (!task && !taskAlert.hidden) hideTaskAlert()
   if (page === 'gallery') {
     if (multi) setMulti(false)
     choosingImage = false
@@ -502,7 +644,6 @@ for (const [[w,h],label] of [
   $('quickSwap').before(button)
 }
 $('moreSizes').onclick = $('seeParams').onclick
-const snap = n => Math.min(2048, Math.max(64, Math.round(n / 64) * 64))
 for (const button of all('[data-dimension]')) button.onclick = () => {
   const field = $(button.dataset.dimension)
   field.value = snap(Number(field.value) + Number(button.dataset.delta))
@@ -645,7 +786,7 @@ $('addChar').onclick = () => {
   scheduleDraft()
 }
 
-function restore(params, showPrompt = true) {
+function restore(params, showPrompt = true, wordsOnly = false) {
   if (params.characters?.length > 22) return notify(t('limit').replace('{n}',22))
   clearFill()
   $('prompt').value = params.prompt ?? ''
@@ -658,7 +799,7 @@ function restore(params, showPrompt = true) {
     if (id in params) $(id).value = ['width','height'].includes(id) ? snap(params[id]) : params[id]
   }
   if (Object.hasOwn(MODELS,params.model)) choose('model',params.model)
-  if (characters.length > characterLimit($('model').value)) {
+  if (!wordsOnly && characters.length > characterLimit($('model').value)) {
     choose('model','nai-diffusion-5-full')
     notify(t('castV5'))
   }
@@ -751,9 +892,11 @@ const prompts = initPrompts({
 })
 function newDraft(blankCanvas) {
   if (task) return notify(t('working'))
-  if ((blankCanvas && current || $('instruction').value || $('prompt').value || $('undesired').value || characters.length)
-    && !confirm(t('clearDraft'))) return
-  prompts.detach()
+  const previous = {
+    record:current, params:{...draft(false),prompt:$('prompt').value,negative:$('undesired').value},
+    instruction:$('instruction').value, aiStyle, draftStyle, beforeAI, filledInstruction,
+    editPrompt:$('editPrompt').value, localPrompt, reattach:prompts.detach()
+  }
   aiStyle = draftStyle = null
   $('instruction').value = ''
   $('seed').value = ''
@@ -763,6 +906,17 @@ function newDraft(blankCanvas) {
   document.querySelector('[data-for=ai]').click()
   flushDraft()
   showPage(blankCanvas ? 'studio' : 'write')
+  notify(t('blankDone'), () => {
+    previous.reattach()
+    if (blankCanvas) setImage(previous.record,true)
+    restore(previous.params,false)
+    $('instruction').value = previous.instruction
+    $('editPrompt').value = previous.editPrompt
+    ;({aiStyle,draftStyle,beforeAI,filledInstruction,localPrompt} = previous)
+    if (beforeAI) showFill()
+    showReference()
+    flushDraft()
+  })
 }
 $('newCanvas').onclick = () => newDraft(true)
 $('newPrompt').onclick = () => newDraft(false)
@@ -1039,6 +1193,7 @@ function setImage(record, generated = false) {
     scheduleDraft()
   }
   current = record
+  $('viewImported').hidden = !record || !hasWords(record.params) || !record.params.metaSource || !!record.params.action
   localStorage.currentImageId = record ? String(record.id) : ''
   localPrompt = false
   const {width,height} = record || sample
@@ -1077,7 +1232,8 @@ async function runGeneration(signal,afterFill) {
   const label = action === 'director' ? t(directorTypes[$('directorType').value][0]) : t(edit ? action : 'generating')
   const spec = action === 'upscale' ? $('factor').value + '×' : action === 'director' ? $('quote').textContent :
     model + ' · ' + params.width + '×' + params.height + ' · ' + params.steps + ' ' + t('stepUnit').trim()
-  stage(actor,label + '（' + spec + '）…',label)
+  const kind = action === 'upscale' ? 'upscale' : action === 'director' ? 'director' : edit ? 'edit' : 'generate'
+  stage(actor,label + '（' + spec + '）…',label,false,kind)
   // A retry after a successful AI fill must never make a second AI call.
   if (afterFill) {
     $('retryTask').setAttribute('data-generation','')
@@ -1135,9 +1291,17 @@ async function runGeneration(signal,afterFill) {
     const snapshot = action === 'director' || action === 'upscale'
       ? { ...current?.params, [action]:params[action] }
       : { ...params, action }
+    // NovelAI returns caption slots, but local character names are not API fields.
+    meta.characters?.forEach((slot,i) => {
+      const name = snapshot.characters?.[i]?.name
+      if (name && !slot.name) slot.name = name
+    })
     const record = await addImage(blob, t(action) + ' · ' + new Date().toLocaleTimeString(), { ...snapshot, ...meta, sendFilter:structuredClone(params.sendFilter) })
     galleryDirty = true
     first ??= record
+    if ($('autoNameOnGenerate').checked) {
+      organizeGenerated(record).catch(error => notify(failure(error)))
+    }
   }
   signal.throwIfAborted()
   showPage(edit ? 'edit' : 'studio')
@@ -1223,6 +1387,7 @@ function updateAttachment() {
   $('attachmentHint').textContent = $('referenceMode').textContent = t(key)
 }
 function showProvider() {
+  renderNaming()
   updateAccess()
   models.renderOptions()
   $('connectGuide').hidden = !!provider
@@ -1705,7 +1870,7 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
   const initialCost = generationPrice().cost
   const origin = page
   work(async signal => {
-    stage(actor,t('prepare'),label)
+    stage(actor,t('prepare'),label,false,'write')
     const send = outgoing(action)
     let attachment = image
     if (action !== 'reverse' && $('aiAttachImage').checked) {
@@ -1731,7 +1896,7 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
     haptic('success')
     const summary = '✓ ' + t('filled').replace('{n}',send.removed.filter(row => row.restore).length)
     if (!auto) return finish('done',summary)
-    stage('NovelAI · ' + MODELS[selectedModel],t('submitting'),t('generating'))
+    stage('NovelAI · ' + MODELS[selectedModel],t('submitting'),t('generating'),false,'generate')
     await paintStage(signal)
     // Never silently bill a model change, edited description or a more expensive draft.
     if (page !== origin || chatMode !== prompts.chatMode || $('model').value !== selectedModel || generationPrice().cost > initialCost ||
@@ -1758,7 +1923,7 @@ function autoName(record) {
   const config = provider
   const actor = providerName(config.id) + ' · ' + config.model
   work(async signal => {
-    stage(actor,t('prepare'),t('name'))
+    stage(actor,t('prepare'),t('name'),false,'name')
     const image = await getImageBlob(record.id)
     const prompt = filterText(record.params.prompt || '',filters,record.params.sendFilter)
     signal.throwIfAborted()
@@ -1871,13 +2036,155 @@ const more = new IntersectionObserver(entries => {
 
 $('folder').value = ''
 let folders = []
+let folderCounts
+let organizing
+const namingPanel = $('galleryOrganizePanel')
+const autoNaming = $('autoNameOnGenerate')
+choose('namingScope','pending')
+choose('namingMode',localStorage.galleryNamingMode === 'ai' ? 'ai' : 'local')
+autoNaming.checked = localStorage.autoNameOnGenerate === 'true'
+autoNaming.onchange = () => { localStorage.autoNameOnGenerate = autoNaming.checked }
+$('galleryOrganize').onclick = () => {
+  namingPanel.hidden = !namingPanel.hidden
+  $('galleryOrganize').setAttribute('aria-expanded',!namingPanel.hidden)
+}
+for (const b of all('#namingScope button')) b.onclick = () => {
+  choose('namingScope',b.dataset.value)
+  if (b.dataset.value === 'selected' && !multi) setMulti(true)
+}
+for (const b of all('#namingMode button')) b.onclick = () => {
+  choose('namingMode',b.dataset.value)
+  localStorage.galleryNamingMode = b.dataset.value
+  renderNaming()
+}
+$('connectNaming').onclick = () => openAPI()
+function namingProvider() {
+  return localStorage.galleryNamingProviderId ? models.get(localStorage.galleryNamingProviderId) : provider
+}
+function renderNaming() {
+  const ai = $('namingMode').value === 'ai'
+  // A forgotten session-only connection is not permission to auto-send elsewhere.
+  if (localStorage.galleryNamingProviderId && !namingProvider()) {
+    localStorage.removeItem('galleryNamingProviderId')
+    if (ai) {
+      autoNaming.checked = false
+      localStorage.autoNameOnGenerate = 'false'
+    }
+  }
+  const config = namingProvider()
+  const rail = $('namingProviders')
+  rail.hidden = !ai || !provider
+  rail.replaceChildren()
+  if (!rail.hidden) for (const item of models.connected()) {
+    const button = choice(item.id,providerName(item.id))
+    button.setAttribute('aria-pressed',item.id === config?.id)
+    button.disabled = !!organizing
+    button.onclick = () => {
+      localStorage.galleryNamingProviderId = item.id
+      renderNaming()
+    }
+    rail.append(button)
+  }
+  $('namingBadge').textContent = ai ? 'AI · API' : t('localBadge')
+  $('namingNotice').textContent = !ai ? t('localNotice') : !config ? t('namingMissing') :
+    t('namingNotice').replace('{model}',() => providerName(config.id) + ' · ' + config.model)
+  $('connectNaming').hidden = !ai || !!provider
+  $('startOrganize').disabled = autoNaming.disabled = ai && !config
+  $('startOrganize').hidden = !!organizing
+  $('stopOrganize').hidden = $('organizeProgress').hidden = !organizing
+  for (const b of all('#namingMode button,#namingScope button')) b.disabled = !!organizing
+}
+async function organizeRecord(record,config,signal) {
+  const {params} = record
+  const clean = text => filterText(text,filters,params.sendFilter)
+  const result = config ? await organizeImage(config,{
+    image:await getImageBlob(record.id),
+    prompt:clean([...(params.characters || []).flatMap(c => [c.name,c.prompt]),params.prompt].filter(Boolean).join(', ')),
+    existingFolders:folders.slice(0,30).filter(name => clean(name) === name),lang:document.documentElement.lang,signal
+  }) : localOrganizeRecord(record,folders)
+  signal.throwIfAborted()
+  if (!result.title && !result.role) return false
+  const saved = await saveImage({...record,title:result.title || record.title,folder:result.role || record.folder},record)
+  if (!saved) return false
+  if (current?.id === saved.id) current = saved
+  if ($('detail').open && detail.id === saved.id) {
+    if ($('title').value === detail.title) $('title').value = saved.title
+    if ($('group').value === detail.folder) $('group').value = saved.folder
+    detail = saved
+  }
+  Object.assign(record,saved)
+  if (page === 'gallery') await refreshGallery()
+  else {
+    galleryDirty = true
+    await updateFolders()
+  }
+  return true
+}
+async function organizeGenerated(record) {
+  const ai = $('namingMode').value === 'ai'
+  const config = ai && namingProvider()
+  if (ai && !config) return notify(t('namingMissing'))
+  await updateFolders()
+  await organizeRecord(record,config,new AbortController().signal)
+}
+$('stopOrganize').onclick = () => organizing.abort()
+$('startOrganize').onclick = async () => {
+  if (organizing) return
+  const scope = $('namingScope').value
+  const config = $('namingMode').value === 'ai' && namingProvider()
+  organizing = new AbortController()
+  const {signal} = organizing
+  let done = 0
+  $('organizeProgress').textContent = t('working')
+  renderNaming()
+  try {
+    const ids = scope === 'selected' ? [...selectedImages] : await matchingIds(row =>
+      scope === 'all' || !row.folder || !row.title.trim() || /^(?:未命名|untitled|無題)(?:\s|\d|$)/i.test(row.title))
+    for (const [index,id] of ids.entries()) {
+      signal.throwIfAborted()
+      $('organizeProgress').textContent = t('organizing').replace('{n}',(index+1) + ' / ' + ids.length)
+      const record = await getImage(id)
+      if (record && await organizeRecord(record,config,signal)) done++
+    }
+    notify(t('organized').replace('{n}',done))
+  } catch (error) {
+    notify((signal.aborted ? t('stopped') : failure(error)) + ' · ' + t('organized').replace('{n}',done))
+  } finally {
+    organizing = null
+    renderNaming()
+  }
+}
+let folderOrder = JSON.parse(localStorage.galleryFolderOrder || '[]')
+function storeOrder(order) {
+  folderOrder = order
+  if (order.length) localStorage.galleryFolderOrder = JSON.stringify(order)
+  else localStorage.removeItem('galleryFolderOrder')
+}
+function applyOrder(order) {
+  storeOrder(order)
+  renderFolders()
+  if (manager.open) renderFolderRows()
+  haptic('success')
+}
+function reorder(from,to,after) {
+  if (from === to) return
+  const order = folders.filter(name => name !== from)
+  order.splice(order.indexOf(to) + Number(after),0,from)
+  applyOrder(order)
+}
 function selectFolder(name,button) {
   $('folder').value = name
   active('#folder button',button)
 }
 async function updateFolders() {
-  const counts = await listFolders()
-  folders = [...counts.keys()].filter(Boolean)
+  folderCounts = await listFolders()
+  renderFolders()
+}
+function renderFolders() {
+  const counts = folderCounts
+  folders = orderedFolders([...counts.keys()].filter(Boolean),folderOrder)
+  if (folderOrder.length && JSON.stringify(folders) !== JSON.stringify(folderOrder)) storeOrder(folders)
+  const left = $('folder').scrollLeft
   const previous = $('folder').value
   const selected = counts.has(previous) ? previous : ''
   $('folder').replaceChildren()
@@ -1903,6 +2210,7 @@ async function updateFolders() {
     }
   }
   $('folders').hidden = !folders.length
+  $('folder').scrollLeft = left
 }
 async function refreshGallery() {
   galleryDirty = false
@@ -1969,7 +2277,29 @@ function createTile(record) {
       resetPicked()
     }
   }
+  const del = el('button')
+  del.className = 'tile-action tile-delete'
+  del.title = t('quickDelete')
+  del.setAttribute('aria-label', del.title)
+  icon(del,'trash')
+  del.onclick = e => {
+    e.stopPropagation()
+    work(async () => {
+      const snapshot = structuredClone(record)
+      const blob = await getImageBlob(record.id)
+      const wasCurrent = current?.id === record.id
+      await applyBatch([record.id],{delete:true})
+      notify(t('quickDeleted'), () => work(async () => {
+        const restored = await restoreImage(snapshot,blob)
+        if (wasCurrent) await setImage(restored,true)
+        await refreshGallery()
+        haptic('success')
+        notify(t('restoredImage'))
+      }))
+    })
+  }
   const star = el('button')
+  star.className = 'tile-action tile-star'
   star.title = t('favorites')
   icon(star,'star')
   star.classList.toggle('starred',record.favorite)
@@ -1977,7 +2307,7 @@ function createTile(record) {
     record.favorite = !record.favorite
     await updateRecord(record)
   })
-  tile.append(open,star)
+  tile.append(open,del,star)
   return tile
 }
 async function renderGallery(append = false) {
@@ -2070,18 +2400,22 @@ $('batchAll').onclick = () => work(async () => {
   syncSelection()
 })
 async function applyBatch(ids,changes) {
-  await batchImages(ids,changes)
-  if (changes.delete) {
+  const previous = await batchImages(ids,changes)
+  if (changes.delete === true) {
     for (const id of ids) {
       if (thumbUrlCache.has(id)) URL.revokeObjectURL(thumbUrlCache.get(id))
       thumbUrlCache.delete(id)
     }
     if (current && ids.includes(current.id)) await setImage((await listImages({limit:1}))[0] || null,true)
-  } else if (current && ids.includes(current.id)) Object.assign(current,changes)
+  } else if (current && ids.includes(current.id)) {
+    if (changes instanceof Map) current.folder = changes.get(current.id)
+    else Object.assign(current,changes)
+  }
   if (multi) setMulti(false)
   resetPicked()
   await refreshGallery()
   haptic('success')
+  return previous
 }
 $('batchFavorite').onclick = () => work(() => applyBatch([...selectedImages],{favorite:true}))
 $('batchDelete').onclick = () => {
@@ -2100,6 +2434,37 @@ $('batchSave').onclick = () => work(async signal => {
 })
 
 const manager = $('folderManagerDialog')
+$('resetFolderOrder').onclick = () => {
+  const previous = folderOrder
+  applyOrder([])
+  notify(t('defaultOrder'),() => applyOrder(previous))
+}
+function drop(ids,folder) {
+  const dialog = $('dropCreateDialog')
+  if (folder === null) {
+    $('dropName').value = ''
+    $('dropConfirm').onclick = () => {
+      const name = validFolder($('dropName'))
+      if (!name) return
+      dialog.close()
+      drop(ids,name)
+    }
+    dialog.showModal()
+    $('dropName').focus()
+    return
+  }
+  work(async () => {
+    const before = await applyBatch(ids,{folder})
+    notify(t('movedPhotos').replace('{n}',before.size).replace('{name}',() => folder || t('unfiled')),
+      () => work(() => applyBatch([...before.keys()],before)))
+  })
+}
+$('dropName').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) $('dropConfirm').click() }
+setupGalleryDrag({
+  t,haptic,drop,reorder,
+  folders:() => [...folders.map(name => [name,folderCounts.get(name)]),['',folderCounts.get(null)]],
+  ids:id => multi && selectedImages.has(id) ? [...selectedImages] : [id]
+})
 function pickFolder(source,commit) {
   const picker = $('folderPicker')
   $('targetHeading').textContent = t(source ? 'mergeFolder' : 'moveToFolder')
@@ -2126,6 +2491,7 @@ function validFolder(input) {
 }
 async function moveFolder(from,to) {
   await changeFolder(from,to)
+  storeOrder(changedOrder(folderOrder,from,to))
   if (current?.folder === from) current.folder = to
   if ($('folder').value === from) $('folder').value = to || null
   await refreshGallery()
@@ -2133,6 +2499,7 @@ async function moveFolder(from,to) {
 }
 function renderFolderRows() {
   $('folderRows').replaceChildren()
+  $('resetFolderOrder').disabled = !folderOrder.length
   for (const name of folders) {
     const row = el('div')
     row.dataset.folderName = name
@@ -2168,7 +2535,9 @@ function renderFolderRows() {
     remove.onclick = () => {
       if (confirm(t('removeFolderConfirm').replace('{name}',() => name))) work(() => moveFolder(name,''))
     }
-    row.append(label,controls)
+    const grip = el('span','⋮⋮')
+    grip.className = 'folder-grip'
+    row.append(grip,label,controls)
     $('folderRows').append(row)
   }
 }
@@ -2274,8 +2643,51 @@ $('setMain').onclick = () => {
   setImage(detail,true)
   showPage('studio')
 }
+function hasWords(params) {
+  return !!(params.prompt || params.negative || params.characters?.length)
+}
+function renderMeta({width,height,params}) {
+  const fields = $('metaSummary')
+  fields.replaceChildren()
+  const words = hasWords(params)
+  const label = params.metaSource === 'stealth' ? 'metaStealth' : params.metaSource === 'sd' ? 'metaSD' :
+    words ? 'metaComplete' : 'metaNone'
+  $('metaBadge').textContent = t(label)
+  $('metaSize').textContent = width + ' × ' + height
+  $('reuse').disabled = !words && params.seed == null && !params.sampler && !params.model
+  $('reuseWords').disabled = !words
+  function line(name,value) {
+    const row = el('div'), group = el('div'), copy = el('button',t('copy'))
+    row.className = 'row spread'
+    group.append(el('small',name),el('p',value || '—'))
+    copy.disabled = !value
+    copy.onclick = () => navigator.clipboard.writeText(value).then(() => notify(t('copied')),e => notify(e.message))
+    row.append(group,copy)
+    fields.append(row)
+  }
+  const model = Object.hasOwn(MODELS,params.model) ? MODELS[params.model] : params.model
+  const sampler = Object.hasOwn(SAMPLERS,params.sampler) ? SAMPLERS[params.sampler] : params.sampler
+  const settings = [t('metaOriginal') + ' ' + $('metaSize').textContent]
+  for (const [key,value] of [[t('imageModel'),model],['Steps',params.steps],['Scale',params.scale],
+    [t('sampler'),sampler],['Seed',params.seed],['Schedule',params.noise_schedule]]) {
+    if (value != null) settings.push(key + ' ' + value)
+  }
+  line(t('info'),settings.join(' · '))
+  if (words) {
+    line(t('positive'),params.prompt)
+    line(t('negative'),params.negative)
+  }
+  for (const [i,c] of (params.characters || []).entries()) {
+    const title = t('characters') + ' ' + (i+1) + (c.name ? ' · ' + c.name : '')
+    if (c.x != null && c.y != null) line(title,'x: ' + c.x + ' · y: ' + c.y)
+    line(title + ' · ' + t('positive'),c.prompt)
+    line(title + ' · ' + t('negative'),c.negative)
+  }
+}
 function inspect(record) {
   detail = record
+  $('metaInfo').open = false
+  renderMeta(record)
   if (galleryCursor?.id === record.id && !tiles.hasAttribute('aria-busy')) {
     renderGallery(true).catch(e => notify(e.message))
   }
@@ -2302,6 +2714,9 @@ $('detail').onclose = () => {
     if (live.dataset.state === 'running') document.body.append(live)
     else live.hidden = true
   }
+  if ($('detail').contains(taskAlert)) {
+    if (!taskAlert.hidden) document.body.append(taskAlert)
+  }
   clearOriginal($('full'))
   $('detail').classList.remove('immersive')
   $('detailExpand').setAttribute('aria-pressed',false)
@@ -2320,7 +2735,7 @@ async function updateRecord(record) {
   if (!matches(record)) tile.remove()
   else {
     tile.querySelector('span').textContent = record.title
-    tile.lastElementChild.classList.toggle('starred',record.favorite)
+    tile.querySelector('.tile-star')?.classList.toggle('starred',record.favorite)
   }
   $('empty').hidden = !!tiles.childElementCount
 }
@@ -2337,17 +2752,49 @@ $('update').onclick = () => work(async () => {
   haptic('success')
   notify(t('saved'))
 })
+function imageParams(record) {
+  const params = {width:record.width,height:record.height,...record.params}
+  if (params.metaSource === 'sd' && params.sampler) {
+    const sampler = params.sampler.toLowerCase().replace(/ karras$/, '').replace(/ a$/, ' ancestral')
+    const known = Object.keys(SAMPLERS).find(key => SAMPLERS[key].toLowerCase() === sampler)
+    if (known) params.sampler = known
+    if (/ karras$/i.test(record.params.sampler)) params.noise_schedule = 'karras'
+  }
+  return params
+}
+$('viewImported').onclick = () => {
+  inspect(current)
+  $('metaInfo').open = true
+}
 $('reuse').onclick = () => {
-  if (!Object.keys(detail.params).length) return notify(t('noMeta'))
   $('detail').close()
   prompts.detach()
+  draftStyle = null
   setImage(detail)
-  restore(detail.params)
+  restore(imageParams(detail))
+  flushDraft()
+  updateBadges()
 }
+$('reuseWords').onclick = () => {
+  const {prompt,negative,characters} = detail.params
+  $('detail').close()
+  prompts.detach()
+  draftStyle = null
+  restore({prompt,negative,characters},true,true)
+  flushDraft()
+  updateBadges()
+}
+$('reuseAI').onclick = () => work(async () => {
+  const {title,thumb,params} = detail
+  const cover = await asDataUrl(thumb)
+  $('detail').close()
+  applyStyle({name:title,cover,text:params.prompt || '',prompt:params.prompt || '',
+    negative:params.negative || '',characters:params.characters || []},'ai')
+})
 function retouch(record) {
   prompts.detach()
   setImage(record)
-  if (record.params.prompt !== undefined) restore(record.params)
+  if (hasWords(record.params)) restore(imageParams(record))
   showPage('edit')
 }
 $('detailUpscale').onclick = () => {
@@ -2384,22 +2831,24 @@ $('upload').onchange = e => {
   e.target.value = ''
   work(async signal => {
     let last
+    let withWords = 0
     for (const file of files) {
       signal.throwIfAborted()
+      const params = await readPngMeta(file)
+      if (hasWords(params)) withWords++
       let blob = file
       if (file.type !== 'image/png') {
         const image = await createImageBitmap(file)
         blob = await rasterPNG(image,image.width,image.height)
         image.close()
       }
-      const params = await readPngMeta(blob)
       last = await addImage(blob,file.name.replace(/\.[^.]+$/, ''),params)
       galleryDirty = true
     }
     if (last) await setImage(last)
     if (last && page === 'edit') $('editPrompt').value = last.params.prompt || $('prompt').value
     if (page === 'gallery') await refreshGallery()
-    notify(t('imported') + ' · ' + files.length)
+    notify(t('importSummary').replace('{n}',files.length).replace('{m}',withWords))
   })
 }
 const actions = new Map()
@@ -2448,6 +2897,7 @@ for (const button of all('[data-out]')) button.onclick = () =>
   work(() => exportImage($('detail').open ? detail : current,button.dataset.out === 'share',button.hasAttribute('data-clean')))
 
 powerSave(localStorage.powerSave === 'true')
+setTaskAlerts(localStorage.taskAlerts !== 'false')
 setTheme(localStorage.theme || 'light')
 setLanguage(localStorage.language || 'zh-CN')
 background(localStorage.background || 'grid')

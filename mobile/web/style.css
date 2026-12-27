@@ -498,6 +498,35 @@ details .cols {margin-top:8px}
 .filters {padding:10px; gap:7px; grid-template-columns:minmax(0,1fr)}
 #gallery[data-choosing] :is([data-import],#compare,#galleryMulti) {display:none}
 #gallery h1 {flex:1}
+#gallery[data-choosing] :is(#galleryOrganize,#galleryOrganizePanel) {display:none}
+#galleryOrganize,#viewImported,#resetFolderOrder {
+  width:100%; margin-top:8px; background:var(--tint); color:var(--selected-ink);
+  border-radius:var(--panel); font-weight:600; font-size:13px;
+}
+#galleryOrganize {justify-content:flex-start; gap:10px}
+#galleryOrganize small {padding:3px 9px; border-radius:var(--capsule); background:var(--surface); color:var(--accent)}
+#galleryOrganize i {margin-left:auto; transform:rotate(90deg); transition:transform 250ms var(--spring)}
+#galleryOrganize[aria-expanded=true] i {transform:rotate(-90deg)}
+#galleryOrganizePanel {
+  margin-top:6px; border-color:var(--rim); gap:8px; padding:12px;
+  background:var(--surface); box-shadow:var(--glow);
+}
+#galleryOrganizePanel .seg,#galleryOrganizePanel .seg::before {border-radius:var(--capsule)}
+#namingScope button:first-child {flex:1.5}
+#namingNotice {
+  padding:10px 12px; border-radius:var(--control); line-height:1.65;
+  background:var(--tint); color:var(--selected-ink); font-size:13px;
+}
+#startOrganize,#organizeProgress {flex:1}
+#stopOrganize {padding-inline:20px; border-color:currentColor}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.power-save) #galleryOrganizePanel {
+    transition:opacity .2s, max-height .35s var(--spring), display .35s allow-discrete;
+    max-height:1000px; overflow:clip;
+  }
+  :root:not(.power-save) #galleryOrganizePanel[hidden] {opacity:0; max-height:0}
+  @starting-style { :root:not(.power-save) #galleryOrganizePanel:not([hidden]) {opacity:0; max-height:0} }
+}
 #gallery>.spread button,#compare,#manageFolders,#createFolder,#rename {
   flex:none; padding-inline:10px; font-size:13px; border-radius:var(--capsule)
 }
@@ -533,7 +562,7 @@ details .cols {margin-top:8px}
 #tiles[data-cols="3"] {grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px}
 #tiles[data-cols="3"] .tile {border-radius:var(--control); contain-intrinsic-size:auto 105px auto 140px}
 #tiles[data-cols="3"] .tile span {font-size:12px; padding:8px}
-#tiles.selecting .tile button:last-child {display:none}
+#tiles.selecting .tile .tile-action,#gallery[data-choosing] .tile-delete {display:none}
 #tiles.selecting .tile::after {
   content:""; position:absolute; right:7px; top:7px; display:grid; place-items:center; pointer-events:none;
   width:23px; height:23px; border-radius:50%; background:#231D1855; border:1.5px solid white; color:white
@@ -550,7 +579,17 @@ details .cols {margin-top:8px}
   content-visibility:auto; contain-intrinsic-size:auto 165px auto 210px;
 }
 .tile button:first-child {display:block; padding:0; width:100%; overflow:hidden; border-radius:inherit; border:none; background:none; box-shadow:none; text-align:left}
-.tile button:last-child {position:absolute; top:5px; right:5px; background:#231D1880; color:white; padding:0; border-color:#ffffff4d; border-radius:50%; box-shadow:none}
+.tile .tile-action {
+  position:absolute; top:5px; background:#231D1880; color:white; padding:0;
+  border-color:#ffffff4d; border-radius:50%; box-shadow:none; width:44px; height:44px;
+}
+.tile .tile-star {right:5px}
+.tile .tile-delete {left:5px}
+.tile .tile-delete svg {width:18px; height:18px}
+.tile .tile-delete:active {background:var(--danger); border-color:transparent; color:#fff}
+@media (hover:hover) {
+  .tile .tile-delete:enabled:hover {background:var(--danger); border-color:transparent; color:#fff}
+}
 .tile span {padding:12px; display:block; font-weight:600; text-overflow:ellipsis; overflow:hidden; white-space:nowrap}
 .tile img {width:100%; aspect-ratio:1/1; display:block; object-fit:cover}
 @keyframes thumbnail-in {
@@ -647,6 +686,13 @@ dialog .icon {font-size:24px; border-radius:50%}
 #detail .detail-words {display:grid; gap:5px}
 #detail .detail-words textarea {font-size:14px; line-height:1.5}
 #detail .detail-footer {padding-top:4px}
+#metaInfo summary {gap:8px; background:var(--tint); border-color:transparent; color:var(--selected-ink)}
+#metaInfo strong {font-size:13px}
+#metaSize {margin-left:auto; white-space:nowrap; color:inherit}
+#metaInfo summary::after {margin-left:0}
+#metaSummary>div {padding:8px 0; border-bottom:1px solid var(--line)}
+#metaSummary p {white-space:pre-wrap; font-size:14px; color:var(--ink); user-select:text}
+#metaSummary button {padding:4px 8px; font-size:12px; color:var(--accent); flex:none}
 #detail #delete {flex:none}
 #folders button {max-width:100%; text-overflow:ellipsis; overflow:hidden; display:block}
 #full,#pictures img {max-width:100%; object-fit:contain; margin:auto}
@@ -708,6 +754,11 @@ main>section,#workspace>section,.pane,details[open]>:not(summary),#edit article,
   max-width:90%; padding:12px 16px; width:max-content; border-radius:14px; overflow-wrap:anywhere; font-weight:600;
 }
 #toast {pointer-events:none}
+#toast:has(#toastUndo) {
+  display:flex; align-items:center; gap:12px; padding:6px 6px 6px 14px;
+  border-color:var(--rim); color:var(--selected-ink); box-shadow:var(--shade),var(--glow);
+}
+#toastUndo {pointer-events:auto; background:var(--selected); color:var(--selected-ink); flex:none; font-weight:650}
 #cancel {color:var(--accent); border-radius:var(--control)}
 dialog #toast,dialog #cancel {bottom:12px}
 #aiLiveStatus {
@@ -801,7 +852,7 @@ body>#quicktagPaste {
   header::before,footer::before {background:var(--surface)}
   header::after,.bottom-nav::after {background:var(--line)}
   #mediaBar button,.chip {background:var(--surface)}
-  .tile button:last-child {background:#231D18}
+  .tile .tile-action {background:#231D18}
 }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after {transition:none!important; animation:none!important}
@@ -906,7 +957,7 @@ body>#quicktagPaste {
 #studioQuickSizes button {padding-inline:10px; font-size:12px}
 #studioQuickSizes span {font-weight:650; color:var(--accent)}
 #glance,#canvasTools {gap:4px}
-#canvasTools {margin-top:4px}
+#canvasTools {margin-top:4px; flex-wrap:wrap}
 #glance {background:var(--surface); border-radius:var(--panel); border:1px solid var(--line)}
 #glance button,#canvasTools button,#draftTools button {
   border:none; padding:0 8px; font-size:12px; background:none; font-weight:600; color:var(--ink-2);
@@ -918,8 +969,77 @@ body>#quicktagPaste {
 #glance svg,#canvasTools svg,#draftTools svg {width:15px; height:15px}
 #canvasTools button {flex:none; color:var(--accent)}
 #lastSeed {margin-left:auto; font:11px var(--mono)}
-#draftTools {margin-bottom:8px}
+#draftTools {margin-bottom:8px; flex-wrap:wrap; gap:6px}
 #draftTools #savePrompt {color:var(--selected-ink); background:var(--tint); padding:0 14px; border-radius:var(--capsule)}
+#canvasTools .alert-toggle,#draftTools .alert-toggle {
+  border:1px solid var(--line); border-radius:var(--capsule); padding:0 11px;
+  background:var(--soft); color:var(--ink-2); font-size:12px; font-weight:600;
+}
+#canvasTools .alert-toggle[aria-pressed=true],#draftTools .alert-toggle[aria-pressed=true] {
+  background:var(--selected); color:var(--selected-ink); border-color:var(--rim); box-shadow:var(--glow);
+}
+@keyframes alert-drop {
+  from {transform:translate3d(0,-10px,0); opacity:0}
+  to {transform:translate3d(0,0,0); opacity:1}
+}
+@keyframes alert-shimmer {
+  0% {transform:translateX(-100%)}
+  100% {transform:translateX(220%)}
+}
+#taskAlert {
+  position:fixed; z-index:20; top:calc(var(--safe-top) + 54px); left:50%; translate:-50% 0;
+  width:min(calc(100% - 2 * var(--pad)),608px); padding:10px 12px 11px;
+  border-radius:18px; border:1.5px solid var(--gold-line); background:var(--overlay);
+  box-shadow:0 12px 32px -10px rgba(35,29,24,.28),0 0 0 1px color-mix(in srgb,var(--gold-line) 24%,transparent);
+  overflow:hidden; animation:alert-drop 240ms var(--spring);
+}
+dialog #taskAlert {top:12px}
+#taskAlert[data-state=done] {
+  background:color-mix(in srgb,var(--selected) 88%,var(--overlay));
+  border-color:var(--accent);
+}
+#taskAlert[data-state=error] {
+  background:color-mix(in srgb,var(--danger) 8%,var(--overlay));
+  border-color:var(--danger);
+}
+.task-alert-head {align-items:center; gap:10px}
+.task-alert-copy {flex:1; min-width:0; display:grid; gap:2px}
+#taskAlertTitle {font-size:14px; font-weight:700; color:var(--ink); line-height:1.3}
+#taskAlert[data-state=done] #taskAlertTitle {color:var(--selected-ink)}
+#taskAlert[data-state=error] #taskAlertTitle {color:var(--danger)}
+#taskAlertMeta {font-size:12px; color:var(--ink-2); overflow-wrap:anywhere}
+.task-alert-badge {
+  width:28px; height:28px; border-radius:50%; flex:none; display:grid; place-items:center;
+  font-size:14px; font-weight:700; background:var(--selected); color:var(--accent);
+  border:1.5px solid var(--gold-line);
+}
+#taskAlert[data-state=running] .task-alert-badge::after {
+  content:""; width:9px; height:9px; border-radius:50%; background:var(--gold-line);
+  box-shadow:0 0 0 4px #c988352b; animation:pulse 1.3s ease-in-out infinite;
+}
+#taskAlert[data-state=done] .task-alert-badge {
+  background:var(--accent); color:#FFFDF9; border-color:transparent;
+  box-shadow:0 2px 10px color-mix(in srgb,var(--gold-line) 42%,transparent);
+}
+#taskAlert[data-state=done] .task-alert-badge::after {content:"✓"}
+#taskAlert[data-state=error] .task-alert-badge {
+  background:var(--danger); color:#FFFDF9; border-color:transparent;
+}
+#taskAlert[data-state=error] .task-alert-badge::after {content:"!"}
+#taskAlertClose {background:none; border-color:transparent; color:var(--ink-2)}
+#taskAlertActions {margin-top:8px; gap:6px; flex-wrap:wrap}
+#taskAlertActions button {flex:1 1 auto; width:auto; min-height:44px; font-size:13px; padding:6px 12px}
+#taskAlertMute {background:var(--surface); color:var(--ink-2)}
+.task-alert-bar {
+  position:absolute; left:0; right:0; bottom:0; height:3px; display:none;
+  background:color-mix(in srgb,var(--gold-line) 18%,transparent); overflow:hidden;
+}
+#taskAlert[data-state=running] .task-alert-bar {display:block}
+.task-alert-bar::after {
+  content:""; display:block; width:45%; height:100%; border-radius:var(--capsule);
+  background:linear-gradient(90deg,transparent,var(--gold-line),var(--accent),transparent);
+  animation:alert-shimmer 1.5s ease-in-out infinite;
+}
 #badges button {font-size:12px; gap:4px}
 #sources button {font-size:13px}
 #guideCards {display:grid; gap:8px}
@@ -978,6 +1098,7 @@ body>#quicktagPaste {
   #polarity i,#tools i {display:none}
   .typing main {height:calc(100dvh - 44px - var(--safe-top)); padding-bottom:6px}
   .typing #studio {--frame:max(84px,calc(100dvh - var(--safe-top) - 154px))}
+  #taskAlert {top:calc(var(--safe-top) + 48px)}
 }
 @media (min-width:680px) and (max-height:340px) {
   .empty-art {display:none}

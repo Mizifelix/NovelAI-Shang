@@ -184,8 +184,22 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   await evalJS('(' + studies + ')()')
   await evalJS(`click('nav [data-page=gallery]')`)
   await shoot('03-gallery-light', `document.querySelectorAll('.tile').length === 4`)
+  await evalJS("click('#galleryOrganize')")
+  await shoot('29-gallery-organize', "$('#galleryOrganizePanel').offsetHeight && !$('#autoNameOnGenerate').checked")
+  await evalJS("click('#galleryOrganize'); settle()")
   await evalJS(`click('[data-cols="3"]'); click('#galleryMulti'); click('.tile button'); click('.tile:nth-child(3) button')`)
   await shoot('26-gallery-batch', `$('#batchCount').textContent.includes('2')`)
+  const center = selector => evalJS(`(() => {
+    const r = $(${JSON.stringify(selector)}).getBoundingClientRect()
+    return {x:r.left+r.width/2, y:r.top+r.height/2}
+  })()`)
+  const touch = (type,touchPoints) => send('Input.dispatchTouchEvent',{type,touchPoints})
+  await touch('touchStart',[await center('.tile img')])
+  await until("$('.gallery-drag-card b')")
+  await evalJS('settle()')
+  await touch('touchMove',[await center('#galleryDropZones [data-drop-folder]')])
+  await shoot('30-gallery-drag', "$('#galleryDropZones .drop-hover') && $('.gallery-drag-card b').textContent.includes('2')")
+  await touch('touchCancel',[])
   await evalJS(`click('#galleryMulti'); click('[data-cols="2"]'); click('#manageFolders')`)
   await shoot('27-folders-light', `$('#folderManagerDialog').open && $('#folderRows').childElementCount === 2`)
   await evalJS("click('#folderManagerDialog [data-close]')")
@@ -212,7 +226,7 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   await evalJS("click('nav [data-page=write]')")
   await evalJS(`click('[data-ai=write]')`)
   await until(`$('#cancel').hidden && $('#prompt').value.includes('mountains')`)
-  await evalJS(`click('[data-for=positive]'); click('[data-mode=chips]'); window.scrollTo(0,0)`)
+  await evalJS(`click('#taskAlertClose'); click('[data-for=positive]'); click('[data-mode=chips]'); window.scrollTo(0,0)`)
   await shoot('02-ai-light', `document.querySelectorAll('#positive .chip').length === 2`)
   await evalJS(`click('nav [data-page=studio]'); click('#toEdit'); click('#theme'); input('#editPrompt','distant peaks, soft fog')`)
   await until(`$('#mask').offsetWidth`)
@@ -331,7 +345,7 @@ await withChrome(async ({ send, evalJS, errors }) => {
       p {margin:0; color:#6D6258; letter-spacing:1px}
       footer {margin-top:28px; padding-top:18px; border-top:1px solid #1E1A171D; font:14px monospace; letter-spacing:2px}
     </style>
-    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.143</span></header>
+    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.144</span></header>
     <main></main>
     <footer><span>WARM IVORY　 /　 WARM OBSIDIAN</span><span>V5 FULL　 /　 V5 CURATED</span></footer>`
   await evalJS('document.body.innerHTML=' + JSON.stringify(sheet))
@@ -350,7 +364,7 @@ await withChrome(async ({ send, evalJS, errors }) => {
   assert.deepEqual(errors, [])
   await capture(send,'showcase-sheet',3200,2048)
 })
-assert.equal(frames.size, 29)
+assert.equal(frames.size, 31)
 for (const [name, bytes] of frames) {
   await writeFile(new URL(name + '.png',output), bytes)
   console.log(name, bytes.readUInt32BE(16), '×', bytes.readUInt32BE(20))

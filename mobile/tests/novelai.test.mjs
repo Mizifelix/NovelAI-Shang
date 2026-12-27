@@ -381,7 +381,9 @@ test('PNG: tEXt, uncompressed & zlib iTXt, JSON captions and zero-valued seeds',
     chunk('tEXt', Buffer.from('Description\0café', 'latin1')),
     chunk('tEXt', Buffer.from('Comment\0{"uc":"rain","seed":0,"steps":28}'))
   )
-  assert.deepEqual(await readPngMeta(new Blob([simple])), { prompt: 'café', negative: 'rain', steps: 28, seed: 0 })
+  assert.deepEqual(await readPngMeta(new Blob([simple])), {
+    metaSource:'novelai', prompt:'café', negative:'rain', steps:28, seed:0
+  })
   const comment = Buffer.from(JSON.stringify({
     ...generationPayload(draft).parameters, image: 'must-not-propagate', v4_prompt: {
       caption: { base_caption: '山と街', char_captions: [{ char_caption: '青い服' }] }
@@ -394,6 +396,7 @@ test('PNG: tEXt, uncompressed & zlib iTXt, JSON captions and zero-valued seeds',
     ])
     const bytes = png(chunk('iTXt', text), chunk('tEXt', Buffer.from('Source\0NovelAI Diffusion V4.5 Full')))
     const parsed = await readPngMeta(new Blob([bytes]))
+    assert.equal(parsed.metaSource, 'novelai')
     assert.equal(parsed.prompt, '山と街')
     assert.equal(parsed.negative, 'fog')
     assert.equal(parsed.model, draft.model)
@@ -403,8 +406,8 @@ test('PNG: tEXt, uncompressed & zlib iTXt, JSON captions and zero-valued seeds',
     assert.deepEqual(parsed.characters[1], { prompt: '', negative: 'glasses', x: 0.74, y: 0.4 })
     assert.ok(!('image' in parsed))
   }
-  assert.deepEqual(await readPngMeta(new Blob([png()])), {})
-  assert.deepEqual(await readPngMeta(new Blob(['not PNG'])), {})
+  assert.deepEqual(await readPngMeta(new Blob([png()])), { metaSource:'none' })
+  assert.deepEqual(await readPngMeta(new Blob(['not PNG'])), { metaSource:'none' })
   await assert.rejects(readPngMeta(new Blob([simple.subarray(0, 24)])), /Truncated/)
 })
 
@@ -422,8 +425,8 @@ test('PNG: V5 Source, Curated inpaint, non-destructive UTF-8 metadata round trip
     const { blob, meta } = await writePngMeta(new Blob([original]), {
       ...params, image:'raw-image', reference:'private-reference', token:'private-key'
     })
-    assert.deepEqual(meta, params)
-    assert.deepEqual(await readPngMeta(blob), params)
+    assert.deepEqual(meta, { ...params, metaSource:'novelai' })
+    assert.deepEqual(await readPngMeta(blob), meta)
     const output = Buffer.from(await blob.arrayBuffer())
     assert.ok(output.includes(source))
     assert.doesNotMatch(output.toString(), /raw-image|private-reference|private-key/)

@@ -425,6 +425,10 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
   document.addEventListener('pointermove',move,{passive:true})
   document.addEventListener('pointerup',finish)
   document.addEventListener('pointercancel',finish)
+  document.addEventListener('gallerydragstart',() => {
+    abortDrag()
+    suppress = true
+  })
   window.addEventListener('blur',abortDrag)
   document.addEventListener('click', e => {
     const frame = e.target.closest('#detail.immersive #fullFrame,#fullFrame.zoomed,#pictureFrame')

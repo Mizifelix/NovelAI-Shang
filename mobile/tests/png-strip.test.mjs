@@ -65,8 +65,8 @@ test('Clean PNG: remove text, compressed metadata, EXIF and alpha message; retai
     assert.equal(await evalJS('document.body?.dataset.ready'),'true')
     for (const marked of [true,false]) {
       const out = await evalJS('('+inspect+')("'+fixture(marked)+'")')
-      assert.deepEqual(out.before,{prompt:'sunrise',seed:7})
-      assert.deepEqual(out.after,{})
+      assert.deepEqual(out.before,{metaSource:'novelai',prompt:'sunrise',seed:7})
+      assert.deepEqual(out.after,{metaSource:'none'})
       assert.deepEqual([out.width,out.height,out.type],[6,131,'image/png'])
       assert.ok(out.chunks.includes('IDAT'))
       assert.ok(out.chunks.every(kind=>!['tEXt','iTXt','zTXt','eXIf'].includes(kind)))

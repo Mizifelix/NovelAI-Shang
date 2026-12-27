@@ -106,15 +106,40 @@ export async function addImage(blob, title, params) {
 }
 
 const catalog = ['images','folders']
-export const saveImage = record => run(catalog, 'readwrite', tx => {
-  if (record.folder) tx.objectStore('folders').put(record.folder,record.folder)
-  return tx.objectStore('images').put(record)
+export const saveImage = (record,original) => run(catalog, 'readwrite', tx => {
+  const images = tx.objectStore('images')
+  function save(row) {
+    if (row.folder) tx.objectStore('folders').put(row.folder,row.folder)
+    return images.put(row)
+  }
+  if (!original) return save(record)
+  // A slow vision request must not resurrect a deletion or overwrite a manual edit.
+  const read = images.get(record.id)
+  const saved = {}
+  read.onsuccess = () => {
+    const row = read.result
+    if (!row || row.title !== original.title || row.folder !== original.folder ||
+        JSON.stringify(row.params) !== JSON.stringify(original.params)) return
+    saved.result = {...row,title:record.title,folder:record.folder}
+    save(saved.result)
+  }
+  return saved
 })
 export const getImage = id => run('images', 'readonly', tx => tx.objectStore('images').get(id))
 export const deleteImage = id => batchImages([id],{delete:true})
 
+export async function restoreImage(record, blob) {
+  const copy = { ...record }
+  await run(['images', 'blobs', 'folders'], 'readwrite', tx => {
+    if (copy.folder) tx.objectStore('folders').put(copy.folder, copy.folder)
+    tx.objectStore('images').put(copy)
+    tx.objectStore('blobs').put({ id: copy.id, blob })
+  })
+  return copy
+}
+
 export async function batchImages(ids,changes) {
-  if (changes.delete) {
+  if (changes.delete === true) {
     await run(both, 'readwrite', tx => {
       const images = tx.objectStore('images'), blobs = tx.objectStore('blobs')
       for (const id of ids) {
@@ -125,16 +150,24 @@ export async function batchImages(ids,changes) {
     for (const id of ids) evict(id)
     return
   }
+  const previous = new Map()
   await run(catalog, 'readwrite', tx => {
     const images = tx.objectStore('images')
     if (changes.folder) tx.objectStore('folders').put(changes.folder,changes.folder)
     for (const id of ids) {
       const read = images.get(id)
       read.onsuccess = () => {
-        if (read.result) images.put({...read.result,...changes})
+        if (!read.result) return
+        const update = changes instanceof Map ? {folder:changes.get(id)} : changes
+        if ('folder' in update) {
+          previous.set(id,read.result.folder)
+          if (changes instanceof Map && update.folder) tx.objectStore('folders').put(update.folder,update.folder)
+        }
+        images.put({...read.result,...update})
       }
     }
   })
+  return previous
 }
 
 export const createFolder = name => run('folders', 'readwrite', tx => tx.objectStore('folders').add(name,name))

@@ -299,5 +299,9 @@ export function initPrompts({readDraft,loadDraft,fillAI,notify,exportJSON}) {
     notify(t('imported') + ' · ' + rows.length)
   }
   $('promptExport').onclick = () => exportJSON(JSON.stringify(items.map(({id,...row}) => row),null,2),'SHANG-prompts.json')
-  return {ready,translate:render,detach() { loadedId = undefined }}
+  return {ready,translate:render,detach() {
+    const previous = loadedId
+    loadedId = undefined
+    return () => { loadedId = previous }
+  }}
 }

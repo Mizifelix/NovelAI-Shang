@@ -11,6 +11,9 @@ import './send-filter.test.mjs'
 import './filter-flow.test.mjs'
 import './prompt-store.test.mjs'
 import './png-strip.test.mjs'
+import './gallery-naming.test.mjs'
+import './gallery-drag.test.mjs'
+import { stealthPng } from './meta-import.test.mjs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { withChrome } from './chrome.mjs'
 import { adjust } from '../web/tag-chips.js'
@@ -426,7 +429,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.143','Android version')
+  check($('.brand').title === brand + ' · 2.0.144','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -1624,6 +1627,203 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
   })
 })
 
+test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline and via a dedicated mock provider', async t => {
+  const png = stealthPng({Comment:{
+    model:'nai-diffusion-4-5-full', seed:0, steps:24, scale:6.5, sampler:'k_euler',
+    v4_prompt:{caption:{base_caption:'lake, best quality', char_captions:[
+      {name:'Aster',char_caption:'blue coat',centers:[{x:.24,y:.62}]},{name:'Fern',char_caption:'red hat'}
+    ]}},
+    v4_negative_prompt:{caption:{base_caption:'fog',char_captions:[{char_caption:'hood'},{char_caption:'gloves'}]}}
+  }})
+  await withChrome(async ({evalJS,send,url,errors}) => {
+    const call = (fn,...args) => evalJS('('+fn+')(...'+JSON.stringify(args)+')')
+    const resize = (width,height) => send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1})
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'('+installMock+')("'+png.toString('base64')+'","'+
+      zip([['output.png',8,png]]).toString('base64')+'")'})
+    const open = async stage => {
+      await send('Page.navigate',{url:url+'?'+stage})
+      for (let i=0;i<200;i++) {
+        await sleep(20)
+        if (await evalJS('location.search === "?'+stage+'" && document.body?.dataset.ready')) return
+        assert.deepEqual(errors,[])
+      }
+      assert.fail(stage+' launch')
+    }
+    await resize(360,780)
+    await open('local')
+    await call(async () => {
+      const {getImage} = await import('./gallery-store.js')
+      attach('#upload')
+      await idle()
+      check($('#toast').textContent.includes('含提示词信息 1 张') && !$('#viewImported').hidden,'Canvas import shortcut')
+      const id = Number(localStorage.currentImageId)
+      const {params} = await getImage(id)
+      check(params.metaSource === 'stealth' && params.characters[1].negative === 'gloves','Persisted hidden data')
+      click('#viewImported')
+      const info = $('#metaSummary').innerText
+      check($('#metaInfo').open && $('#metaBadge').textContent.includes('隐写') &&
+        ['147 × 113','V4.5 Full','0.24','0.62','blue coat','hood','gloves','fog','Steps 24','Seed 0'].every(v => info.includes(v)),
+        'Complete original metadata')
+      const previous = [$('#width').value,$('#height').value,$('#model').value,$('#seed').value]
+      click('#reuseWords')
+      check($('#prompt').value === params.prompt && $('#undesired').value === 'fog' && $('#people').childElementCount === 2 &&
+        previous.join() === [$('#width').value,$('#height').value,$('#model').value,$('#seed').value].join(),'Words only')
+      click('nav [data-page=studio]')
+      click('#viewImported')
+      click('#reuse')
+      check($('#width').value === '128' && $('#height').value === '128' && $('#steps').value === '24' &&
+        $('#scale').value === '6.5' && $('#seed').value === '0' && $('#sampler').value === 'k_euler' &&
+        $('#model').value === params.model && JSON.parse(localStorage.draft).characters[0].x === .24,'Aligned full draft')
+      click('nav [data-page=studio]')
+      click('#viewImported')
+      click('#reuseAI')
+      await idle()
+      check(!$('#aiReference').hidden && $('#styleSummary').textContent.includes('red hat') &&
+        !$('#aiAttachImage').checked && !$('#detachArtist img').hidden,'AI reference without implicit upload')
+      input('#instruction','autumn')
+      click('nav [data-page=studio]')
+      const saved = localStorage.draft
+      let confirmations = 0
+      window.confirm = () => {
+        confirmations++
+        return false
+      }
+      for (let i=0;i<2;i++) {
+        click('#newCanvas')
+        check(confirmations === 0 && localStorage.currentImageId === '' &&
+          !$('#prompt').value && !$('#people').childElementCount && $('#aiReference').hidden,'New blank canvas clears immediately with zero confirm')
+        click('#toastUndo')
+        check(localStorage.currentImageId === String(id) && saved === localStorage.draft &&
+          !$('#aiReference').hidden && $('#instruction').value === 'autumn','Restore image, prompts, cast and reference')
+        await until(() => $('#photo').naturalWidth === 147,'Undo restores original')
+      }
+      click('nav [data-page=write]')
+      click('#newPrompt')
+      check(confirmations === 0 && !$('#prompt').value && !$('#instruction').value && $('#aiReference').hidden,'New draft clears immediately with zero confirm')
+      click('#toastUndo')
+      check(saved === localStorage.draft && $('#instruction').value === 'autumn','Undo restores draft from write tab')
+      click('nav [data-page=gallery]')
+      await until(() => $('.tile .tile-delete'),'Gallery quick delete ready')
+      const beforeDelete = $('#tiles').childElementCount
+      click('.tile .tile-delete')
+      await until(() => $('#tiles').childElementCount === beforeDelete - 1 && !$('#toast').hidden && $('#toastUndo'),'Quick delete removes immediately with undo')
+      check(confirmations === 0,'Quick delete requires zero confirm')
+      click('#toastUndo')
+      await until(() => $('#tiles').childElementCount === beforeDelete && localStorage.currentImageId === String(id),'Quick delete undo restores tile and canvas')
+      check((await (await import('./gallery-store.js')).getImageBlob(id)).size > 0,'Quick delete undo restores PNG blob')
+      click('#galleryMulti')
+      check(getComputedStyle($('.tile .tile-delete')).display === 'none','Quick delete hidden in multi-select')
+      click('#galleryMulti')
+      const files = new DataTransfer()
+      const clean = await new Promise(resolve => document.createElement('canvas').toBlob(resolve))
+      files.items.add(new File([clean],'plain.png',{type:'image/png'}))
+      files.items.add(new File([await (await import('./gallery-store.js')).getImageBlob(id)],'study.png',{type:'image/png'}))
+      $('#upload').files = files.files
+      $('#upload').dispatchEvent(new Event('change'))
+      await idle()
+      check($('#toast').textContent.includes('已导入 2 张（含提示词信息 1 张）'),'Batch recognition count')
+      click('#galleryOrganize')
+      check(!$('#autoNameOnGenerate').checked && $('#namingNotice').textContent.includes('不调用 AI API'),'Free by default')
+      click('#namingMode [data-value=ai]')
+      check($('#namingNotice').textContent.includes('尚未接入') && !$('#connectNaming').hidden &&
+        $('#startOrganize').disabled,'No platform')
+      click('#connectNaming')
+      check($('#config').open,'One-step setup')
+      click('#config [data-close]')
+      click('#namingMode [data-value=local]')
+      click('#startOrganize')
+      await until(() => $('#stopOrganize').hidden,'Local batch')
+      const row = await getImage(id)
+      check(row.folder === 'Aster' && row.title.includes('Aster、Fern') && $('#folder [data-value=Aster] small').textContent === '2',
+        'Multi-character title and one folder')
+      localStorage.nai = 'offline'
+      const main = {id:'gemini',model:'gemini-2.5-flash',baseUrl:'https://generativelanguage.googleapis.com/v1beta',
+        key:'gemini-demo',protocol:'gemini'}
+      localStorage.provider = JSON.stringify(main)
+      localStorage.providers = JSON.stringify({gemini:main,openai:{id:'openai',model:'demo',key:'ai-offline',
+        baseUrl:'https://api.openai.com/v1',protocol:'openai'}})
+    })
+    t.diagnostic('Imported, restored and organized in local mode')
+    await open('provider')
+    await call(async () => {
+      const {getImage} = await import('./gallery-store.js')
+      const original = ShangAndroid.httpRequest
+      let count = 0
+      ShangAndroid.httpRequest = (id,json) => {
+        const {url,body} = JSON.parse(json)
+        if (!url.endsWith('/chat/completions')) return original(id,json)
+        check(JSON.parse(body).model === 'demo' && body.includes('data:image/jpeg;base64,') && !body.includes('gloves'),'Vision payload')
+        count++
+        if (count === 2) return
+        const content = count === 5 ? 'I cannot help with this request.' :
+          JSON.stringify({title:'Vision '+count,role:'Harbor'})
+        window.__shangHttpCallback(id,JSON.stringify({status:200,body:JSON.stringify({choices:[{message:{content}}]})}))
+      }
+      click('nav [data-page=gallery]')
+      await until(() => $('.tile'),'Reloaded images')
+      click('#galleryOrganize')
+      click('#namingMode [data-value=ai]')
+      check($('#namingProviders').childElementCount === 2 && $('#namingNotice').textContent.includes('gemini-2.5-flash'),'Follow active provider')
+      click('#namingProviders [data-value=openai]')
+      check(localStorage.galleryNamingProviderId === 'openai' && JSON.parse(localStorage.provider).id === 'gemini' &&
+        $('#namingNotice').textContent.includes('448px'),'Independent naming provider')
+      click('#namingScope [data-value=all]')
+      click('#startOrganize')
+      await until(() => count === 2 && $('#organizeProgress').textContent.includes('2 / 3'),'Interruptible progress')
+      click('#stopOrganize')
+      await until(() => $('#stopOrganize').hidden,'Batch stopped')
+      check((await getImage(1)).title === 'Vision 1' && (await getImage(2)).title === 'plain' && calls.cancel === 1,'Durable partial result')
+      click('#namingScope [data-value=selected]')
+      click('.tile button')
+      click('#startOrganize')
+      await until(() => $('#stopOrganize').hidden,'Selected mock AI batch')
+      check((await getImage(3)).folder === 'Harbor' && $('.tile span').textContent === 'Vision 3','AI archive refreshed')
+      click('#autoNameOnGenerate')
+      click('nav [data-page=studio]')
+      click('#run')
+      await idle()
+      await until(() => $('#folder [data-value=Harbor] small')?.textContent === '3','Automatic naming')
+      check((await getImage(4)).title === 'Vision 4' && localStorage.autoNameOnGenerate === 'true','Saved automatic result')
+      click('#run')
+      await idle()
+      await until(() => count === 5 && $('#toast').textContent.includes('拒绝'),'AI refusal handled')
+      check((await getImage(5)).params.seed === 0 && localStorage.currentImageId === '5','Generation survives naming failure')
+      click('nav [data-page=gallery]')
+      await until(() => $('.tile[data-id="5"]'),'Final gallery')
+      click('#namingMode [data-value=local]')
+      click('nav [data-page=studio]')
+      click('#run')
+      await idle()
+      await until(() => $('#folder [data-value=Aster] small')?.textContent === '1','Local post-generation filing')
+      const local = await getImage(6)
+      check(count === 5 && local.folder === 'Aster' && local.title.includes('Aster、Fern'),
+        'Local generation preserves slot names without another AI request')
+      click('nav [data-page=gallery]')
+      await until(() => $('.tile[data-id="6"]'),'Local result')
+      click('#namingMode [data-value=ai]')
+    })
+    t.diagnostic('Dedicated provider, stop, auto-name and refusal verified')
+    for (const [width,height] of [[360,780],[780,360]]) {
+      await resize(width,height)
+      for (const lang of ['zh-CN','en','ja']) for (const theme of ['light','dark']) {
+        await call(async (lang,theme) => {
+          click('#settings')
+          click('#language [lang="'+lang+'"]')
+          click('#config [data-close]')
+          if (theme !== document.documentElement.dataset.theme) click('#theme')
+          await fit('Naming '+lang+' '+theme)
+          click('.tile button')
+          $('#metaInfo').open = true
+          await fit('Metadata '+lang+' '+theme)
+          click('#detail [data-close]')
+        },lang,theme)
+        assert.deepEqual(errors,[])
+      }
+    }
+    t.diagnostic('Organizer and metadata: both orientations × three languages × two themes')
+  })
+})
+
 test('Chrome: timeout after AI fill preserves both prompts and cast, direct retry sends only the image', async () => {
   function arrange() {
     localStorage.nai = 'offline'
@@ -1670,6 +1870,32 @@ test('Chrome: timeout after AI fill preserves both prompts and cast, direct retr
       'Retry only generation with filled data')
     await until(() => $('#balanceHint').hidden && $('#balance span').textContent === '123','Refresh balance after success')
     check($('#aiLiveStatus').dataset.state === 'done' && calls.queries === 2,'Done and archived')
+    check(!$('#taskAlert').hidden && $('#taskAlert').dataset.state === 'done' &&
+      $('#taskAlertTitle').textContent.includes('图片生成已完成'),'Prominent completion alert after generation')
+    await fit('Generation completion alert')
+    click('#taskAlertClose')
+    check($('#taskAlert').hidden,'Dismiss completion alert freely')
+    click('nav [data-page=write]')
+    input('#instruction','moonlit harbor')
+    click('[data-ai=write]')
+    await idle()
+    check(!$('#taskAlert').hidden && $('#taskAlert').dataset.state === 'done' &&
+      $('#taskAlertTitle').textContent.includes('AI 写词已完成'),'Prominent completion alert after AI writing')
+    await fit('AI write completion alert')
+    click('#taskAlertView')
+    check($('#taskAlert').hidden && !$('#positive').hidden,'View button jumps to written prompt and closes alert')
+    click('#draftTools [data-alert-toggle]')
+    check(localStorage.taskAlerts === 'false' && $('#taskAlerts').checked === false &&
+      [...document.querySelectorAll('[data-alert-toggle]')].every(b => b.getAttribute('aria-pressed') === 'false' &&
+        b.textContent.includes('关')),'Prominent toggle turns off task alerts everywhere')
+    input('#instruction','quiet harbor')
+    click('[data-ai=write]')
+    await idle()
+    check($('#taskAlert').hidden && $('#aiLiveStatus').dataset.state === 'done','Task alert suppressed when turned off')
+    click('#draftTools [data-alert-toggle]')
+    check(localStorage.taskAlerts === 'true' && $('#taskAlerts').checked === true &&
+      [...document.querySelectorAll('[data-alert-toggle]')].every(b => b.getAttribute('aria-pressed') === 'true' &&
+        b.textContent.includes('开')),'Re-enable task alerts cleanly')
   }
   const png = portrait()
   const archive = zip([['output.png',8,png]])

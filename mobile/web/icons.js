@@ -48,7 +48,9 @@ const paths = {
   wand: 'M2 19 14 7l3 3L5 22ZM10 11l3 3M7 2v5M4.5 4.5h5M20 2v4m-2-2h4M19 14v6m-3-3h6',
   folder: 'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z',
   library: 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15',
-  lightning: 'M14 2 4 14h7l-1 8 10-12h-7Z'
+  lightning: 'M14 2 4 14h7l-1 8 10-12h-7Z',
+  bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+  bellOff: 'M18 8a6 6 0 0 0-9.3-5M6.3 6.3A6 6 0 0 0 6 8c0 7-3 9-3 9h14M13.7 21a2 2 0 0 1-3.4 0M2 2l20 20'
 }
 export function icon(el, name) {
   el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[name] + '"/></svg>'
