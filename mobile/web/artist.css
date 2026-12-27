@@ -24,6 +24,7 @@
   background:var(--surface-2) url("artist-plates.svg") no-repeat 50% 0 / 100% 1000%
 }
 .artist-card .artist-thumb[data-action=edit] {background-size:cover; background-position:center}
+.artist-card [data-action=edit].loaded {animation:thumbnail-in 240ms var(--spring)}
 .artist-card [data-action=edit]::after {
   content:""; position:absolute; inset:0;
   background:linear-gradient(180deg,#11111323,transparent 36%,transparent 42%,#09090BD1)
@@ -46,7 +47,6 @@
   min-width:0; font-size:12px; white-space:nowrap; gap:1px; border-radius:0;
 }
 .artist-card>div button+button {border-left:1px solid var(--line)}
-.artist-card>div button:active {background:var(--surface-2)}
 .artist-card>div svg {width:13px; height:13px}
 #openQuicktagBtn {min-height:44px; font-size:14px; gap:8px; border-radius:12px}
 #openQuicktagBtn svg {height:17px; width:17px}

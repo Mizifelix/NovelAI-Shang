@@ -1,7 +1,9 @@
 package com.mizifelix.novelaishang
 
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.media.MediaScannerConnection
@@ -13,6 +15,7 @@ import android.util.Base64
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import okhttp3.Call
@@ -269,6 +272,34 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         if (!isCodexPage(url)) return false
         return webView.post {
             if (webView.isAttachedToWindow) showCodex(url, dark)
+        }
+    }
+
+    @JavascriptInterface
+    fun readCodexClipboard(): String? {
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        return clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+    }
+
+    @JavascriptInterface
+    fun showCodexToast(message: String) {
+        activity.runOnUiThread { Toast.makeText(activity, message, Toast.LENGTH_SHORT).show() }
+    }
+
+    @JavascriptInterface
+    fun haptic(kind: String) {
+        val feedback = when (kind) {
+            "tick" -> android.view.HapticFeedbackConstants.CLOCK_TICK
+            "light" -> android.view.HapticFeedbackConstants.KEYBOARD_TAP
+            "confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.view.HapticFeedbackConstants.CONFIRM
+            } else {
+                android.view.HapticFeedbackConstants.CONTEXT_CLICK
+            }
+            else -> return
+        }
+        webView.post {
+            if (webView.isAttachedToWindow) webView.performHapticFeedback(feedback)
         }
     }
 

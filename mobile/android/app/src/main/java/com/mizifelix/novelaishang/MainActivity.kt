@@ -9,11 +9,13 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -38,6 +40,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val HOME = "https://appassets.androidplatform.net/assets/web/index.html"
@@ -49,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var bridge: ShangBridge
     private var codexView: WebView? = null
+    private var homeReady = false
+    private var codexReturnPending = false
     private val pickerScript by lazy { assets.open("codex-picker.js").bufferedReader().use { it.readText() } }
     private var selection: ValueCallback<Array<Uri>>? = null
     private var selectingJson = false
@@ -80,6 +85,7 @@ class MainActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        codexReturnPending = savedInstanceState?.getBoolean("codexReturnPending") ?: isCodexReturn(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
@@ -117,6 +123,13 @@ class MainActivity : AppCompatActivity() {
         // The JS interface belongs to the bundled UI only. No remote documents, frames
         // or scripts; the app's network requests go through OkHttp, never this WebView.
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) {
+                if (url == HOME) {
+                    homeReady = true
+                    deliverCodexReturn()
+                }
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 !request.isForMainFrame || request.url.toString() != HOME
 
@@ -171,6 +184,35 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(HOME)
     }
 
+    private fun isCodexReturn(intent: Intent): Boolean {
+        val uri = intent.data ?: return false
+        return intent.action == Intent.ACTION_VIEW && uri.scheme == "novelaishang" &&
+            uri.encodedAuthority in setOf("return", "quicktag")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isCodexReturn(intent)) codexReturnPending = true
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("codexReturnPending", codexReturnPending)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        deliverCodexReturn()
+    }
+
+    private fun deliverCodexReturn() {
+        if (!codexReturnPending || !homeReady) return
+        codexReturnPending = false
+        closeCodex()
+        webView.evaluateJavascript("window.__shangCodexReturn()", null)
+    }
+
     private fun showCodex(url: String, dark: Boolean) {
         webView.evaluateJavascript("document.documentElement.lang") { lang ->
             if (webView.isAttachedToWindow && codexView == null) {
@@ -201,23 +243,34 @@ class MainActivity : AppCompatActivity() {
         val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         fun item(label: Int, action: (() -> Unit)? = null) {
             val title = action == null
+            val back = label == R.string.codex_back
             val cell = TextView(this).apply {
-                setTextColor(ink)
+                setTextColor(if (back) surface else ink)
                 text = labels.getString(label)
-                textSize = if (title) 15f else 13f
+                textSize = if (title) 15f else if (back) 14f else 13f
                 gravity = Gravity.CENTER
                 setSingleLine()
-                setPadding(dp(8), 0, dp(8), 0)
                 minWidth = dp(44)
                 if (action != null) {
-                    background = RippleDrawable(ColorStateList.valueOf(line), null, ColorDrawable(Color.WHITE))
+                    background = if (back) {
+                        typeface = Typeface.DEFAULT_BOLD
+                        val pill = GradientDrawable().apply {
+                            cornerRadius = dp(22).toFloat()
+                            setColor(ink)
+                        }
+                        RippleDrawable(ColorStateList.valueOf(if (dark) 0x33000000 else 0x33FFFFFF), pill, null)
+                    } else RippleDrawable(ColorStateList.valueOf(line), null, ColorDrawable(Color.WHITE))
                     isFocusable = true
                     setOnClickListener { action() }
                 } else {
                     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 }
+                val pad = dp(if (back) 14 else 8)
+                setPadding(pad, 0, pad, 0)
             }
-            toolbar.addView(cell, LinearLayout.LayoutParams(if (title) 0 else -2, -1, if (title) 1f else 0f))
+            toolbar.addView(cell, LinearLayout.LayoutParams(if (title) 0 else -2, dp(44), if (title) 1f else 0f).apply {
+                if (back) marginStart = dp(6)
+            })
         }
         item(R.string.codex_back) { closeCodex() }
         item(R.string.codex_title)
@@ -227,17 +280,43 @@ class MainActivity : AppCompatActivity() {
             if (isCodexPage(target)) {
                 try {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)).addCategory(Intent.CATEGORY_BROWSABLE))
+                    codexReturnPending = true
                 } catch (_: ActivityNotFoundException) {
                     Toast.makeText(this, labels.getString(R.string.codex_unavailable), Toast.LENGTH_SHORT).show()
                 }
             }
         }
 
+        // Three-button navigation has no system edge gesture. Leave scrolling,
+        // pinching and swipes that start inside the gallery to the page.
+        var edge = false
+        var startX = 0f
+        var startY = 0f
+        browser.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.x
+                    startY = event.y
+                    edge = startX <= dp(24) && !browser.canScrollHorizontally(-1)
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> edge = false
+                MotionEvent.ACTION_MOVE -> if (abs(event.y - startY) > dp(32)) edge = false
+                MotionEvent.ACTION_UP -> if (edge && event.x - startX >= dp(64) && abs(event.y - startY) <= dp(32)) {
+                    browser.post {
+                        if (browser === codexView) onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+            false
+        }
+
         // A remote document never receives ShangAndroid. Only the injected main frame
         // knows this WebView's nonce; JS interfaces are otherwise visible in every frame.
         val nonce = UUID.randomUUID().toString()
         val options = JSONObject().put("nonce", nonce).put("dark", dark)
+            .put("back", labels.getString(R.string.codex_back))
             .put("save", labels.getString(R.string.codex_save))
+            .put("saving", labels.getString(R.string.codex_saving))
             .put("ai", labels.getString(R.string.codex_ai))
             .put("toggle", labels.getString(R.string.codex_toggle))
         browser.addJavascriptInterface(CodexPicker(browser, nonce), "ShangCodex")
@@ -256,7 +335,10 @@ class MainActivity : AppCompatActivity() {
                 if (view === codexView && !isCodexPage(url)) closeCodex()
             }
 
-            override fun onPageFinished(view: WebView, url: String) {
+            override fun onPageCommitVisible(view: WebView, url: String) = installPicker(view, url)
+            override fun onPageFinished(view: WebView, url: String) = installPicker(view, url)
+
+            private fun installPicker(view: WebView, url: String) {
                 if (view === codexView && view.url == url && isCodexPage(url)) {
                     options.put("origin", "https://" + Uri.parse(url).encodedAuthority)
                     view.evaluateJavascript("($pickerScript)($options)", null)
@@ -276,6 +358,14 @@ class MainActivity : AppCompatActivity() {
 
     private inner class CodexPicker(private val browser: WebView, private val nonce: String) {
         @JavascriptInterface
+        fun closeBrowser(nonce: String) {
+            if (nonce != this.nonce) return
+            webView.post {
+                if (browser === codexView && browser.url?.let(::isCodexPage) == true) closeCodex()
+            }
+        }
+
+        @JavascriptInterface
         fun sendPick(json: String) {
             if (json.length > 131072) return
             val pick = try {
@@ -287,7 +377,7 @@ class MainActivity : AppCompatActivity() {
             val argument = JSONObject.quote(pick.toString())
             webView.post {
                 if (browser !== codexView || browser.url?.let(::isCodexPage) != true) return@post
-                closeCodex()
+                if (pick.getString("action") == "ai") closeCodex()
                 webView.evaluateJavascript("window.__shangCodexPick($argument)", null)
             }
         }

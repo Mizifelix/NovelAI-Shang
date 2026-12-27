@@ -211,6 +211,7 @@
       <button data-page="edit"><i data-icon="palette"></i><span data-i="edit"></span></button>
     </nav>
   </footer>
+  <div id="sheetShade" aria-hidden="true"></div>
   <dialog id="modelSwitcher" aria-labelledby="modelTitle">
     <div class="row">
       <h2 id="modelTitle" data-i="switchModel"></h2>
@@ -302,7 +303,7 @@
       <button class="icon" data-close data-tip="close"><i data-icon="close"></i></button>
     </div>
     <div class="stack">
-      <img id="full" alt="">
+      <div id="fullFrame"><img id="full" alt=""></div>
       <div class="cols">
         <button id="saveArtist"><i data-icon="star"></i><span data-i="saveArtist"></span></button>
         <button id="saveRef"><i data-icon="bookmark"></i><span data-i="saveRef"></span></button>
@@ -324,7 +325,7 @@
   </dialog>
   <dialog id="lightbox">
     <div class="row spread"><strong id="lightTitle"></strong><button class="icon" data-close data-tip="close"><i data-icon="close"></i></button></div>
-    <div id="pictures" class="row"></div>
+    <div id="pictureFrame"><div id="pictures" class="row"></div></div>
   </dialog>
   <input id="upload" type="file" accept="image/*" multiple hidden>
   <input id="vision" type="file" accept="image/*" hidden>

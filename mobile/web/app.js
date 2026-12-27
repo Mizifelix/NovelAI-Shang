@@ -1,6 +1,6 @@
 import { initArtists } from './artist-store.js'
 import { initReferences } from './reference-store.js'
-import { installGestures } from './gestures.js'
+import { haptic, installGestures } from './gestures.js'
 import { t, translate } from './i18n.js'
 import { icon } from './icons.js'
 import { mountTags } from './tag-chips.js'
@@ -146,12 +146,7 @@ window.__shangHandleBack = () => {
 }
 
 const pages = all('nav button').map(tab => tab.dataset.page)
-function turnPage(step) {
-  const target = pages[pages.indexOf(page) + step]
-  if (!target) return false
-  showPage(target)
-  return true
-}
+const pageAt = step => pages[pages.indexOf(page) + step]
 function showPage(name) {
   if (page === name) return window.scrollTo(0,0)
   if (page === 'gallery') {
@@ -174,6 +169,7 @@ function showPage(name) {
     if (previewPending) loadPhoto().catch(error => notify(error.message))
   }
   window.scrollTo(0,0)
+  haptic('tick')
 }
 for (const tab of all('nav button')) tab.onclick = () => showPage(tab.dataset.page)
 $('toEdit').onclick = () => showPage('edit')
@@ -997,9 +993,20 @@ $('compare').onclick = () => {
   resetPicked()
   $('pickTwo').hidden = !compare
 }
-let enlarged
+// Resolve boundaries before dragging. Only the selected image requests an original.
+let neighbors
+function indexLightbox(record) {
+  const pair = neighbors = {0:record}
+  if (!record) return // Sample or A/B comparison
+  for (const step of [-1,1]) {
+    const range = step === 1 ? {before:record.id} : {after:record.id}
+    listImages({...range,limit:1}).then(([row]) => {
+      pair[step] = row
+    }).catch(e => notify(e.message))
+  }
+}
 function lightbox(title,records) {
-  enlarged = records.length === 1 ? records[0] : null
+  indexLightbox(records.length === 1 ? records[0] : null)
   $('lightTitle').textContent = title
   const images = records.map(record => {
     const img = el('img')
@@ -1010,39 +1017,24 @@ function lightbox(title,records) {
   $('lightbox').showModal()
   $('lightbox').onclose = () => {
     images.forEach(clearOriginal)
-    if (!$('lightbox').open) $('pictures').replaceChildren()
+    if (!$('lightbox').open) {
+      neighbors = null
+      $('pictures').replaceChildren()
+    }
   }
 }
 $('expand').onclick = () => lightbox(current?.title || t('sample'),[current])
-// Only the newly selected picture requests a full-resolution Blob.
-function turnImage(step) {
-  if ($('lightbox').open && enlarged) {
-    const origin = enlarged
-    const direction = step === 1 ? {before:origin.id} : {after:origin.id}
-    listImages({...direction,limit:1}).then(([next]) => {
-      if (!next || !$('lightbox').open || origin !== enlarged) return
-      enlarged = next
-      $('lightTitle').textContent = next.title
-      return showOriginal($('pictures').firstElementChild,next)
-    }).catch(e => notify(e.message))
-    return true
-  }
-  if (!$('detail').open) return false
+function imageAt(step) {
+  if ($('lightbox').open) return neighbors[step]
+  if (!step) return detail
   const tile = tiles.querySelector('[data-id="' + detail.id + '"]')
-  if (!tile) return false
-  const adjacent = step === 1 ? tile.nextElementSibling : tile.previousElementSibling
-  if (adjacent) {
-    inspect(tileRecords.get(adjacent))
-    return true
-  }
-  if (step === 1 && before === detail.id && !tiles.hasAttribute('aria-busy')) {
-    const selected = detail
-    renderGallery(true).then(() => {
-      if ($('detail').open && detail === selected && tile.nextElementSibling) inspect(tileRecords.get(tile.nextElementSibling))
-    }).catch(e => notify(e.message))
-    return true
-  }
-  return false
+  if (tile) return tileRecords.get(step === 1 ? tile.nextElementSibling : tile.previousElementSibling)
+}
+function turnImage(next) {
+  if ($('detail').open) return inspect(next)
+  indexLightbox(next)
+  $('lightTitle').textContent = next.title
+  showOriginal($('pictures').firstElementChild,next).catch(e => notify(e.message))
 }
 $('saveArtist').onclick = () => {
   $('detail').close()
@@ -1054,6 +1046,9 @@ $('saveRef').onclick = () => work(async () => {
 })
 function inspect(record) {
   detail = record
+  if (before === record.id && !tiles.hasAttribute('aria-busy')) {
+    renderGallery(true).catch(e => notify(e.message))
+  }
   $('favorite').classList.toggle('starred',record.favorite)
   $('favorite').setAttribute('aria-pressed',record.favorite)
   showOriginal($('full'),record).catch(error => notify(error.message))
@@ -1208,7 +1203,7 @@ background(localStorage.background || 'grid')
 resetMask(sample.width,sample.height)
 if (localStorage.draft) restore(JSON.parse(localStorage.draft), false)
 else layout()
-installGestures({turnPage,turnImage})
+installGestures({pageAt,turnPage:showPage,imageAt,turnImage})
 await Promise.all([artists.ready, refs.ready])
 if (token) work(balance)
 document.body.dataset.ready = 'true'

@@ -1,11 +1,12 @@
 <resources>
     <string name="app_name">NovelAI-Shang 工作台</string>
-    <string name="codex_back">← 返回</string>
+    <string name="codex_back">← 返回 App</string>
     <string name="codex_title">法典图鉴</string>
     <string name="codex_reload">刷新</string>
-    <string name="codex_external">外部打开</string>
+    <string name="codex_external">外开</string>
     <string name="codex_unavailable">未安装外部浏览器</string>
     <string name="codex_save">收藏到画师串</string>
+    <string name="codex_saving">收藏中…</string>
     <string name="codex_ai">AI 填入</string>
     <string name="codex_toggle">展开或收起操作栏</string>
 </resources>

@@ -1,6 +1,6 @@
 import { icon } from './icons.js'
 import { asDataUrl } from './http.js'
-import { SITE_URL, resolveQuicktag, quicktagThumbnail } from './quicktag-client.js'
+import { SITE_URL, parseImageUrl, resolveQuicktag, quicktagThumbnail } from './quicktag-client.js'
 
 // Original style studies: names are localized, prompt text is portable.
 const studies = [
@@ -20,7 +20,11 @@ const words = {
   style:['风格','Style','画風'], scene:['场景','Scene','背景'], outfit:['服饰','Outfit','衣装'],
   search:['搜索画师、画风或词条','Search names or tags','作家・画風・タグを検索'],
   codex:['法典图鉴','QuickTag','法典図鑑'],
+  backToWrite:['← 返回创作','← Create','← 作成に戻る'],
   website:['打开法典图鉴官网','Open QuickTag','法典図鑑を開く'],
+  pasteCodex:['粘贴刚才复制的法典链接/词条','Paste QuickTag link or entry','法典のリンク・項目を貼り付け'],
+  pasteManually:['无法读取剪贴板，请长按输入框粘贴','Clipboard unavailable. Paste in the field.','入力欄を長押しして貼り付けてください'],
+  collected:['已收藏到画师串，可继续浏览','Style saved. Keep browsing!','画風に保存しました。続けて閲覧できます'],
   paste:['粘贴法典例图链接或复制的词条','Paste an image link or copied entry','例画像の URL または項目を貼り付け'],
   collect:['收藏到画师串','Save style','作家タグに保存'],
   attached:['已填入 AI 写词','Attached to AI','AI に追加しました'],
@@ -213,6 +217,7 @@ function createPanel() {
   sheet.setAttribute('aria-labelledby','quicktagTitle')
   sheet.innerHTML = `
     <div class="row spread">
+      <button id="quicktagBack" class="primary" data-at="backToWrite"></button>
       <h2 id="quicktagTitle" data-at="codex"></h2>
       <button class="icon" data-at-tip="close"><i data-at-icon="close"></i></button>
     </div>
@@ -220,6 +225,7 @@ function createPanel() {
       <a id="quicktagExternal" href="${SITE_URL}" target="_blank" rel="noopener noreferrer">
         <i data-at-icon="globe"></i><span data-at="website"></span><i data-at-icon="arrow"></i>
       </a>
+      <button id="quicktagPaste" data-at="pasteCodex"></button>
       <label><span data-at="paste"></span><textarea id="quicktagInput" rows="4" spellcheck="false"></textarea></label>
       <div class="cols">
         <button id="quicktagSave" class="primary"><i data-at-icon="bookmark"></i><span data-at="collect"></span></button>
@@ -494,33 +500,86 @@ export function initArtists({apply,notify,exportJSON}) {
       const id = await save(item)
       if (pick.preview) attachCover(id,pick.preview).catch(() => notify(t('noCover')))
     }
-    if (sheet.open) {
-      sheet.close()
-      $('quicktagInput').value = ''
-    }
-    notify(t(pick.unverified ? 'unverified' : action === 'ai' ? 'attached' : 'saved'))
+    return t(pick.unverified ? 'unverified' : action === 'ai' ? 'attached' : 'collected')
   }
 
+  const paste = $('quicktagPaste')
+  let hidePaste
+  function openSheet() {
+    clearTimeout(hidePaste)
+    $('quicktagExternal').after(paste)
+    paste.hidden = false
+    sheet.showModal()
+  }
   $('openQuicktagBtn').onclick = $('quicktagShortcut').onclick = () => {
     if (window.ShangAndroid?.openCodexBrowser) window.ShangAndroid.openCodexBrowser(SITE_URL)
-    else sheet.showModal()
+    else openSheet()
+  }
+  $('quicktagBack').onclick = () => {
+    sheet.close()
+    document.querySelector('nav [data-page="write"]').click()
+  }
+  // In preview the sheet stays open under the external tab. On Android the
+  // bundled WebView cannot navigate off-site; reopen the isolated browser.
+  $('quicktagExternal').onclick = event => {
+    if (window.ShangAndroid?.openCodexBrowser) {
+      event.preventDefault()
+      sheet.close()
+      window.ShangAndroid.openCodexBrowser(SITE_URL)
+    }
+  }
+  window.__shangCodexReturn = () => {
+    if (sheet.open) return
+    document.body.append(paste)
+    paste.hidden = false
+    clearTimeout(hidePaste)
+    hidePaste = setTimeout(() => paste.hidden = true, 12000)
+  }
+  paste.onclick = async () => {
+    if (!sheet.open) openSheet()
+    let text
+    try {
+      text = window.ShangAndroid?.readCodexClipboard
+        ? window.ShangAndroid.readCodexClipboard() : await navigator.clipboard.readText()
+    } catch {
+      return notify(t('pasteManually'))
+    }
+    if (!text?.trim()) return notify(t('pasteManually'))
+    text = text.trim()
+    // Validate links locally. Only Save or AI may perform a catalog lookup.
+    try {
+      if (/^\{\s*"/.test(text)) {
+        const entry = JSON.parse(text)
+        if (entry.url) parseImageUrl(entry.url)
+        else if (!(entry.prompt || entry.positive || entry.tags || entry.artist || entry.text)) throw new Error()
+      } else if (/^(?:[a-z][\w+.-]*:)?\/\//i.test(text)) parseImageUrl(text)
+    } catch {
+      return notify(t('noEntry'))
+    }
+    $('quicktagInput').value = text
   }
   window.__shangCodexPick = async json => {
+    let message
+    const pick = JSON.parse(json)
+    if (pick.action === 'ai') notify(t('reading'))
     try {
-      const pick = JSON.parse(json)
       if (!['save','ai'].includes(pick.action)) throw new Error('Invalid QuickTag action')
-      notify(t('reading'))
-      await pickQuicktag(pick,pick.action)
+      message = await pickQuicktag(pick,pick.action)
     } catch {
-      notify(t('noEntry'))
+      message = t('noEntry')
     }
+    if (pick.action === 'save' && window.ShangAndroid?.showCodexToast) window.ShangAndroid.showCodexToast(message)
+    else notify(message)
   }
   for (const [id,action] of [['quicktagSave','save'],['quicktagAI','ai']]) {
     $(id).onclick = async () => {
       $('quicktagSave').disabled = $('quicktagAI').disabled = true
       notify(t('reading'))
       try {
-        await pickQuicktag($('quicktagInput').value,action)
+        const message = await pickQuicktag($('quicktagInput').value,action)
+        sheet.close()
+        $('quicktagInput').value = ''
+        notify(message)
       } catch {
         notify(t('noEntry'))
       } finally {

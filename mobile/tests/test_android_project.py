@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.141"
+        version = "2.0.142"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200141", "versionName": f'"{version}"',
+            "versionCode": "200142", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -93,8 +93,15 @@ class AndroidProject(unittest.TestCase):
         activity = app.find("activity")
         self.assertEqual(activity.get(A + "name"), ".MainActivity")
         self.assertEqual(activity.get(A + "exported"), "true")
+        self.assertEqual(activity.get(A + "launchMode"), "singleTask")
         self.assertEqual(activity.find("intent-filter/action").get(A + "name"), "android.intent.action.MAIN")
         self.assertEqual(activity.find("intent-filter/category").get(A + "name"), "android.intent.category.LAUNCHER")
+        link = activity.findall("intent-filter")[1]
+        self.assertEqual(link.find("action").get(A + "name"), "android.intent.action.VIEW")
+        self.assertCountEqual([c.get(A + "name") for c in link.findall("category")],
+                              ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"])
+        self.assertCountEqual([(d.get(A + "scheme"), d.get(A + "host")) for d in link.findall("data")],
+                              [("novelaishang", "return"), ("novelaishang", "quicktag")])
         provider = app.find("provider")
         self.assertEqual(provider.get(A + "name"), "androidx.core.content.FileProvider")
         self.assertEqual(provider.get(A + "authorities"), "${applicationId}.files")
@@ -148,9 +155,16 @@ class AndroidProject(unittest.TestCase):
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
             "shareImageAsync(reqId: String, filename: String, base64Data: String)",
             "exportJsonAsync(reqId: String, filename: String, base64Data: String)",
-            "openCodexBrowser(url: String)",
-            "setSystemBars(isDark: Boolean)", "getAppInfo()",
+            "openCodexBrowser(url: String)", "readCodexClipboard()", "showCodexToast(message: String)",
+            "haptic(kind: String)", "setSystemBars(isDark: Boolean)", "getAppInfo()",
         ])
+        haptic = source.split("fun haptic(kind: String)", 1)[1].split("@JavascriptInterface", 1)[0]
+        for entry in ('"tick" -> android.view.HapticFeedbackConstants.CLOCK_TICK',
+                      '"light" -> android.view.HapticFeedbackConstants.KEYBOARD_TAP',
+                      '"confirm" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)',
+                      "HapticFeedbackConstants.CONFIRM", "HapticFeedbackConstants.CONTEXT_CLICK",
+                      "webView.post", "webView.performHapticFeedback(feedback)"):
+            self.assertIn(entry, haptic)
         for entry in ("OkHttpClient.Builder()", 'startsWith("https://"', 'startsWith("http://"',
                       ".toHttpUrl()", ".followRedirects(false)", ".connectionPool(ConnectionPool(",
                       '"GET", "POST", "PUT", "DELETE"', "request.header(", '"bodyBase64"', "Charsets.UTF_8",
@@ -176,34 +190,57 @@ class AndroidProject(unittest.TestCase):
             self.assertIn(entry, bridge)
         activity = read(KOTLIN / "MainActivity.kt")
         self.assertEqual(activity.count('.addJavascriptInterface('), 2)
-        self.assertEqual(re.findall(r'@JavascriptInterface\s+fun (\w+)', activity), ["sendPick"])
+        self.assertEqual(re.findall(r'@JavascriptInterface\s+fun (\w+)', activity), ["closeBrowser", "sendPick"])
         remote = activity.split("private fun openCodex(", 1)[1]
         for entry in ('val overlay = FrameLayout(this)', 'val browser = WebView(this)',
                       'setLayerType(View.LAYER_TYPE_HARDWARE, null)', 'allowFileAccess = false',
                       'allowContentAccess = false', 'MIXED_CONTENT_NEVER_ALLOW', 'root.addView(overlay)',
                       'browser.addJavascriptInterface(CodexPicker(browser, nonce), "ShangCodex")',
                       'UUID.randomUUID()', 'pick.remove("nonce") != nonce', 'JSONObject.quote(pick.toString())',
+                      'fun closeBrowser(nonce: String)', 'if (nonce != this.nonce) return',
+                      'browser === codexView && browser.url?.let(::isCodexPage) == true',
+                      'MotionEvent.ACTION_UP', 'onBackPressedDispatcher.onBackPressed()',
+                      'onPageCommitVisible', 'GradientDrawable()', 'codexReturnPending = true',
                       'window.__shangCodexPick($argument)', 'browser !== codexView', 'isCodexPage(target)',
                       'shouldOverrideUrlLoading', 'shouldInterceptRequest', 'onPageStarted', 'onPageFinished',
                       'view.url == url && isCodexPage(url)', 'browser.reload()', 'Intent.ACTION_VIEW',
                       'browser.removeJavascriptInterface("ShangCodex")', 'browser.destroy()'):
             self.assertIn(entry, remote)
         self.assertNotIn('browser.addJavascriptInterface(bridge', remote)
+        send = remote.split('fun sendPick(', 1)[1].split('private fun closeCodex()', 1)[0]
+        self.assertEqual(send.count('closeCodex()'), 1)
+        self.assertIn('if (pick.getString("action") == "ai") closeCodex()', send)
+        self.assertLess(send.index('closeCodex()'), send.index('window.__shangCodexPick'))
         self.assertLess(activity.index('if (it.canGoBack()) it.goBack() else closeCodex()'),
                         activity.index('window.__shangHandleBack'))
+
+    def test_codex_external_return(self):
+        activity = read(KOTLIN / "MainActivity.kt")
+        for entry in ('override fun onNewIntent(intent: Intent)', 'uri.scheme == "novelaishang"',
+                      'uri.encodedAuthority in setOf("return", "quicktag")', 'override fun onResume()',
+                      'if (!codexReturnPending || !homeReady) return', 'window.__shangCodexReturn()'):
+            self.assertIn(entry, activity)
+        self.assertEqual(activity.count('webView.loadUrl(HOME)'), 1)
+        self.assertNotIn('primaryClip', activity)
+        self.assertIn('clipboard.primaryClip', read(KOTLIN / "ShangBridge.kt"))
+        web = read(MOBILE / "web/artist-store.js")
+        self.assertIn("← 返回创作", web)
+        self.assertIn('window.__shangCodexReturn', web)
+        self.assertLess(web.index('paste.onclick'), web.index('readCodexClipboard()'))
 
     def test_codex_picker(self):
         self.assertIn('assets.open("codex-picker.js")', read(KOTLIN / "MainActivity.kt"))
         picker = read(MAIN / "assets/codex-picker.js")
         for entry in ('location.origin !== origin', 'pointer-events:none', 'pointer-events:auto',
-                      'aria-expanded', 'data-zoom', 'event.isTrusted', 'window.ShangCodex.sendPick('):
+                      'aria-expanded', 'data-zoom', 'event.isTrusted', 'window.ShangCodex.sendPick(',
+                      'window.ShangCodex.closeBrowser(nonce)'):
             self.assertIn(entry, picker)
         self.assertNotIn('ShangAndroid', picker)
         for locale in ('values', 'values-zh-rCN', 'values-ja'):
             strings = ET.parse(MAIN / "res" / locale / "strings.xml")
-            for key in ('back', 'title', 'reload', 'external', 'save', 'ai', 'toggle'):
+            for key in ('back', 'title', 'reload', 'external', 'save', 'saving', 'ai', 'toggle'):
                 self.assertTrue(strings.findtext(f"string[@name='codex_{key}']"))
-        for label in ('← 返回', '法典图鉴', '刷新', '外部打开', '收藏到画师串', 'AI 填入'):
+        for label in ('← 返回 App', '法典图鉴', '刷新', '外开', '收藏到画师串', 'AI 填入'):
             self.assertIn(label, read(MAIN / "res/values-zh-rCN/strings.xml"))
 
     def test_async_image_actions(self):

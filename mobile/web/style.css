@@ -43,9 +43,13 @@ button,select,input,textarea,summary {
 button {display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:44px; line-height:1.25; overflow-wrap:anywhere}
 button,summary,select {
   cursor:pointer; background:var(--surface);
-  transition:transform 180ms var(--spring),opacity 180ms var(--spring);
+  transition:transform 240ms var(--spring),opacity 180ms var(--spring);
 }
-button:enabled:active:not(.chip button),summary:active,.bottom-nav button:active i {transform:scale(.96)}
+@media (prefers-reduced-motion: no-preference) {
+  button:where(:enabled:active),summary:active {
+    transform:scale(0.97); transition:transform 90ms var(--spring);
+  }
+}
 button:disabled {opacity:.38; cursor:default}
 :focus-visible,.more:focus-within {outline:2px solid var(--accent); outline-offset:1px}
 i {display:inline-flex; flex:none; align-items:center}
@@ -87,7 +91,17 @@ header,.bottom-nav {
   -webkit-backdrop-filter:var(--blur); backdrop-filter:var(--blur);
   contain:layout style;
 }
-header {position:sticky; top:0; z-index:5; padding-top:var(--safe-top); box-shadow:inset 0 -1px var(--line)}
+header {position:sticky; top:0; z-index:5; padding-top:var(--safe-top)}
+header::before,footer::before,header::after,.bottom-nav::after {
+  content:""; position:absolute; inset-inline:0; pointer-events:none;
+}
+header::before {top:0; height:var(--safe-top); background:linear-gradient(var(--surface),transparent)}
+footer::before {bottom:0; height:var(--safe); background:linear-gradient(var(--glass),var(--surface))}
+header::after,.bottom-nav::after {
+  height:1px; background:linear-gradient(to right,transparent,var(--line) 16%,var(--line) 84%,transparent);
+}
+header::after {bottom:0}
+.bottom-nav::after {top:0}
 .bar,main {
   max-width:640px; margin:auto;
   padding-left:max(var(--pad),env(safe-area-inset-left)); padding-right:max(var(--pad),env(safe-area-inset-right));
@@ -263,13 +277,17 @@ details .cols {margin-top:8px}
 #tiles {display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px}
 .tile {
   position:relative; border-radius:14px; border:1px solid var(--line); background:var(--surface);
-  content-visibility:auto; contain-intrinsic-size:165px 210px; transition:transform 180ms var(--spring);
+  content-visibility:auto; contain-intrinsic-size:auto 165px auto 210px;
 }
-.tile:active {transform:scale(0.96)}
 .tile button:first-child {display:block; padding:0; width:100%; overflow:hidden; border-radius:inherit; border:none; background:none; box-shadow:none; text-align:left}
 .tile button:last-child {position:absolute; top:5px; right:5px; background:#11111380; color:white; padding:0; border-color:#ffffff4d; border-radius:50%; box-shadow:none}
 .tile span {padding:12px; display:block; font-weight:600; text-overflow:ellipsis; overflow:hidden; white-space:nowrap}
 .tile img {width:100%; aspect-ratio:1/1; display:block; object-fit:cover}
+@keyframes thumbnail-in {
+  from {opacity:0}
+  to {opacity:1}
+}
+.tile img.loaded {animation:thumbnail-in 240ms var(--spring)}
 .tile.selected {outline:3px solid var(--accent)}
 .starred svg {fill:var(--accent); stroke:var(--accent)}
 #empty,#pickTwo {padding:24px; text-align:center}
@@ -278,23 +296,20 @@ details .cols {margin-top:8px}
   background:var(--cta); color:var(--cta-ink); font-size:15px; font-weight:600;
 }
 footer {position:fixed; bottom:0; left:0; right:0; pointer-events:none; z-index:5; padding-bottom:var(--safe)}
-footer::before {content:""; position:absolute; inset:auto 0 0; height:var(--safe); background:var(--surface)}
 footer>* {pointer-events:auto}
 #run {
   display:flex; margin:0 auto 10px; width:min(calc(100% - 2 * var(--pad)),608px);
   height:var(--run-height); gap:7px; font-size:16px; box-shadow:0 0 0 6px var(--bg)
 }
-#run:enabled:active {transform:scale(0.985)}
 #price {font-size:12px; color:inherit; font-weight:500}
 .bottom-nav {
-  display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid var(--line);
+  display:grid; grid-template-columns:repeat(4,1fr);
   height:var(--nav-height); padding-inline:max(0px,50% - 320px);
 }
 .bottom-nav button {
   padding:0 0 3px; flex-direction:column; gap:2px; color:var(--ink-2); border:0;
   background:none; font-size:11px; font-weight:500;
 }
-.bottom-nav i {transition:transform 180ms var(--spring)}
 .bottom-nav svg {width:21px; height:21px}
 html:has(dialog[open]) {overflow:hidden}
 dialog {
@@ -303,7 +318,7 @@ dialog {
   border-radius:26px 26px 0 0; overscroll-behavior:contain;
 }
 dialog::before {content:""; display:block; margin:0 auto 5px; width:36px; height:4px; border-radius:10px; background:#8E8E9888}
-dialog::backdrop {background:#09090B73}
+dialog::backdrop {background:transparent}
 dialog>div:first-child {margin-bottom:8px}
 dialog .icon {font-size:24px; border-radius:50%}
 #detail,#lightbox {width:100%; max-width:1200px; max-height:calc(100dvh - var(--safe-top)); height:calc(100dvh - var(--safe-top)); border-radius:0; border:none}
@@ -312,13 +327,14 @@ dialog .icon {font-size:24px; border-radius:50%}
 #detail .cols button {font-size:13px; padding:6px 3px}
 #detail .cols svg {width:17px}
 #detail .stack {margin-inline:calc(0px - var(--pad))}
-#detail .stack>:not(#full) {margin-inline:var(--pad)}
+#detail .stack>:not(#fullFrame) {margin-inline:var(--pad)}
 #detail label {display:flex; align-items:center; gap:12px}
 #detail label span {flex:none}
 #full,#pictures img {max-width:100%; object-fit:contain; margin:auto}
 #full {width:100%; height:clamp(40dvh,100dvh - 518px,70dvh); background:var(--bg)}
 #time {align-self:center; padding:4px 0; color:var(--ink-2); letter-spacing:.04em}
-#pictures {height:calc(100% - 65px)}
+#pictureFrame {height:calc(100% - 65px); margin-inline:calc(0px - var(--pad))}
+#pictures {height:100%}
 #pictures img {max-height:100%; flex:1}
 #config {padding-inline:12px}
 #config>div:first-child {padding-inline:6px}
@@ -360,6 +376,14 @@ dialog #toast,dialog #cancel {bottom:12px}
   :is(.danger,#people>div>button,#clear):enabled:hover {
     color:var(--danger); background-color:color-mix(in srgb,var(--danger) 12%,transparent); border-color:var(--danger);
   }
+}
+#quicktagBack {width:auto; min-height:44px; border-radius:24px; flex:none}
+#quicktagTitle {font-size:17px}
+#quicktagPaste {background:var(--tint); border-color:transparent; font-weight:600}
+body>#quicktagPaste {
+  position:fixed; z-index:9; bottom:calc(var(--dock) + 12px); left:50%; translate:-50% 0;
+  width:max-content; max-width:94%; padding-inline:16px; border-radius:24px;
+  background:var(--cta); color:var(--cta-ink); box-shadow:var(--shade);
 }
 #quicktagExternal {
   color:var(--ink); display:flex; align-items:center; justify-content:center; gap:8px;
@@ -405,12 +429,13 @@ dialog #toast,dialog #cancel {bottom:12px}
 :root.power-save {--glass:var(--surface); --blur:none}
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
   :root,:root[data-theme=dark] {--glass:var(--surface); --blur:none}
+  header::before,footer::before {background:var(--surface)}
+  header::after,.bottom-nav::after {background:var(--line)}
   #mediaBar button,.chip {background:var(--surface)}
   .tile button:last-child {background:#141416}
 }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after {transition:none!important; animation:none!important}
-  button:enabled:active:not(.chip button),summary:active,.tile:active,.bottom-nav button:active i {transform:none}
 }
 
 @keyframes model-sheet {

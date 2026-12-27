@@ -1,11 +1,12 @@
 <resources>
     <string name="app_name">NovelAI-Shang Studio</string>
-    <string name="codex_back">← Back</string>
+    <string name="codex_back">← Back to App</string>
     <string name="codex_title">QuickTag</string>
     <string name="codex_reload">Reload</string>
     <string name="codex_external">Browser</string>
     <string name="codex_unavailable">No browser installed</string>
     <string name="codex_save">Save to styles</string>
+    <string name="codex_saving">Saving…</string>
     <string name="codex_ai">Fill AI</string>
     <string name="codex_toggle">Toggle actions</string>
 </resources>

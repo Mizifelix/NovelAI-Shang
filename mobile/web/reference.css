@@ -17,6 +17,7 @@
 #refDeck .ref-actions .icon {background:var(--surface-2)}
 #refOptions {margin:0 0 10px}
 .reference-card {contain:layout style paint}
+.reference-card img.loaded {animation:thumbnail-in 240ms var(--spring)}
 #refOptions .reference-card {border-top:1px solid var(--line); padding-top:8px}
 #refOptions .reference-card + .reference-card {margin-top:10px}
 .ref-menu {gap:1px; margin-right:-8px}

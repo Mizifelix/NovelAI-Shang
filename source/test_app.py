@@ -2809,8 +2809,8 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(restarted.bootstrap()['draft'], original)
 
     def test_director_budget_survives_new_webview_origin(self):
-        self.assertEqual(VERSION, '2.0.141')
-        self.assertEqual(PUBLIC_VERSION, '2.0.141-public.1')
+        self.assertEqual(VERSION, '2.0.142')
+        self.assertEqual(PUBLIC_VERSION, '2.0.142-public.1')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.assertEqual(self.api.save_director_budget_mode('original'), 'original')
         with self.assertRaisesRegex(ValueError, '档位'):
