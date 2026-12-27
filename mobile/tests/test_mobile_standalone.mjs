@@ -83,7 +83,7 @@ function installMock(png,archive) {
     const overflow = root.scrollWidth - innerWidth
     check(overflow <= 0, label + ' overflow: ' + overflow)
     if (dialog) check(dialog.scrollWidth <= dialog.clientWidth,label + ' dialog overflow')
-    for (const item of document.querySelectorAll('button,select,summary')) {
+    for (const item of (dialog || document).querySelectorAll('button,select,summary')) {
       const r = item.getBoundingClientRect()
       if (!r.width) continue
       // A rail may scroll its contents, but must itself fit inside the viewport.
@@ -271,7 +271,7 @@ async function setup(lang,theme,first) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.141','Android version')
+  check($('.brand').title === brand + ' · 2.0.142','Android version')
   check($('nav span').textContent === {'zh-CN':'创作',en:'Create',ja:'作成'}[lang],'Translation')
   check($('nav').children.length === 4 && $('#polarity').children.length === 4,'Four tabs and four editors')
   check($('#instruction').offsetWidth && !$('#advanced').open && $('#summary').textContent.includes('832×1216'),'Compact home')
