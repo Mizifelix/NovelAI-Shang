@@ -5,7 +5,7 @@ import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
 import { withChrome } from './chrome.mjs'
 import {
   MODELS, SAMPLERS, generate, generationPayload, subscription, estimate, generationQuote,
-  directorQuote, upscaleQuote, unzipImages
+  directorQuote, fitsUpscale, upscale, upscaleQuote, unzipImages
 } from '../web/novelai-client.js'
 import { readPngMeta, writePngMeta } from '../web/png-meta.js'
 
@@ -101,6 +101,22 @@ test('NovelAI: desktop estimate_cost modes, eligibility, references and allowanc
     [true,2,10,90,-48,false])
   assert.equal(generationQuote({ ...draft, width:2048, height:1536 }, opus).overLimit, false)
   assert.equal(generationQuote({ ...draft, width:2048, height:1600 }, opus).overLimit, true)
+})
+
+test('NovelAI: 1–50 steps and batch quotes charge one single-image request at a time', () => {
+  for (const [steps, cost] of [[1, 0], [23, 0], [28, 0], [35, 36], [50, 50]]) {
+    for (const count of [1, 2, 3, 4, 8, 50]) {
+      const params = { ...draft, model:v5Models[0], steps, count }
+      const q = generationQuote(params, opus)
+      assert.deepEqual([q.count, q.cost, q.total, q.after, q.affordable],
+        [count, cost, cost * count, opus.anlas - cost * count, opus.anlas >= cost * count])
+      assert.equal(q.note, steps > 28 ? 'overSteps' : 'quotaFree')
+      const { parameters } = generationPayload(params)
+      assert.equal(parameters.steps, steps)
+      assert.equal(parameters.n_samples, 1)
+    }
+  }
+  for (const steps of [0, 1.5, 51]) assert.throws(() => generationPayload({ ...draft, steps }), RangeError)
 })
 
 test('NovelAI: paid ceiling rounds pixels before model and edit multipliers for every step', () => {
@@ -337,7 +353,7 @@ test('NovelAI: native transport diagnostics keep only kind and request host acro
   }
 })
 
-test('NovelAI: Director saver fits ≤1 MP; background removal stays paid; 4× quotes all tiles', () => {
+test('NovelAI: Director saver fits ≤1 MP; background removal stays paid', () => {
   for (const [w, h] of [[832, 1216], [4000, 3000], [1344, 768], [203, 99], [1024, 1024]]) {
     const { width, height, cost } = directorQuote(w, h, 'sketch', true, true)
     assert.ok(width * height <= 1048576)
@@ -347,13 +363,25 @@ test('NovelAI: Director saver fits ≤1 MP; background removal stays paid; 4× q
   assert.deepEqual(directorQuote(2048, 2048, 'bg-removal', true, true), { width: 1024, height: 1024, cost: 65 })
   assert.deepEqual(directorQuote(2048, 2048, 'line-art', false, true), { width: 1773, height: 1773, cost: 60 })
   assert.equal(directorQuote(832, 1216, 'emotion').cost, 20)
-  assert.throws(() => upscaleQuote(2049,2048,4),/64 MP/)
-  assert.throws(() => upscaleQuote(8193,64,2),/16384/)
-  assert.equal(upscaleQuote(832,1216,2).cost,1)
+})
+
+test('NovelAI: 2× quotes one request per ≤1 MP tile within the output limits', () => {
+  assert.deepEqual(upscaleQuote(832, 1216, 2), { width: 1664, height: 2432, cost: 1 })
+  assert.deepEqual(upscaleQuote(1024, 1024, 2), { width: 2048, height: 2048, cost: 1 })
+  assert.deepEqual(upscaleQuote(1025, 1024, 2), { width: 2050, height: 2048, cost: 2 })
   assert.deepEqual(upscaleQuote(2048, 2048, 2), { width: 4096, height: 4096, cost: 6 })
-  assert.deepEqual(upscaleQuote(256, 256, 4), { width: 1024, height: 1024, cost: 2 })
-  assert.deepEqual(upscaleQuote(832, 1216, 4), { width: 3328, height: 4864, cost: 5 })
-  assert.deepEqual(upscaleQuote(1024, 1024, 4), { width: 4096, height: 4096, cost: 7 })
+  assert.ok(fitsUpscale(8192, 2048, 2))
+  assert.throws(() => upscaleQuote(4097, 4096, 2), /64 MP/)
+  assert.throws(() => upscaleQuote(8193, 64, 2), /16384/)
+})
+
+test('NovelAI: reject any factor but numeric 2 before decoding or billing', async () => {
+  const error = { name:'RangeError', message:'Upscale: 2× only' }
+  for (const scale of [4, 3, 1, 0, 2.5, '2', null, undefined]) {
+    assert.equal(fitsUpscale(256, 256, scale), false)
+    assert.throws(() => upscaleQuote(256, 256, scale), error)
+    await assert.rejects(upscale('offline', new Blob(), scale), error)
+  }
 })
 
 export function chunk(kind, data) {
@@ -741,37 +769,49 @@ export async function checkImagePipeline() {
     check(cut.length === 1 && await base64(cut[0]) === await base64(color), 'Default cutout only')
     const all = await director('offline', opaque, { tool: 'bg-removal', saveAll: true })
     check(all.length === 3, 'Optional save all')
-    const [double] = await upscale('offline',opaque,2)
-    const big = await createImageBitmap(double)
-    check(big.width === 3072 && big.height === 2048 && calls === 2,'2× without shrinking >1 MP input')
-    big.close()
+    canvas.width = 8193
+    canvas.height = 1
+    let oversized
+    try {
+      await upscale('offline', await take(), 2)
+    } catch (e) { oversized = e }
+    check(oversized instanceof RangeError && calls === 0, 'Reject oversize output before the first paid tile')
+    canvas.width = canvas.height = 1024
+    const progress = []
+    const track = ({ tile, total }) => progress.push(tile + '/' + total)
+    const [double] = await upscale('offline', await take(), 2, undefined, track)
+    const direct = await createImageBitmap(double)
+    check(direct.width === 2048 && direct.height === 2048 && calls === 1 && progress.join() === '1/1',
+      'One official 2× request at 1 MP')
+    direct.close()
     calls = 0
-    canvas.width = 641
-    canvas.height = 455
+    progress.length = 0
+    canvas.width = 1283
+    canvas.height = 911
     ctx.fillStyle = 'red'
-    ctx.fillRect(0, 0, 321, 455)
+    ctx.fillRect(0, 0, 641, 911)
     ctx.fillStyle = 'blue'
-    ctx.fillRect(321, 0, 320, 455)
-    const small = await take(), progress = []
-    const [scaled] = await upscale('offline', small, 4, undefined,
-      ({stage,passes,tile,total}) => progress.push([stage,passes,tile,total].join('/')))
-    check(progress.join() === '1/2/1/1,2/2/1/2,2/2/2/2','Both passes and tile progress')
+    ctx.fillRect(641, 0, 642, 911)
+    const large = await take()
+    const [scaled] = await upscale('offline', large, 2, undefined, track)
+    check(progress.join() === '1/2,2/2', 'One 2× request per tile')
     const result = await createImageBitmap(scaled)
-    check(calls === 3 && calls === upscaleQuote(641, 455, 4).cost, 'Tile count and quote')
-    check(result.width === 2564 && result.height === 1820, 'Actual 4× output size')
-    canvas.width = 2564
+    check(calls === 2 && calls === upscaleQuote(1283, 911, 2).cost, 'Tile count and quote')
+    check(result.width === 2566 && result.height === 1822, 'Actual 2× output size')
+    canvas.width = result.width
+    canvas.height = result.height
     ctx.drawImage(result, 0, 0)
     result.close()
-    check(pixel(0) === '255,0,0,255' && pixel(1283) === '255,0,0,255' &&
-      pixel(1284) === '0,0,255,255' && pixel(2563) === '0,0,255,255', 'Seam and edge coverage')
+    check(pixel(0) === '255,0,0,255' && pixel(1281) === '255,0,0,255' &&
+      pixel(1282) === '0,0,255,255' && pixel(2565) === '0,0,255,255', 'Seam and edge coverage')
     const controller = new AbortController()
     let interrupted
     try {
-      await upscale('offline', small, 4, controller.signal, step => {
-        if (step.stage === 2) controller.abort()
+      await upscale('offline', large, 2, controller.signal, step => {
+        if (step.tile === 2) controller.abort()
       })
     } catch (e) { interrupted = e.name }
-    check(interrupted === 'AbortError' && calls === 4,'Cancel before next paid tile')
+    check(interrupted === 'AbortError' && calls === 3,'Cancel before next paid tile')
   } finally {
     window.ShangAndroid.httpRequest = original
   }

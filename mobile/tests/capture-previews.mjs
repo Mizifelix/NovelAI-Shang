@@ -157,6 +157,9 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
     assert.ok(await evalJS('document.documentElement.scrollWidth <= innerWidth'), name)
     assert.equal(await evalJS('document.querySelectorAll(".bottom-nav button").length'), 5)
     assert.equal(await evalJS('document.querySelectorAll("select").length'), 0)
+    assert.equal(await evalJS("$('#quickUpscale').textContent.trim()"), '2×', name)
+    // Match a standalone scale, not a resolution such as 1344×768.
+    assert.doesNotMatch(await evalJS('document.body.innerText'), /(?<!\d)4[×x]/i, name)
     assert.ok(await evalJS(`$('#apiShortcut .api-face').offsetHeight === 30 && $('#apiShortcut').offsetHeight >= 40`), name)
     assert.ok(await evalJS(`!$('#mediaBar').offsetWidth || ($('#mediaBar #quickUpscale') &&
       $('#mediaBar').scrollWidth <= $('#mediaBar').clientWidth && $('#mediaBar').offsetHeight <= 48)`), name)
@@ -208,6 +211,14 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   await evalJS("$('#detail').scrollTop=$('#detail').scrollHeight")
   await shoot('28-gallery-archive', `$('#detailPrompt').value && $('#detailNegative').value`)
   await evalJS(`click('#retouch'); click('#backStudio')`)
+  // The opaque landscape shows the frame above and below the image.
+  for (const [name,bg,color] of [['31-black-light','black','rgb(0, 0, 0)'],['32-gray-light','gray','rgb(181, 181, 181)']]) {
+    await evalJS(`click('#backgrounds [data-bg=${bg}]')`)
+    await shoot(name, `$('#photo').naturalWidth === 1344 && $('#photo').getBoundingClientRect().top > $('#preview').getBoundingClientRect().top &&
+      getComputedStyle($('#preview')).backgroundColor === '${color}' &&
+      getComputedStyle($('#mediaBar')).backgroundColor === 'rgb(255, 255, 255)'`)
+  }
+  await evalJS("click('#backgrounds [data-bg=grid]')")
   await evalJS(`click('nav [data-page=write]'); click('[data-for=ai]')
     input('#instruction','雾气笼罩远山，水墨般的渐层。')`)
   await shoot('21-writing-light', "$('#aiQuickFold').ariaExpanded === 'false'")
@@ -247,9 +258,9 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
     $('#upload').files = files.files
     $('#upload').dispatchEvent(new Event('change'))`)
   await until(`$('#cancel').hidden && $('#photo').naturalWidth === 1344`)
-  await shoot('05-checker-light', `$('#preview').dataset.bg === 'grid'`)
+  await shoot('05-checker-light', `getComputedStyle($('#preview')).backgroundImage.includes('conic-gradient')`)
   await evalJS(`click('#backgrounds [data-bg=white]')`)
-  await shoot('06-white-light', `$('#preview').dataset.bg === 'white'`)
+  await shoot('06-white-light', `getComputedStyle($('#preview')).backgroundColor === 'rgb(255, 255, 255)'`)
   await evalJS(`click('nav [data-page=palette]'); click('.artist-card [data-action=favorite]')`)
   await shoot('09-artists-light', `$('.artist-card [data-action=favorite]').ariaPressed === 'true'`)
   await evalJS(`click('#theme'); click('#artistMixer')
@@ -321,6 +332,28 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
     input('#prompt','misty mountains, sunrise, atmospheric perspective')
   })()`)
   await shoot('20-canvas-light', "$('#photo').naturalHeight === 1216 && $('#exportBar').offsetHeight")
+  await evalJS("click('#quickUpscale'); $('#quote').scrollIntoView({block:'end'})")
+  await shoot('33-upscale-light', `$('#factor button:only-child')?.offsetWidth &&
+    $('#factor').textContent.includes('2× 官方高清') && $('#factor').textContent.includes('1664×2432') &&
+    $('#factor small').textContent && $('#upscale').getBoundingClientRect().bottom <= $('#run').getBoundingClientRect().top`)
+  await evalJS(`click('nav [data-page=params]'); click('#stepPresets [data-step="50"]'); $('#advanced').scrollIntoView()`)
+  await shoot('34-steps-batch-light', `$('#steps').value === '50' && $('#stepsLabel').innerText === '步数 (1–50)' &&
+    $('#stepsNotice').offsetHeight && $('#stepPresets .active').dataset.step === '50' &&
+    $('#seed').getBoundingClientRect().bottom <= $('#run').getBoundingClientRect().top`)
+  await send('Emulation.setDeviceMetricsOverride',{width:430,height:932,mobile:true,deviceScaleFactor:2})
+  await evalJS(`click('#stepPresets [data-step="28"]'); click('nav [data-page=write]'); click('#openSeries')
+    input('#seriesStory',['dawn, mountain trail, wide shot','bamboo grove, low angle',
+      'misty river, overhead view','sunset, distant village'].join('\\n'))
+    click('#seriesSplit')
+    input('#seriesStyle','ink wash painting, muted colors, soft light')
+    click('#seriesPreciseToggle'); click('#seriesRefSource [data-source=initial]')
+    settle()`)
+  await evalJS(`$('#seriesDialog').scrollTop += $('#seriesPlan').getBoundingClientRect().top -
+    $('.series-head').getBoundingClientRect().bottom - 8`)
+  await shoot('35-series-light', `$('#seriesDialog').open && $('#seriesStyleLock').checked &&
+    $('#seriesRefOptions').offsetWidth && document.querySelectorAll('.series-card').length === 4 &&
+    $('#seriesQuote').textContent.includes('预计 15 点') &&
+    $('#seriesRefFidelity').getBoundingClientRect().bottom <= $('.series-checkout').getBoundingClientRect().top`)
   assert.deepEqual(errors, [])
 })
 
@@ -345,7 +378,7 @@ await withChrome(async ({ send, evalJS, errors }) => {
       p {margin:0; color:#6D6258; letter-spacing:1px}
       footer {margin-top:28px; padding-top:18px; border-top:1px solid #1E1A171D; font:14px monospace; letter-spacing:2px}
     </style>
-    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.144</span></header>
+    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.145</span></header>
     <main></main>
     <footer><span>WARM IVORY　 /　 WARM OBSIDIAN</span><span>V5 FULL　 /　 V5 CURATED</span></footer>`
   await evalJS('document.body.innerHTML=' + JSON.stringify(sheet))
@@ -364,7 +397,7 @@ await withChrome(async ({ send, evalJS, errors }) => {
   assert.deepEqual(errors, [])
   await capture(send,'showcase-sheet',3200,2048)
 })
-assert.equal(frames.size, 31)
+assert.equal(frames.size, 36)
 for (const [name, bytes] of frames) {
   await writeFile(new URL(name + '.png',output), bytes)
   console.log(name, bytes.readUInt32BE(16), '×', bytes.readUInt32BE(20))

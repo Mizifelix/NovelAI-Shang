@@ -204,7 +204,11 @@ async function resume() {
   click('[data-ai=write]')
   await idle()
   check($('#model').value === 'nai-diffusion-5-full' && !$('#aiResult').hidden &&
-    calls.ai.length === 2 && !calls.generation.length,'Model upgrade waits for manual price review')
+    calls.ai.length === 2 && calls.generation.length === 1 && calls.generation[0].model === 'nai-diffusion-5-full' &&
+    calls.generation[0].parameters.v4_prompt.caption.char_captions.length === 7 &&
+    document.body.dataset.page === 'studio' && $('#photo').naturalWidth === 1,
+    'Seven characters upgrade to V5 and generate immediately')
+  click('nav [data-page=write]')
 }
 
 async function liveFlow() {
@@ -390,5 +394,5 @@ test('Chrome: desktop filter import, invalid file isolation and Android JSON rou
 test('Chrome: linked CTA, AI and generation cancellation, persistent errors and step-specific retry', () =>
   runPages([[360,[liveFlow]]]))
 
-test('Chrome: filter preview, weighted fill and undo, archive isolation, refusal and billing review', () =>
+test('Chrome: filter preview, weighted fill and undo, archive isolation, refusal and automatic V5 generation', () =>
   runPages([[360,[compose,archive,fitFilterSheet]],[430,[resume,fitFilterSheet]]]))

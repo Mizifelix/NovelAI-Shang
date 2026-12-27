@@ -298,7 +298,7 @@ export async function readPngMeta(blob) {
   return hidden ? toDraft({ ...fields, ...hidden }, 'stealth') : draft
 }
 
-// Never copy source chunks into a clean export. Work in strips so that 4×
+// Never copy source chunks into a clean export. Work in strips so that large
 // upscales don't need a second full-size RGBA buffer for the alpha pass.
 export async function stripPngMeta(blob) {
   const image = await createImageBitmap(blob)

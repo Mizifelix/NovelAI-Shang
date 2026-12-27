@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.144"
+        version = "2.0.145"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200144", "versionName": f'"{version}"',
+            "versionCode": "200145", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",

@@ -97,7 +97,6 @@ const labels = {
   undoFill: ['撤回', 'Undo', '戻す'],
   viewPositive: ['查看', 'View', '確認'],
   nameShort: ['命名', 'Title', '命名'],
-  priceReview: ['生成条件已变，请核对模型和点数后手动生成', 'Settings changed. Check the model and cost before generating.', '設定が変わりました。モデルと消費量を確認して生成してください。'],
   imageModel: ['生图模型', 'Image model', '画像生成モデル'],
   resolution: ['分辨率', 'Resolution', '解像度'],
   swapSize: ['横竖互换', 'Swap width and height', '縦横を入れ替え'],
@@ -144,11 +143,10 @@ const labels = {
   sampler: ['采样器', 'Sampler', 'サンプラー'],
   noiseSchedule: ['噪声调度', 'Noise schedule', 'ノイズスケジュール'],
   emotionSearch: ['搜索表情…', 'Search expressions…', '表情を検索…'],
-  toUpscale: ['2×/4× 放大', '2×/4× Upscale', '2×/4× 拡大'],
+  toUpscale: ['2× 放大', '2× Upscale', '2× 拡大'],
   up2: ['2× 官方高清', '2× Official HD', '2× 公式 HD'],
-  up4: ['4× 双阶超清', '4× Two-pass UHD', '4× 2段階の高精細化'],
-  upQuote: ['预计 {n} 次调用（约 {n} Anlas）', '{n} calls (≈ {n} Anlas)', '約{n}回（約{n} Anlas）'],
-  upProgress: ['第 {p}/{s} 阶段 · 第 {i}/{n} 块', 'Pass {p}/{s} · Tile {i}/{n}', 'ステップ {p}/{s} · タイル {i}/{n}'],
+  upQuote: ['预计 {n} 次调用（约 {n} Anlas）', 'Requests: {n} (≈ {n} Anlas)', '約{n}回（約{n} Anlas）'],
+  upProgress: ['2× 放大 · 第 {i}/{n} 块', '2× upscale · Tile {i}/{n}', '2× 拡大 · タイル {i}/{n}'],
   tooLarge: ['超出放大尺寸上限', 'Output too large', '出力サイズ上限超過'],
   sendFilter: ['总过滤', 'Send filter', '送信フィルター'],
   filterSettings: ['过滤设置', 'Filter settings', 'フィルター設定'],
@@ -307,6 +305,12 @@ const labels = {
   quotaUnknown: ['V5 额度未返回按上限预估', 'V5 quota unknown · max', 'V5 枠不明・上限'],
   quotaSpent: ['V5 额度已耗尽', 'V5 quota used', 'V5 枠消費済み'],
   inpaintRef: ['V5 局部重绘可能不支持精确参考，可改用 V4.5', 'V5 inpainting may not support Precise Reference. Try V4.5.', 'V5 部分修正で精密参照できない場合は V4.5 をお試しください'],
+  stepsLabel: ['步数 (1–50)', 'Steps (1–50)', 'ステップ (1–50)'],
+  paidSteps: ['超过 28 步，按付费标准计点。', 'Above 28 steps, paid rates apply.', '29 ステップ以上は有料です。'],
+  scaleLabel: ['引导强度', 'Scale', '強度'],
+  seedLabel: ['种子', 'Seed', 'シード'],
+  stepPreset28: ['28 · 免费上限', '28 · Free max', '28 · 無料上限'],
+  stepPreset50: ['50 · 最高', '50 · Max', '50 · 最大'],
   params: ['参数', 'Settings', '生成設定'],
   stepUnit: ['步', ' steps', 'ステップ'],
   points: [' 点', ' Anlas', ' 点'],
@@ -383,9 +387,9 @@ const labels = {
   saveAll: ['保存全部结果（默认仅存透明前景）', 'Save all layers, not just the cutout', '切り抜き以外の結果も保存'],
   hint: ['补充提示词（选填）', 'Extra tags (optional)', '追加のタグ（任意）'],
   upNote: [
-    '超过 1 MP 自动分块，4× 分两轮放大，按请求次数计费。输出上限 64 MP，最长边 16384 px。',
-    'Inputs over 1 MP use tiles. 4× takes two passes. Each request is billed. Output ≤64 MP, longest side ≤16384 px.',
-    '1 MP 超は分割し、4倍では2回処理します。リクエストごとに課金。出力は64 MP・長辺16384 pxまで。'
+    'NovelAI 官方 2× 高清放大。超过 1 MP 自动分块，按块计费。输出上限 64 MP，最长边 16384 px。',
+    'Official NovelAI 2× HD upscale. Images over 1 MP are split and billed per tile. Output up to 64 MP and 16384 px per side.',
+    'NovelAI 公式の 2× 高精細拡大。1 MP を超える画像は自動分割し、タイルごとに課金します。出力は 64 MP・長辺 16384 px まで。'
   ],
   calls: ['次请求', 'requests', '回のリクエスト'],
   upConfirm: ['放大将产生多次付费请求，继续吗？', 'Upscaling needs several paid requests. Continue?', '複数回の有料リクエストで拡大しますか？'],
@@ -584,7 +588,7 @@ export function t(key) {
 }
 
 export function translate() {
-  document.querySelector('.brand').title = t('brand') + ' · 2.0.144'
+  document.querySelector('.brand').title = t('brand') + ' · 2.0.145'
   for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i)
   for (const el of document.querySelectorAll('[data-p]')) el.placeholder = t(el.dataset.p)
   for (const el of document.querySelectorAll('[data-tip]')) {

@@ -8,6 +8,7 @@ import './codex-picker.test.mjs'
 import './quicktag.test.mjs'
 import './connections.test.mjs'
 import './send-filter.test.mjs'
+import './series.test.mjs'
 import './filter-flow.test.mjs'
 import './prompt-store.test.mjs'
 import './png-strip.test.mjs'
@@ -26,6 +27,7 @@ test('Studio: warm brand, empty canvas, no seed plates and no fixed layers', () 
   assert.doesNotMatch(all, /#(?:e27a62|dc5f4a|f0856e)|atelier|data-icon="flower"|background-attachment:\s*fixed|\uFFFD/i)
   assert.match(read('twilight.svg'),/^<svg [^>]*\/>\s*$/)
   assert.doesNotMatch(all,/artist-plates\.svg|<select\b|createElement\(['"]select['"]\)|#(?:F6F6F7|EFEFF2|09090B|121216|1B1B21)/i)
+  assert.doesNotMatch(all,/(?<!\d)4[×x]|\bup4\b|priceReview|生成条件已变/i)
   assert.match(read('index.html'),/name="theme-color" content="#F7F4EE"/)
   assert.match(read('style.css'),/linear-gradient\(115deg, #B9803B, #9A6529\)/)
   assert.match(read('style.css'),/stroke:currentColor; stroke-width:1\.5;/)
@@ -57,9 +59,8 @@ test('Tag weights: standard and numeric syntax', () => {
   assert.equal(adjust('1.2::bloom::', -1), '1.1::bloom::')
 })
 
-// Real decodable, compressible portrait with a transparent margin and NovelAI metadata.
-function portrait() {
-  const width = 832, height = 1216
+// Generated fixtures are opaque and have no metadata, so the app must archive the submitted seed.
+function imagePng(width,height,margin = 0,red = 85) {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width)
   header.writeUInt32BE(height, 4)
@@ -67,14 +68,15 @@ function portrait() {
   const pixels = Buffer.alloc(height * (1 + width * 4))
   for (let y = 0; y < height; y++) {
     const start = y * (width * 4 + 1) + 1
-    pixels.fill(Buffer.from([85,126,223,255]),start + 256,start + width * 4 - 256)
+    pixels.fill(Buffer.from([red,126,223,255]),start + margin * 4,start + (width - margin) * 4)
   }
   return Buffer.concat([
     Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),
-    chunk('tEXt',Buffer.from('Comment\0{"prompt":"lake, masterpiece","uc":"fog","seed":42}')),
+    ...(margin ? [chunk('tEXt',Buffer.from('Comment\0{"prompt":"lake, masterpiece","uc":"fog","seed":42}'))] : []),
     chunk('IDAT',deflateSync(pixels)),chunk('IEND',Buffer.alloc(0))
   ])
 }
+const portrait = () => imagePng(832,1216,64)
 
 function installMock(png,archive) {
   const $ = selector => document.querySelector(selector)
@@ -116,7 +118,9 @@ function installMock(png,archive) {
     for (const range of (dialog || document).querySelectorAll('input[type=range]')) {
       if (range.offsetWidth) checkRange(range)
     }
-    for (const item of (dialog || document).querySelectorAll('button,summary')) {
+    const targets = dialog?.id === 'seriesDialog'
+      ? 'button,textarea,input:not([type=checkbox]),label:has([type=checkbox])' : 'button,summary'
+    for (const item of (dialog || document).querySelectorAll(targets)) {
       const r = item.getBoundingClientRect()
       if (!r.width) continue
       // A rail may scroll its contents, but must itself fit inside the viewport.
@@ -139,6 +143,44 @@ function installMock(png,archive) {
       buttons.every(b => b.offsetTop === buttons[0].offsetTop && b.innerText.trim() && b.scrollWidth <= b.clientWidth+1),
       'Quick sizes: seven labelled chips in a single scrolling row')
   }
+  async function checkGenerationControls() {
+    check($('#advanced').open,'Expanded generation controls')
+    if (document.documentElement.lang === 'zh-CN') check($('#stepsLabel').innerText === '步数 (1–50)','Explicit step label')
+    const steps = $('#steps'), original = steps.value
+    const buttons = [...document.querySelectorAll('#stepPresets button')]
+    check(steps.min === '1' && steps.max === '50' && buttons.map(b => b.innerText).join() === '23,28,35,50',
+      'Step range and quick choices')
+    for (const button of buttons) {
+      button.click()
+      check(steps.value === button.innerText && button === $('#stepPresets .active[aria-pressed=true]'),'Step preset → input')
+    }
+    input('#steps','31')
+    check(!$('#stepPresets .active') && !$('#stepPresets [aria-pressed=true]'),'Custom step count clears selection')
+    input('#steps',original)
+    check($('#stepPresets .active[aria-pressed=true]')?.innerText === original,'Step input → preset')
+    click('#stepPresets [data-step="50"]')
+    check($('#stepsNotice').offsetHeight && $('#summary').textContent.includes('50'),'Maximum settings and paid notice')
+    await fit('single-generation step controls')
+    const panel = $('#advanced').getBoundingClientRect()
+    for (const item of document.querySelectorAll('#stepPresets,#stepPresets button,#steps,#scale,#seed')) {
+      const box = item.getBoundingClientRect(), style = getComputedStyle(item)
+      check(parseFloat(style.width) >= 44 && parseFloat(style.height) >= 44 && box.left >= panel.left && box.right <= panel.right &&
+        item.scrollWidth <= item.clientWidth && box.left >= 0 && box.right <= innerWidth,
+        '44px target, no clipping: ' + item.outerHTML.slice(0,100) + ' ' + box.width + ' × ' + box.height)
+    }
+    for (const selector of ['#advanced','#costRows','#run','#price','#summary']) {
+      check($(selector).scrollWidth <= $(selector).clientWidth,selector + ' maximum step quote fits')
+    }
+    const seed = $('#seed')
+    seed.scrollIntoView({block:'center',behavior:'instant'})
+    const r = seed.getBoundingClientRect()
+    check(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2) === seed,'Seed input is reachable')
+    const scroller = innerWidth > innerHeight ? $('#workspace') : document.scrollingElement
+    scroller.scrollTop = scroller.scrollHeight
+    check(seed.getBoundingClientRect().bottom <= $('#run').getBoundingClientRect().top,'Seed clears the generation dock')
+    click('#stepPresets [data-step="28"]')
+    check($('#stepsNotice').hidden,'28 steps clears paid step warning')
+  }
   async function fitGallery() {
     await until(() => $('#folder').childElementCount && !$('#tiles').hasAttribute('aria-busy'),'Gallery controls ready')
     check($('#gallerySort').querySelectorAll('[data-sort]').length === 3 &&
@@ -154,6 +196,35 @@ function installMock(png,archive) {
     await until(() => $('#folderManagerDialog').open,'Folder manager opens')
     await fit('folder manager')
     click('#folderManagerDialog [data-close]')
+  }
+  async function fitSeries() {
+    check($('#openSeries').offsetWidth,'Writing shortcut')
+    click('#openSeries')
+    check($('#seriesDialog').open && $('#seriesCount').min === '2' && $('#seriesCount').max === '50' &&
+      [...document.querySelectorAll('#seriesCountPresets button')].map(b => b.dataset.count).join() === '2,4,6,8',
+      'Full series sheet and frame counts')
+    click('#seriesMode [data-mode=novel]')
+    input('#seriesNovel','mountain, sunset\n\nriver, sunrise')
+    click('#seriesSplit')
+    check([...document.querySelectorAll('.series-prompt')].map(field => field.value).join('|') ===
+      'mountain, sunset|river, sunrise','Offline novel splitting ignores blank lines')
+    click('#seriesPreciseToggle')
+    check($('#seriesRefOptions').offsetWidth && $('#seriesRefStrength').valueAsNumber === .6 &&
+      $('#seriesRefFidelity').valueAsNumber === 1,'Reference defaults')
+    await fit('novel, references and manual cards')
+    click('#seriesClear')
+    check(!$('.series-card') && $('#seriesUndo').offsetWidth,'Clear immediately with undo')
+    click('#seriesUndo')
+    check(document.querySelectorAll('.series-card').length === 2,'Undo restores both cards')
+    click('#seriesClear')
+    click('#seriesMode [data-mode=continuous]')
+    click('#seriesPreciseToggle')
+    click('#seriesAdd')
+    check($('#seriesStory').offsetWidth && $('.series-prompt').offsetWidth,'Manual continuous frame')
+    await fit('continuous planning')
+    click('.series-card [data-action=delete]')
+    click('#seriesDialog [data-close]')
+    check(!$('#seriesDialog').open,'Dismiss series sheet')
   }
   const input = (selector,value,kind='input') => {
     $(selector).value = value
@@ -210,6 +281,7 @@ function installMock(png,archive) {
       if (url.endsWith('/subscription')) return reply({
         tier:3,active:true,usage:{isNegative:false},trainingStepsLeft:{fixedTrainingStepsLeft:120,purchasedTrainingSteps:3}
       })
+      if (url.endsWith('/augment-image')) return reply(archive)
       if (url.endsWith('/generate-image')) {
         calls.last = JSON.parse(body)
         return reply(archive)
@@ -250,7 +322,7 @@ function installMock(png,archive) {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  Object.assign(window, { $,click,check,input,until,idle,attach,calls,fit,readIDB,settle,pillAligned,checkRange,checkQuickRail,fitGallery })
+  Object.assign(window, { $,click,check,input,until,idle,attach,calls,fit,readIDB,settle,pillAligned,checkRange,checkQuickRail,fitGallery,fitSeries,checkGenerationControls })
   const previous = location.search === '?case=legacy-v2'
   if (previous) {
     localStorage.currentImageId = ''
@@ -429,7 +501,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.144','Android version')
+  check($('.brand').title === brand + ' · 2.0.145','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -440,6 +512,7 @@ async function setup(lang,theme,first,mode) {
   check(face.offsetHeight === 30 && $('#apiShortcut').offsetHeight >= 40 &&
     ['.bar','#balance','#theme','#settings','#openGuide'].every(s => Math.abs(mid($(s))-mid(face)) < 1),'API pill and utility alignment')
   check(!$('#cover').hidden && $('#preview').classList.contains('empty') && !$('#exportBar').offsetHeight,'Empty preview')
+  check(getComputedStyle($('#preview')).backgroundImage.includes('radial-gradient'),'Empty gradient survives a saved background')
   check($('#caption').textContent.includes('832 × 1216') &&
     $('#model .active').textContent.includes($('#caption').textContent.split(' · ').at(-1)),'Canvas specification')
   check($('#modelBadge').textContent === $('#model .active').textContent.split(' ')[0],'Model badge')
@@ -464,6 +537,7 @@ async function setup(lang,theme,first,mode) {
   click('nav [data-page=studio]')
   click('#seePrompt')
   check($('#write').offsetWidth && !$('#studio').offsetWidth,'Canvas writing jump')
+  await fitSeries()
   click('[data-for=ai]')
   check($('#instruction').offsetHeight >= 100 && $('#badges').children.length===4 && $('#quicktagShortcut').innerText.trim(),
     'Dedicated writing space and four shortcuts')
@@ -664,9 +738,8 @@ async function setup(lang,theme,first,mode) {
   check(dimensions() === '832x1216' && !$('#opusSize.active') && $('#opusSize').offsetWidth,'Opus one-tap reset')
   click('#sampler [data-value=k_euler]')
   click('#noise_schedule [data-value=exponential]')
-  await fit('parameters')
+  await checkGenerationControls()
   await until(() => pillAligned($('#sizeGroup')),'Orientation pill')
-  window.scrollTo(0,document.documentElement.scrollHeight)
   check($('#advanced').getBoundingClientRect().bottom < $('#run').getBoundingClientRect().top,'Settings clear dock')
   input('#steps','30')
   check(!$('#price').textContent.includes(' 0 ') && $('#summary').textContent.includes('30'),'Live step quote')
@@ -771,14 +844,23 @@ async function generateAndEdit() {
   check(Math.abs(center.x - .72) < .02 && Math.abs(center.y - .34) < .02,'Dragged position sent')
   for (const [bg,color] of Object.entries({grid:null,white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',gray:'rgb(181, 181, 181)'})) {
     click('#backgrounds [data-bg=' + bg + ']')
-    const style = getComputedStyle($('#surface'))
-    check(localStorage.background === bg,'Persist background')
-    check(color ? style.backgroundColor === color : style.backgroundImage.includes('gradient'),'Background ' + bg)
+    check(localStorage.background === bg && $('#backgrounds .active').dataset.bg === bg,'Persist background ' + bg)
+    for (const selector of ['#preview','#surface','#fullFrame','#pictureFrame']) {
+      const frame = $(selector), style = getComputedStyle(frame)
+      if (selector !== '#surface') check(frame.dataset.bg === bg,selector + ' background state')
+      check(color ? style.backgroundColor === color && style.backgroundImage === 'none' :
+        style.backgroundImage.includes('conic-gradient'),selector + ' computed background ' + bg)
+    }
+    const bar = getComputedStyle($('#mediaBar'))
+    const theme = document.documentElement.dataset.theme
+    check(bar.backgroundColor === (theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(26, 23, 20)') &&
+      parseFloat(bar.borderTopWidth) >= 1,'Readable media controls on ' + bg)
   }
   check($('#cover').hidden && $('#photo').getBoundingClientRect().bottom <= $('#mediaBar').getBoundingClientRect().top + 1,'Art is unobstructed')
   const media = $('#mediaBar')
   const buttons = [...media.querySelectorAll('button')].filter(button => button.offsetWidth)
-  check($('#mediaBar #quickUpscale').offsetWidth && media.scrollWidth <= media.clientWidth && media.offsetHeight <= 48 &&
+  check($('#mediaBar #quickUpscale').offsetWidth && $('#quickUpscale').innerText === '2×' &&
+    media.scrollWidth <= media.clientWidth && media.offsetHeight <= 48 &&
     buttons.every(button => Math.abs(button.getBoundingClientRect().top - buttons[0].getBoundingClientRect().top) < 1),
     'Inline upscale and single-row media controls')
   await fit('image controls')
@@ -787,14 +869,16 @@ async function generateAndEdit() {
     'Four visible canvas export actions')
   click('#photo')
   await until(() => $('#lightbox').open && $('#pictures img')?.naturalHeight === 1216,'Canvas opens full image')
+  check($('#pictureFrame').offsetHeight && getComputedStyle($('#pictures')).backgroundColor === 'rgba(0, 0, 0, 0)',
+    'Lightbox image layer reveals the selected frame')
   click('#lightbox [data-close]')
   const src = $('#photo').src
   click('#quickUpscale')
-  check($('#upscale').offsetWidth && $('#factor').children.length === 2 && $('#photo').src === src,'Direct upscale')
-  click('#factor [data-value="4"]')
-  check($('#quote').textContent.includes('3328 × 4864') && $('#quote').textContent.includes('5 Anlas'),'4× two-stage quote')
-  click('#factor [data-value="2"]')
-  check($('#quote').textContent.includes('1664 × 2432') && $('#price').textContent.includes('1'),'2× one-stage quote')
+  const card = $('#factor button:only-child[data-value="2"][aria-pressed=true]')
+  check($('#upscale').offsetWidth && card && card.offsetWidth === $('#factor').clientWidth && $('#photo').src === src,
+    'Single full-width upscale card')
+  check(card.innerText.includes('2×') && card.innerText.includes('1664×2432') && card.innerText.includes('1 Anlas') &&
+    $('#quote').textContent.includes('1664 × 2432') && $('#price').textContent.includes('1'),'2× one-call quote')
   click('#backStudio')
   check(document.body.dataset.page === 'studio' && $('#toEdit').offsetWidth,'Exit standalone editing')
   click('#toEdit')
@@ -971,14 +1055,19 @@ async function afterPaint(payload,mode) {
     'No backdrop sampling on gallery cards or controls')
   click('.tile button')
   await fit('detail')
+  check($('#fullFrame').offsetHeight && getComputedStyle($('#full')).backgroundColor === 'rgba(0, 0, 0, 0)',
+    'Detail image reveals the selected frame')
   check(document.querySelectorAll('#detail [data-out]').length === 4 && document.querySelectorAll('#detail [data-clean]').length === 2,
     'Four explicit detail exports')
   click('#full')
   await until(() => $('#lightbox').open && $('#pictures img')?.naturalHeight === 1216,'Gallery opens full image')
   click('#lightbox [data-close]')
   check($('#detail').open,'Return to detail after viewing')
+  check($('#detailUpscale').innerText === {'zh-CN':'2× 放大',en:'2× Upscale',ja:'2× 拡大'}[document.documentElement.lang],
+    'Translated detail shortcut')
   click('#detailUpscale')
-  check(!$('#detail').open && $('#upscale').offsetWidth && $('#quote').textContent.startsWith('832×1216'),'Detail → upscale')
+  check(!$('#detail').open && $('#upscale').offsetWidth && $('#quote').textContent.startsWith('832×1216') &&
+    $('#quote').textContent.includes('1664 × 2432') && $('#factor small').textContent.includes('1 Anlas'),'Detail → 2×')
   click('nav [data-page=gallery]')
   click('.tile button')
   click('#favorite')
@@ -1703,7 +1792,8 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       click('#toastUndo')
       check(saved === localStorage.draft && $('#instruction').value === 'autumn','Undo restores draft from write tab')
       click('nav [data-page=gallery]')
-      await until(() => $('.tile .tile-delete'),'Gallery quick delete ready')
+      // Exercise the displayed thumbnail, not a lazy request still starting as its URL is revoked.
+      await until(() => $('.tile .tile-delete') && $('.tile img').naturalWidth,'Gallery quick delete ready')
       const beforeDelete = $('#tiles').childElementCount
       click('.tile .tile-delete')
       await until(() => $('#tiles').childElementCount === beforeDelete - 1 && !$('#toast').hidden && $('#toastUndo'),'Quick delete removes immediately with undo')
@@ -1736,6 +1826,8 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       const row = await getImage(id)
       check(row.folder === 'Aster' && row.title.includes('Aster、Fern') && $('#folder [data-value=Aster] small').textContent === '2',
         'Multi-character title and one folder')
+      await until(() => [...document.querySelectorAll('.tile img')].every(img => img.naturalWidth),
+        'Organized thumbnails loaded before pagehide releases their blob URLs')
       localStorage.nai = 'offline'
       const main = {id:'gemini',model:'gemini-2.5-flash',baseUrl:'https://generativelanguage.googleapis.com/v1beta',
         key:'gemini-demo',protocol:'gemini'}
@@ -1824,6 +1916,464 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
   })
 })
 
+test('Chrome: delayed AI across tabs, single paid generation, cancellation and 2× editing', async t => {
+  function arrange(double) {
+    localStorage.nai = 'offline'
+    localStorage.provider = JSON.stringify({id:'openai',protocol:'openai',model:'demo',
+      baseUrl:'https://api.openai.com/v1',key:'ai-offline'})
+    const respond = ShangAndroid.httpRequest
+    calls.images = []
+    calls.tools = []
+    ShangAndroid.httpRequest = (id,json) => {
+      const {url,body} = JSON.parse(json)
+      const reply = body => window.__shangHttpCallback(id,JSON.stringify({status:200,body}))
+      if (url.endsWith('/chat/completions')) {
+        calls.answer = (prompt,count) => {
+          const characters = Array.from({length:count},(_,i) => ({prompt:'scarf '+i,negative:'hat'}))
+          const content = JSON.stringify({prompt,negative:'rain',characters})
+          calls.answer = null
+          reply(JSON.stringify({choices:[{message:{content}}]}))
+        }
+        return
+      }
+      if (url.endsWith('/generate-image')) {
+        calls.images.push(JSON.parse(body))
+        if (calls.hold) {
+          check(!calls.release,'Only one image request in flight')
+          calls.release = (status = 200) => {
+            calls.release = null
+            if (status === 200) respond(id,json)
+            else window.__shangHttpCallback(id,JSON.stringify({status,body:'{}'}))
+          }
+          return
+        }
+      }
+      if (url.endsWith('/upscale') || url.endsWith('/augment-image')) {
+        calls.tools.push(new URL(url).pathname)
+        if (url.endsWith('/upscale')) return reply(double)
+      }
+      respond(id,json)
+    }
+  }
+  async function checkAuto() {
+    await until(() => $('#balance span').textContent === '123','Offline Opus balance')
+    click('nav [data-page=params]')
+    click('#model [data-value=nai-diffusion-4-5-full]')
+    for (const page of ['gallery','params','studio','edit','palette']) {
+      const before = calls.images.length, src = $('#photo').src, id = localStorage.currentImageId
+      click('nav [data-page=write]')
+      click('[data-for=ai]')
+      input('#instruction','draw '+page)
+      const auto = page === 'params' || page === 'edit'
+      if ($('#autoRun').checked !== auto) click('#autoRun')
+      click(auto ? '[data-ai=write]' : '#run')
+      await until(() => calls.answer,'Writing request held for '+page)
+      if (page === 'params') input('#instruction','another description')
+      click('nav [data-page='+(page === 'edit' ? 'studio' : page)+']')
+      if (page === 'params') click('#stepPresets [data-step="50"]')
+      if (page === 'edit') {
+        click('#toEdit')
+        input('#editPrompt','do not send')
+      }
+      check(document.body.dataset.page === page && !$('#cancel').hidden,'Changed tab while AI pending: '+page)
+      calls.answer('coast '+page,page === 'palette' ? 7 : 1)
+      await idle()
+      const request = calls.images.at(-1)
+      check(calls.images.length === before + 1 && request.action === 'generate' && request.input === 'coast '+page &&
+        !request.parameters.image && request.parameters.steps === (page === 'gallery' ? 28 : 50),
+        'Exactly one text-to-image submission after switch to '+page)
+      if (page === 'palette') check(request.model === 'nai-diffusion-5-full' &&
+        request.parameters.v4_prompt.caption.char_captions.length === 7,'Seven roles automatically switch to V5')
+      await $('#photo').decode()
+      check(document.body.dataset.page === 'studio' && $('#photo').offsetHeight && $('#photo').naturalHeight === 1216 &&
+        $('#photo').src !== src && localStorage.currentImageId !== id && $('#aiLiveStatus').dataset.state === 'done',
+        'New image replaces canvas after '+page)
+      click('nav [data-page=gallery]')
+      await until(() => $('.tile')?.dataset.id === localStorage.currentImageId,'New image is immediately in gallery')
+    }
+  }
+  async function checkSingle() {
+    const {listImages} = await import('./gallery-store.js')
+    const {generationQuote} = await import('./novelai-client.js')
+    click('nav [data-page=write]')
+    click('#newPrompt')
+    click('[data-for=positive]')
+    input('#prompt','ocean')
+    click('nav [data-page=params]')
+    click('#stepPresets [data-step="50"]')
+    input('#seed','100')
+    const {cost} = generationQuote({width:832,height:1216,model:$('#model').value,steps:50},JSON.parse(localStorage.naiAccount))
+    check(cost > 0 && $('#priceDetail').textContent.includes('超过 28 步'),'Paid step warning')
+    for (const selector of ['#price','#priceDetail','#summary','#seeParams','#costRows']) {
+      check($(selector).textContent.includes(cost+' 点'),selector+' shows single image cost '+cost)
+    }
+    calls.hold = true
+    const previous = (await listImages()).length, start = calls.images.length
+    click('#run')
+    await until(() => calls.release,'Single image requested')
+    click('#taskAlertStop')
+    await idle()
+    calls.release() // A late response after cancellation must not be archived.
+    check(calls.cancel === 1 && $('#aiLiveStatus').dataset.state === 'stopped' &&
+      (await listImages()).length === previous,'Single stop aborts the in-flight image')
+    click('#run')
+    await until(() => calls.release,'New single image request')
+    calls.release(402)
+    await idle()
+    check($('#aiLiveStatus').dataset.state === 'error' && calls.images.length === start+2,'No automatic payment retry')
+    calls.hold = false
+    click('#retryTask')
+    await idle()
+    const rows = await listImages()
+    check(calls.images.length === start+3 && calls.images.slice(start).every(({parameters:p}) =>
+      p.seed === 100 && p.n_samples === 1 && p.steps === 50),'One explicit retry, fixed seed and 50 steps')
+    check($('#taskAlert').dataset.state === 'done' && rows.length === previous+1 && rows[0].params.seed === 100 &&
+      String(rows[0].id) === localStorage.currentImageId,'One completed image saved and shown')
+    click('#toEdit')
+    click('[data-tool=inpaint]')
+    $('#mask').getContext('2d').fillRect(0,0,30,30)
+    click('#run')
+    await idle()
+    check(calls.images.length === start+4 && calls.images.at(-1).parameters.mask,'Single inpaint with mask')
+    click('[data-tool=director]')
+    click('#directorType [data-value=sketch]')
+    click('#run')
+    await idle()
+    click('#quickUpscale')
+    click('#run')
+    await idle()
+    await $('#photo').decode()
+    check(calls.tools.join() === '/ai/augment-image,/ai/upscale' && $('#photo').naturalWidth === 1664 &&
+      $('#photo').naturalHeight === 2432,'Director and 2× each run just once')
+  }
+  const png = imagePng(832,1216)
+  const archive = image => zip([['output.png',8,image]]).toString('base64')
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:
+      '(' + installMock + ')("' + png.toString('base64') + '","' + archive(png) + '");(' + arrange + ')("' +
+      archive(imagePng(1664,2432)) + '")'})
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:720,mobile:true,deviceScaleFactor:1})
+    await send('Page.navigate',{url})
+    for (let i=0;i<150 && !await evalJS('document.body?.dataset.ready');i++) await sleep(20)
+    assert.deepEqual(errors,[])
+    await evalJS('(' + checkAuto + ')()')
+    assert.deepEqual(errors,[])
+    t.diagnostic('AI → image after gallery/settings/canvas/edit/inspiration switches; seven-role V5 promotion')
+    await evalJS('(' + checkSingle + ')()')
+    assert.deepEqual(errors,[])
+    t.diagnostic('50 steps, stop during a single request, explicit retry; single inpaint, director and upscale jobs')
+  })
+})
+
+test('Chrome: AI storyboard, precise sources, stop after current frame and resume without double billing', async t => {
+  function arrange(archives) {
+    localStorage.nai = 'offline'
+    localStorage.provider = JSON.stringify({id:'openai',protocol:'openai',model:'gpt-5',effort:'low',
+      baseUrl:'https://api.openai.com/v1',key:'ai-offline'})
+    const respond = ShangAndroid.httpRequest
+    calls.images = []
+    ShangAndroid.httpRequest = (id,json) => {
+      const {url,body} = JSON.parse(json)
+      const reply = (status,body) => window.__shangHttpCallback(id,JSON.stringify({status,body}))
+      if (url.endsWith('/chat/completions')) {
+        calls.plan = JSON.parse(body)
+        calls.answer = content => {
+          calls.answer = null
+          reply(200,JSON.stringify({choices:[{message:{content}}]}))
+        }
+      } else if (url.endsWith('/generate-image')) {
+        check(!calls.release,'Only one frame in flight')
+        calls.images.push(JSON.parse(body))
+        calls.release = (index,status = 200) => {
+          calls.release = null
+          reply(status,status === 200 ? archives[index] : '{}')
+        }
+      } else respond(id,json)
+    }
+  }
+  async function plan() {
+    await until(() => $('#balance span').textContent === '123','Opus subscription')
+    input('#seed','100')
+    input('#prompt','artist:keel, red ribbon, 1.5::mist::')
+    input('#undesired','{hail}')
+    click('#addChar')
+    input('#people [data-field=prompt] > input','[silver_hair]')
+    input('#people [data-field=negative] > input','-2::glasses::')
+    click('#sendFilter')
+    click('#filterSettings')
+    input('#rule-scenePositive','mist')
+    input('#rule-characterNegative','glasses')
+    click('[data-scope=draft]')
+    input('#rule-sceneNegative','hail')
+    input('#rule-characterPositive','silver hair')
+    click('#filterSheet [data-close]')
+    attach('#refImage')
+    await until(() => $('#refCost').textContent.startsWith('+5'),'Attach paid main draft reference')
+    click('nav [data-page=write]')
+    click('#openSeries')
+    check($('#seriesDialog').open && $('#seriesStyleLock').checked && $('#seriesInherit').checked &&
+      !$('#seriesAttach').checked && !$('#seriesPreciseToggle').checked && $('#seriesRefOptions').hidden,
+      'Style and character inheritance on; both reference modes off')
+    click('#seriesImportStyle')
+    check($('#seriesStyle').value.includes('artist:keel'),'Extract current artist')
+    click('#seriesStyleLock')
+    click('#seriesStyleLock')
+    input('#seriesStyle','artist:keel, watercolor')
+    input('#seriesStory','渡口出发，驶过桥下，穿过 mist 抵达港口')
+    input('#seriesCount','3')
+    click('#seriesPlan')
+    await until(() => calls.answer,'AI planning requested')
+    check(calls.plan.model === 'gpt-5' && calls.plan.reasoning_effort === 'low' &&
+      typeof calls.plan.messages[1].content === 'string' && calls.plan.messages[1].content.includes('渡口') &&
+      ['#aiLiveStatus','#taskAlert'].every(s => $(s).dataset.state === 'running'),'Current text-only AI settings and live progress')
+    check(!/mist|hail|silver_hair|glasses/.test(JSON.stringify(calls.plan)) &&
+      calls.plan.messages[1].content.includes('red ribbon'),'Filter all four regions plus story before AI planning')
+    const frames = [
+      {title:'启程',scene:'渡口远景',prompt:'ferry, wide shot',negative:'fog'},
+      {title:'过桥',scene:'桥下仰视',prompt:'bridge, from below',characters:[{prompt:'blue eyes',negative:'hat'}]},
+      {title:'抵达',scene:'港口俯瞰',prompt:'harbor, aerial view, watercolor'}
+    ]
+    calls.answer('```json\n' + JSON.stringify(frames) + '\n```')
+    await idle()
+    const cards = [...document.querySelectorAll('.series-card')]
+    check(cards.length === 3 && cards.every((card,i) => card.offsetWidth && card.innerText.includes(frames[i].title) &&
+      card.innerText.includes(frames[i].scene) && card.querySelector('.series-prompt').value.includes(frames[i].prompt.split(',')[0]) &&
+      card.querySelector('.series-prompt').value.includes('1.5::mist::')),
+      'Three editable, distinct AI shots')
+    click('#taskAlertClose')
+    input('.series-card:nth-child(2) .series-prompt','stone arch, low angle')
+    input('.series-card:nth-child(2) .series-negative','glare')
+    check($('#seriesQuote').textContent.includes('预计 0 点'),'Main draft reference excluded from default quote')
+    click('#seriesPreciseToggle')
+    click('#seriesRefSource [data-source=canvas]')
+    check($('#seriesStart').disabled && $('#seriesDialog').innerText.includes('画布'),'No canvas: do not allow generation')
+    click('#seriesRefSource [data-source=initial]')
+    check($('#seriesRefType .active').dataset.type === 'character&style','Default precise type')
+    check(!calls.images.length,'Planning and edits never start a paid request')
+  }
+  async function run(mode) {
+    const {listImages,getImageBlob} = await import('./gallery-store.js')
+    const {readPngMeta} = await import('./png-meta.js')
+    const {prepareGeneration} = await import('./novelai-client.js')
+    const stored = () => JSON.parse(localStorage.seriesDraft)
+    const before = await listImages(), start = calls.images.length
+    if (mode === 'off') click('#seriesPreciseToggle')
+    else click('#seriesRefSource [data-source='+mode+']')
+    const cost = mode === 'off' ? 0 : mode === 'canvas' ? 15 : 10
+    for (const s of ['#seriesQuote','#seriesStart']) {
+      const text = $(s).innerText
+      check(text.includes('3 张') && text.includes('预计 '+cost+' 点') && (!cost || text.includes('+'+cost+' 点')),
+        mode+' total on '+s+': '+text)
+    }
+    check($('#seriesBalance').innerText.includes(String(123-cost)),'Predicted balance for '+mode)
+    click('#seriesStart')
+    for (let i=0;i<3;i++) {
+      await until(() => calls.release,mode+' request '+(i+1))
+      const progress = '第 '+(i+1)+' / 3 张'
+      for (const s of ['#taskAlert','#seriesStatus']) {
+        check($(s).offsetWidth && $(s).innerText.includes(progress),s+' live progress '+progress)
+      }
+      if (mode === 'initial' && i === 0) {
+        check($('#seriesStop').offsetWidth && $('#seriesStop').innerText.includes('停止后续'),'Visible stop control')
+        click('#seriesStop')
+        calls.release(i)
+        await idle()
+        const first = (await listImages())[0]
+        check(calls.images.length === 1 && calls.cancel === 0 && stored().cards[0].imageId === first.id &&
+          stored().cards[0].status === 'done','Stop after saving this frame, not mid-payment')
+        click('#seriesDialog [data-close]')
+        click('#openSeriesCanvas')
+        check($('#seriesStart').innerText.includes('继续剩余') && $('#seriesStart').innerText.includes('第 2 张') &&
+          $('#openSeriesCanvas').textContent.includes('3'),'Resume from frame two after reopening')
+        click('#seriesStart')
+      } else calls.release(i)
+    }
+    await idle()
+    const sent = calls.images.slice(start), rows = await listImages()
+    const shots = rows.slice(0,3).reverse()
+    check(sent.length === 3 && new Set(sent.map(r => r.input)).size === 3 &&
+      sent.map(r => r.parameters.seed).join() === '100,101,102','Three distinct requests and incremental seeds')
+    check(rows.length === before.length+3 && stored().preciseRefMode === mode &&
+      stored().cards.every((card,i) => card.status === 'done' && card.imageId === shots[i].id) &&
+      !/blob:|data:image|iVBORw0KGgo/.test(localStorage.seriesDraft),'Persist gallery IDs only, no PNGs')
+    check(sent[0].parameters.negative_prompt.includes('fog') && sent[1].parameters.negative_prompt.includes('glare') &&
+      sent[1].parameters.v4_prompt.caption.char_captions[0].char_caption.includes('blue eyes'),'Frame negatives and cast')
+    const referenceBytes = async row => {
+      // Compare the exact privacy-stripped, aspect-bucketed PNG required by the API, not a metadata-bearing original.
+      const reference = {image:await getImageBlob(row.id),type:'character&style',strength:.6,fidelity:1}
+      const {parameters} = await prepareGeneration({...row.params,reference})
+      return parameters.director_reference_images[0]
+    }
+    const refs = mode === 'canvas' ? [await referenceBytes(before[0])] : []
+    if (mode === 'initial' || mode === 'previous') {
+      refs.push(await referenceBytes(shots[0]),await referenceBytes(shots[1]))
+      check(refs[0] !== refs[1],'Fixtures produce distinct normalized reference PNGs')
+    }
+    for (const [i,{input,parameters:p}] of sent.entries()) {
+      check(input.includes(['ferry','stone arch','harbor'][i]) && input.includes('red ribbon') &&
+        ['artist:keel','watercolor'].every(tag => input.split(tag).length === 2),'Locked style once and edited shot '+i)
+      check(input.includes('1.5::mist::') && p.negative_prompt.includes('{hail}') &&
+        p.v4_prompt.caption.char_captions[0].char_caption.includes('[silver_hair]') &&
+        p.v4_negative_prompt.caption.char_captions[0].char_caption.includes('-2::glasses::'),
+        'Four-region weighted restoration on frame '+i)
+      const expected = mode === 'canvas' ? refs[0] : i ? refs[mode === 'initial' ? 0 : i-1] : undefined
+      if (!expected) check(!p.director_reference_images && !p.reference_image_multiple,'No draft reference on '+mode+' '+i)
+      else check(p.director_reference_images.length === 1 && p.director_reference_images[0] === expected &&
+        p.director_reference_descriptions[0].caption.base_caption === 'character&style' &&
+        p.director_reference_strength_values[0] === .6 && p.director_reference_secondary_strength_values[0] === 0,
+        'Exact '+mode+' reference bytes and controls on frame '+i)
+      const meta = await readPngMeta(await getImageBlob(shots[i].id))
+      check(meta.seed === p.seed && meta.prompt === input && meta.negative === p.negative_prompt &&
+        shots[i].title.includes((i+1)+'/3'),'Gallery title and PNG metadata for frame '+i)
+    }
+    await $('#photo').decode()
+    check(String(shots[2].id) === localStorage.currentImageId && $('#photo').naturalHeight === 1216 &&
+      $('#refCost').textContent.startsWith('+5'),'Latest canvas, main draft reference untouched')
+    await until(() => [...document.querySelectorAll('.series-card[data-state=done] img')].filter(img => img.naturalWidth).length === 3,
+      'Three completed thumbnails')
+    check($('#taskAlert').offsetWidth && $('#taskAlert').dataset.state === 'done' &&
+      $('#taskAlert').innerText.includes('连续出图已完成 · 共 3 张') && $('#seriesStart').innerText.includes('重新再跑') &&
+      ['#taskAlertView','#taskAlertClose','#taskAlertMute'].every(s => $(s).offsetWidth),'Visible completion and explicit rerun')
+    click('#taskAlertClose')
+  }
+  async function manualRetry() {
+    const {listImages} = await import('./gallery-store.js')
+    click('#openSeriesCanvas')
+    const completed = JSON.stringify(JSON.parse(localStorage.seriesDraft).cards)
+    for (const attach of [false,true]) {
+      if (attach) click('#seriesAttach')
+      click('#seriesPlan')
+      await until(() => calls.answer,'Plan with a canvas available')
+      const content = calls.plan.messages[1].content
+      check(attach ? content[1].image_url.url.startsWith('data:image/jpeg;') : typeof content === 'string',
+        'Send a canvas JPEG only after explicit opt-in')
+      calls.answer('Sorry, I cannot help with this request.')
+      await idle()
+      check(completed === JSON.stringify(JSON.parse(localStorage.seriesDraft).cards),'Refusal preserves completed frames')
+      click('#taskAlertClose')
+    }
+    input('#seed','')
+    click('#seriesClear')
+    input('#seriesStory','market, street level\nfield, high angle')
+    click('#seriesSplit')
+    click('.series-card [data-action=down]')
+    check($('.series-prompt').value.startsWith('field'),'Manual reorder')
+    click('#seriesStart')
+    await until(() => calls.release,'Manual first frame')
+    calls.release(0)
+    await until(() => calls.release,'Manual second frame')
+    calls.release(1,402)
+    await idle()
+    check(calls.images.length === 2 && $('#seriesStart').innerText.includes('继续剩余') &&
+      $('.series-card[data-state=failed]') && (await listImages()).length === 13,'Failed payment preserves first frame, no automatic retry')
+    click('#seriesStart')
+    await until(() => calls.release,'Retry outstanding frame')
+    calls.release(1)
+    await idle()
+    check(calls.images.length === 3 && calls.images[0].input.includes('field') &&
+      calls.images[1].input === calls.images[2].input && calls.images[0].parameters.seed !== calls.images[1].parameters.seed &&
+      (await listImages()).length === 14,'Random seeds; only failed frame resubmitted')
+    click('#taskAlertClose')
+    click('.series-card [data-action=rerun]')
+    await until(() => calls.release,'Individual rerun')
+    calls.release(2)
+    await idle()
+    check(calls.images.length === 4 && calls.images[3].input === calls.images[0].input &&
+      (await listImages()).length === 15,'Individual rerun archives just the selected frame')
+  }
+  const png = imagePng(832,1216)
+  const archives = [32,128,224].map(red => zip([['output.png',8,imagePng(832,1216,0,red)]]).toString('base64'))
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + installMock + ')("' + png.toString('base64') +
+      '");(' + arrange + ')(' + JSON.stringify(archives) + ')'})
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:720,mobile:true,deviceScaleFactor:1})
+    const load = async query => {
+      await send('Page.navigate',{url:url+query})
+      for (let i=0;i<150 && !await evalJS('location.search === "'+query+'" && document.body?.dataset.ready');i++) await sleep(20)
+      assert.deepEqual(errors,[])
+    }
+    await load('?plan')
+    await evalJS('(' + plan + ')()')
+    for (const mode of ['initial','previous','canvas','off']) {
+      await evalJS('(' + run + ')("' + mode + '")')
+      assert.deepEqual(errors,[],mode)
+      t.diagnostic(mode+': 3 unique submissions, exact reference PNGs, metadata, thumbnails and latest canvas')
+    }
+    await load('?restore')
+    await evalJS(`(async () => {
+      click('#openSeriesCanvas')
+      await until(() => document.querySelectorAll('.series-card[data-state=done]').length === 3,'Reload completed storyboard')
+      check($('.series-card:nth-child(2) .series-prompt').value === 'stone arch, low angle' &&
+        !$('#seriesPreciseToggle').checked && !calls.images.length,'Edits restored without restarting a paid task')
+      click('#seriesDialog [data-close]')
+      click('nav [data-page=gallery]')
+      await until(() => document.querySelectorAll('.tile').length === 12 &&
+        $('.tile').dataset.id === localStorage.currentImageId,'All twelve completed frames in gallery, newest first')
+      click('nav [data-page=studio]')
+    })()`)
+    await evalJS('(' + manualRetry + ')()')
+    t.diagnostic('Reload, opt-in planning JPEG, refusal, manual reorder, interrupted payment, single-frame rerun')
+    const anchor = await evalJS(`(async () => {
+      click('#taskAlertView')
+      click('#seriesMode [data-mode=novel]')
+      input('#seriesNovel','风掠过芦苇。船驶向星空。')
+      input('#seriesGuide','从近景切换到远景')
+      click('#seriesAutoCount')
+      click('#seriesAttach')
+      click('#seriesPlan')
+      await until(() => calls.answer,'Novel request')
+      const text = calls.plan.messages[1].content
+      check(text.includes('芦苇') && text.includes('切换到远景') && $('#seriesCount').disabled,'Novel guidance and automatic count')
+      calls.answer(JSON.stringify({reason:'两个时间点',frames:['reeds, close-up','boat, stars, wide shot']}))
+      await idle()
+      check($('#seriesReason').innerText.includes('两个时间点') && document.querySelectorAll('.series-card').length === 2,'Automatic count reason')
+      click('#taskAlertClose')
+      click('#seriesPreciseToggle')
+      click('#seriesRefSource [data-source=canvas]')
+      click('#seriesRefType [data-type=style]')
+      input('#seriesRefStrength','0.4')
+      input('#seriesRefFidelity','0.75')
+      const id = Number(localStorage.currentImageId)
+      click('#seriesStart')
+      await until(() => calls.release,'First canvas shot')
+      click('#taskAlertStop')
+      calls.release(0)
+      await idle()
+      const saved = JSON.parse(localStorage.seriesDraft)
+      check(saved.cards[0].status === 'done' && saved.cards[1].status === 'pending' &&
+        saved.checkpoint.canvasId === id && Number(localStorage.currentImageId) !== id,'Pin original canvas before reload')
+      return id
+    })()`)
+    await load('?checkpoint')
+    await evalJS(`(async () => {
+      const {getImage,getImageBlob} = await import('./gallery-store.js')
+      const {prepareGeneration} = await import('./novelai-client.js')
+      const original = await getImage(${anchor})
+      click('#openSeriesCanvas')
+      click('#seriesRefSource [data-source=canvas]')
+      check(!calls.images.length && $('#seriesStart').innerText.includes('第 2 张') &&
+        $('#seriesQuote').innerText.includes('预计 5 点'),'Resume cost covers only the remaining frame')
+      click('#seriesStart')
+      await until(() => calls.release,'Resume after reload')
+      const p = calls.images[0].parameters
+      const reference = {image:await getImageBlob(original.id),type:'style',strength:.4,fidelity:.75}
+      const expected = await prepareGeneration({...original.params,reference})
+      check(p.director_reference_images[0] === expected.parameters.director_reference_images[0] &&
+        p.director_reference_descriptions[0].caption.base_caption === 'style' &&
+        p.director_reference_strength_values[0] === .4 && p.director_reference_secondary_strength_values[0] === .25,
+        'Reload uses original canvas, chosen type and slider values')
+      calls.release(1)
+      await idle()
+      check(calls.images.length === 1 && !JSON.parse(localStorage.seriesDraft).checkpoint,'Checkpoint cleared only after completion')
+      click('#taskAlertView')
+      click('.series-card [data-action=preview]')
+      await until(() => $('#lightbox').open && $('#pictures img').naturalWidth,'Series thumbnail opens lightbox')
+    })()`)
+    t.diagnostic('Novel auto-count and rationale, frozen canvas across restart, type, sliders, reminder and thumbnail preview')
+    assert.deepEqual(errors,[])
+  })
+})
+
 test('Chrome: timeout after AI fill preserves both prompts and cast, direct retry sends only the image', async () => {
   function arrange() {
     localStorage.nai = 'offline'
@@ -1851,11 +2401,13 @@ test('Chrome: timeout after AI fill preserves both prompts and cast, direct retr
     click('nav [data-page=studio]')
     check($('#run span').textContent === 'AI 写词并生成','Canvas CTA uses pending writing request')
     click('#run')
+    click('nav [data-page=gallery]')
     await idle()
     const text = $('#livePhase').textContent
     check($('#aiLiveStatus').dataset.state === 'error' && text.includes('AI 已成功填入提示词，生图时遇到：') &&
       text.includes('连接 image.novelai.net 超时') && text.includes('代理') && !/private|Exception/.test(text),'Actionable timeout')
-    check($('#retryTask').innerText.includes('直接重试生图') && $('#retryTask').offsetWidth,'Direct retry button')
+    check($('#retryTask').innerText.includes('直接重试生图') && $('#retryTask').offsetWidth &&
+      $('#taskAlertRetry').innerText === $('#retryTask').innerText,'Direct retry button')
     const draft = JSON.parse(localStorage.draft)
     check(draft.prompt === 'coast' && draft.negative === 'rain' && draft.characters[0].prompt === 'red scarf' &&
       draft.characters[0].negative === 'hood' && $('#run span').textContent === '生成图片','Save all AI fields before generating')
@@ -2178,6 +2730,7 @@ test('Chrome: rotate the live canvas and draft through both landscape workspaces
     click('#config [data-close]')
     await until(() => $('#write').offsetWidth,'Landscape defaults to writing beside the canvas')
     checkQuickRail()
+    await fitSeries()
     const rect = selector => $(selector).getBoundingClientRect()
     for (const page of ['studio','write','params','palette','gallery','edit']) {
       click(page === 'edit' ? '#toEdit' : 'nav [data-page=' + page + ']')
@@ -2201,6 +2754,7 @@ test('Chrome: rotate the live canvas and draft through both landscape workspaces
         const top = rect('#photo').top
         $('#workspace').scrollTop = 150
         check($('#workspace').scrollTop > 0 && rect('#photo').top === top,'Independent parameter scrolling')
+        await checkGenerationControls()
       }
       if (page === 'gallery') {
         await fitGallery()
@@ -2238,7 +2792,7 @@ test('Chrome: rotate the live canvas and draft through both landscape workspaces
         for (const lang of ['zh-CN','en','ja']) {
           await call(checkLandscape,lang,theme)
           assert.deepEqual(errors,[])
-          t.diagnostic(width + '×' + height + ' · ' + theme + ' · ' + lang + ': two panels, no horizontal overflow')
+          t.diagnostic(width + '×' + height + ' · ' + theme + ' · ' + lang + ': two panels, 44px parameters and series, 0 JS errors, 0 horizontal overflow, 0 native selects')
         }
       }
       await send('Emulation.setSafeAreaInsetsOverride',{insets:{}})
@@ -2334,7 +2888,7 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
           }
           await call(afterPaint,payload,mode)
           assert.deepEqual(errors,[],label)
-          t.diagnostic(label + ': 0 JS errors, 0 horizontal overflow, 0 native selects, 0 brush pointermove rect reads')
+          t.diagnostic(label + ': 44px parameters and series, 0 JS errors, 0 horizontal overflow, 0 native selects, 0 brush pointermove rect reads')
         }
       }
     }

@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -120,8 +121,7 @@ async function connect(socket, url) {
 export async function withChrome(run) {
   const executable = chromePath()
   const server = webServer()
-  const build = join(import.meta.dirname, 'build')
-  await mkdir(build, { recursive: true })
+  const build = realpathSync(tmpdir())
   const profile = await mkdtemp(join(build, 'chrome-'))
   let child, closed, socket
   try {

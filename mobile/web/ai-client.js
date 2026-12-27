@@ -341,7 +341,7 @@ export function modelOptions(config) {
   return selected;
 }
 
-export function buildAIRequest(config, { system, text, jpeg, compact = false }) {
+export function buildAIRequest(config, { system, text, jpeg, compact = false, maxTokens = 2048 }) {
   const { url, model, protocol, base } = endpoint(config);
   const headers = apiHeaders(protocol, config.key, config.headers);
   // The short connection probe and title generator keep their existing token caps.
@@ -352,7 +352,7 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false }) 
   const mode = thinking === 'standard' || thinking === 'pro';
   // Responses and reasoning-only Chat families express explicit on/off via effort.
   const reasoning = level || (thinking === 'on' ? 'medium' : thinking === 'off' ? 'none' : undefined);
-  const limit = compact ? 64 : 2048;
+  const limit = compact ? 64 : maxTokens;
   const detail = compact ? { detail: 'low' } : {};
   const data = jpeg?.split(',')[1];
   let body;
@@ -538,6 +538,10 @@ function promptSections(text) {
 
 const refusal = /(?:\b(?:i|we)\s+(?:can(?:not|['’]t)|won['’]t|must (?:decline|refuse)|(?:have to |will )?(?:decline|refuse))\b|\b(?:(?:this )?(?:request|content|prompt) (?:has been |is )?(?:blocked|denied|refused|not allowed)|as an ai(?: language model)?|sorry|(?:unable|not able) to|against (?:my|our) (?:policy|guidelines)|violates? .*policy)\b|抱歉|对不起|拒绝(?:回答|请求)|不(?:符合|支持)(?:该请求|安全|内容政策)|我(?:无法|不能)|(?:无法|不能|不便|拒绝)(?:为你|为您|提供|帮助|协助|生成|满足|执行|完成|回答|处理|接受|响应)|申し訳|(?:対応|お手伝い|お応え)できません)/i;
 
+export function checkAIRefusal(text) {
+  if (refusal.test(text)) throw new Error(t('aiRefused'));
+}
+
 export function parseAIPromptResult(raw) {
   const text = raw?.content !== undefined || raw?.reasoning_content ? messageText(raw) : answerText(raw);
   const block = text.match(/```(?:json|text)?\s*([\s\S]*?)```/i)?.[1].trim();
@@ -550,7 +554,7 @@ export function parseAIPromptResult(raw) {
       characters: Array.isArray(cast) ? cast.filter(Boolean).map(character) : [],
     };
   } else {
-    if (refusal.test(text)) throw new Error(t('aiRefused'));
+    checkAIRefusal(text);
     result = promptSections(block || text);
   }
   if (!result.prompt && !result.characters.some(c => c.prompt)) throw new Error(t('aiEmpty'));
@@ -570,6 +574,12 @@ async function complete(config, input, signal, received) {
 
 export function testProvider(config, signal) {
   return complete(config, { system: 'Reply only OK.', text: 'Ping', compact: true }, signal);
+}
+
+export async function planSeries(config, { system, text, count, image, signal, received }) {
+  const jpeg = image ? await preview(image, 1280, 0.88) : undefined;
+  const maxTokens = Math.max(2048, count * 320);
+  return complete(config, { system, text, jpeg, maxTokens }, signal, received);
 }
 
 // Re-encode pixels only: neither EXIF nor the PNG's prompt history goes to the AI provider.

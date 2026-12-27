@@ -154,6 +154,7 @@ function groups(text) {
   return pairs
 }
 
+export { leaves as promptTags, render as renderTags }
 function leaves(text) {
   const pairs = groups(text), result = []
   function parse(start, end, wrappers) {

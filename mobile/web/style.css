@@ -7,6 +7,7 @@
   --shade:0 1px 2px rgba(35,29,24,.04), 0 8px 24px -8px rgba(35,29,24,.07);
   --soft:color-mix(in srgb,var(--surface-2) 48%,var(--surface));
   --selected:#FFF1DB; --selected-ink:#754515;
+  --checker:repeating-conic-gradient(#E6DED0 0 25%,#F9F6EF 0 50%);
   --rim:color-mix(in srgb,var(--gold-line) 68%,var(--surface));
   --glow:0 2px 9px -3px color-mix(in srgb,var(--gold-line) 34%,transparent);
   --relief:inset 0 1px 0 #ffffff40,0 3px 9px -5px #70410d40;
@@ -28,6 +29,7 @@
   --line:rgba(235, 212, 180, 0.10); --ink:#F4EFE7; --ink-2:#A89C8E; --ink-3:#72665A;
   --cta:#F3EBE0; --cta-ink:#161310;
   --selected:#382A1D; --selected-ink:#F0C78E;
+  --checker:repeating-conic-gradient(#28221C 0 25%,#373027 0 50%);
   --accent:#D7A764; --tint:rgba(215, 167, 100, 0.15); --gold-line:#AC834E; --danger:#E57A7A;
   --shade:0 1px 2px #0002,0 6px 20px #0002; --glass:rgba(26, 23, 20, 0.88);
 }
@@ -192,12 +194,13 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #badges .active {color:var(--accent)}
 #studio {--frame:calc(clamp(62dvh,100dvh - 328px,64dvh) - 47px)}
 #preview {position:relative; display:grid; grid-template-columns:100%; grid-template-rows:var(--frame) auto; place-items:center; overflow:hidden}
-#preview:not(.empty)[data-bg=white] #surface {background:#fff}
-#preview:not(.empty)[data-bg=black] #surface {background:#000}
-#preview:not(.empty)[data-bg=gray] #surface {background:#b5b5b5}
-#preview:not(.empty)[data-bg=grid] #surface {background:repeating-conic-gradient(#E6DED0 0 25%,#F9F6EF 0 50%) 0/20px 20px}
-[data-theme=dark] #preview:not(.empty)[data-bg=grid] #surface {background:repeating-conic-gradient(#28221C 0 25%,#373027 0 50%) 0/20px 20px}
-#surface {position:relative; grid-area:1/1; width:min(100%,calc(var(--frame) * var(--ratio,1.93548)))}
+#preview:not(.empty)[data-bg=white],#preview:not(.empty)[data-bg=white] #surface,#fullFrame[data-bg=white],#pictureFrame[data-bg=white] {background:#fff}
+#preview:not(.empty)[data-bg=black],#preview:not(.empty)[data-bg=black] #surface,#fullFrame[data-bg=black],#pictureFrame[data-bg=black] {background:#000}
+#preview:not(.empty)[data-bg=gray],#preview:not(.empty)[data-bg=gray] #surface,#fullFrame[data-bg=gray],#pictureFrame[data-bg=gray] {background:#b5b5b5}
+#preview:not(.empty)[data-bg=grid],#preview:not(.empty)[data-bg=grid] #surface,#fullFrame[data-bg=grid],#pictureFrame[data-bg=grid] {background:var(--checker) center/20px 20px}
+/* Leave a visible mat even if the artwork exactly matches the frame ratio. */
+#surface {position:relative; grid-area:1/1; width:min(100% - 16px,calc((var(--frame) - 16px) * var(--ratio,1.93548)))}
+#preview:not(.empty)[data-bg=grid] {background-position:center calc(var(--frame) / 2 - 10px)}
 #preview:not(.empty) #photo {cursor:zoom-in}
 #photo {display:block; width:100%; height:auto; object-fit:contain}
 @keyframes develop {from {transform:scale(.975); opacity:.55} to {transform:scale(1); opacity:1}}
@@ -224,7 +227,7 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #caption {margin-bottom:9px}
 #cover button svg {width:16px}
 #mediaBar {
-  grid-row:2; flex-wrap:nowrap; gap:0; width:100%; background:var(--surface); border-top:1px solid var(--line); color:var(--ink-2)
+  grid-row:2; flex-wrap:nowrap; gap:0; width:100%; background:var(--surface); border-top:1px solid var(--line); color:var(--ink)
 }
 #mediaBar button {min-width:0; padding:0; flex:1; border:none; background:none}
 #mediaBar>button {flex-direction:column; gap:1px}
@@ -232,7 +235,7 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #mediaBar>button svg {width:17px; height:17px}
 #mediaBar #again {color:var(--accent); flex:1.35}
 #mediaBar:not(:lang(zh-CN))>button span {position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden}
-#mediaBar #quickUpscale {flex:0 0 54px; white-space:nowrap}
+#mediaBar #quickUpscale {flex:0 0 44px; white-space:nowrap}
 #quickUpscale b {
   font-size:11px; font-weight:650; color:var(--selected-ink); line-height:26px; padding:0 6px;
   background:var(--tint); border-radius:var(--capsule); box-shadow:inset 0 0 0 1px var(--line);
@@ -414,6 +417,13 @@ details[open]>summary::after {transform:rotate(225deg)}
 #previewActions {margin-top:10px}
 #sendPreview pre {white-space:pre-wrap; overflow-wrap:anywhere; background:var(--field); border-radius:12px; padding:12px; font:13px/1.55 var(--mono)}
 #essentials {gap:10px; margin-top:0}
+.compact-group {display:grid; gap:5px}
+.compact-group label {font-weight:600}
+.compact-group input {width:64px; text-align:center}
+#stepPresets {flex:1}
+#stepPresets button {font-size:14px}
+#stepsNotice {color:var(--accent)}
+.param-inputs {align-items:end}
 #model button {flex-direction:column; gap:4px; padding:9px 3px; font-weight:600; font-size:13px}
 #model small {font-size:10px; font-weight:500; color:inherit}
 #sizeLabel {flex:none}
@@ -427,7 +437,7 @@ details[open]>summary::after {transform:rotate(225deg)}
 .adjust input::-webkit-inner-spin-button {appearance:none}
 #opusSize {font-size:13px; color:var(--accent)}
 #costRows {display:grid; gap:5px; margin-top:8px; font-size:13px}
-#costRows .row:nth-child(3) {border-top:1px solid var(--line); padding-top:8px; color:var(--selected-ink)}
+#costRows .row:nth-last-child(2) {border-top:1px solid var(--line); padding-top:8px; color:var(--selected-ink)}
 #swapSize {color:var(--accent); font-size:22px; padding:0; background:var(--tint)}
 #advanced .row label {flex:1}
 #advanced .seed-field {flex:2.5; display:grid; gap:4px}
@@ -436,19 +446,20 @@ details[open]>summary::after {transform:rotate(225deg)}
 #priceDetail {text-align:center; margin:10px auto; color:var(--accent)}
 #balance.stale span::after {content:' · !'; color:var(--danger)}
 #advanced input {padding-inline:8px}
-#sampler,#noise_schedule,#factor {grid-template-columns:repeat(2,minmax(0,1fr))}
+#sampler,#noise_schedule {grid-template-columns:repeat(2,minmax(0,1fr))}
+#factor {grid-template-columns:1fr}
 #sampler button:last-child {grid-column:1/-1}
 #directorType button {flex-direction:column; font-weight:600; min-height:68px}
 #directorType svg {width:19px; height:19px}
 #emotion button {border-radius:var(--capsule)}
-#factor button {flex-direction:column; gap:5px; padding:12px 4px; min-height:92px}
-#factor strong {font-size:14px}
-#factor span {font:13px var(--mono)}
-#factor small {font-size:11px}
+#factor button {flex-direction:column; gap:6px; padding:14px 8px; border-radius:var(--panel)}
+#factor strong {font-size:15px}
+#factor span {font:14px var(--mono)}
+#factor small {color:inherit}
 #upProgress {color:var(--accent); text-align:center}
 #advanced {margin-top:10px}
 #advanced summary {padding:5px 14px; font-weight:600; font-size:13px}
-#summary {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+#summary {overflow-wrap:anywhere}
 #advanced summary i {color:var(--accent)}
 details .cols {margin-top:8px}
 #painting {padding:12px; margin-top:10px}
@@ -614,7 +625,7 @@ footer::after {
 }
 #run {
   display:flex; margin:0 auto 10px; width:min(calc(100% - 2 * var(--pad)),608px);
-  height:var(--run-height); gap:7px; font-size:16px; position:relative; overflow:hidden;
+  height:var(--run-height); padding-block:0; gap:7px; font-size:16px; position:relative; overflow:hidden;
 }
 #run span {flex:none}
 #price {font-size:12px; color:inherit; font-weight:500; border-radius:16px; padding:4px 9px; background:color-mix(in srgb,currentColor 12%,transparent)}
@@ -696,10 +707,10 @@ dialog .icon {font-size:24px; border-radius:50%}
 #detail #delete {flex:none}
 #folders button {max-width:100%; text-overflow:ellipsis; overflow:hidden; display:block}
 #full,#pictures img {max-width:100%; object-fit:contain; margin:auto}
-#full {width:100%; height:clamp(40dvh,100dvh - 518px,70dvh); background:var(--bg)}
+#full {width:100%; height:clamp(40dvh,100dvh - 518px,70dvh); padding:8px}
 #time {align-self:center; padding:4px 0; color:var(--ink-2); letter-spacing:.04em}
-#pictureFrame {height:calc(100% - 65px); margin-inline:calc(0px - var(--pad))}
-#pictures {height:100%}
+#pictureFrame {height:calc(100% - 61px); margin-inline:calc(0px - var(--pad))}
+#pictures {height:100%; padding:8px}
 #pictures img {max-height:100%; flex:1}
 #config {padding-inline:12px}
 #config::before {position:sticky; top:0; z-index:3}
@@ -966,6 +977,7 @@ body>#quicktagPaste {
 #glance #seeParams {flex:0 0 64%}
 #glance #seePrompt {color:var(--accent)}
 #glance span,#lastSeed {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+#glance #seeParams span {white-space:normal; text-align:left; padding-block:5px}
 #glance svg,#canvasTools svg,#draftTools svg {width:15px; height:15px}
 #canvasTools button {flex:none; color:var(--accent)}
 #lastSeed {margin-left:auto; font:11px var(--mono)}
@@ -1079,6 +1091,11 @@ dialog #taskAlert {top:12px}
   }
   #workspace,#studio {min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; scroll-padding-block:6px}
   #workspace {padding-bottom:10px}
+  #costCard {padding:8px 10px}
+  #costRows {grid-template-columns:1fr 1fr; gap:4px 12px; font-size:12px}
+  #costRows .row:nth-last-child(2) {border:none; padding:0}
+  #costRows b {white-space:nowrap}
+  #priceDetail {margin:5px 0 0}
   #studio,[data-page=edit] #studio {
     margin:0; --frame:max(84px,calc(100dvh - var(--safe-top) - var(--dock) - 154px));
   }

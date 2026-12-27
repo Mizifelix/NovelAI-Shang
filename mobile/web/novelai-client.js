@@ -336,9 +336,17 @@ export async function director(token, blob, options, signal) {
   return options.tool === 'bg-removal' && !options.saveAll ? [await foreground(images)] : images
 }
 
+export const fitsUpscale = (width, height, scale) =>
+  scale === 2 && width * height * 4 <= 64 * MP && Math.max(width, height) * 2 <= 16384
+
+function requireDouble(scale) {
+  if (scale !== 2) throw new RangeError('Upscale: 2× only')
+}
+
 // The service performs one 2× pass per request, with ≤1 MP input. For larger inputs
 // use overlapping tiles, cropping 16 px of context at interior edges before compositing.
 function tiles(width, height) {
+  if (!fitsUpscale(width, height, 2)) throw new RangeError('Upscale output: ≤64 MP, ≤16384 px per side')
   const pad = 16
   let cols = 1, rows = 1
   const extent = (size, count) => Math.ceil(size / count) + Math.min(2, count - 1) * pad
@@ -359,61 +367,50 @@ function tiles(width, height) {
   return result
 }
 
-export const fitsUpscale = (width, height, scale) =>
-  width * height * scale * scale <= 64 * MP && Math.max(width,height) * scale <= 16384
-
 export function upscaleQuote(width, height, scale) {
-  if (![2, 4].includes(scale)) throw new RangeError('Upscale: 2× / 4×')
-  if (!fitsUpscale(width,height,scale)) throw new RangeError('Upscale output: ≤64 MP, ≤16384 px per side')
-  const cost = tiles(width,height).length + (scale === 4 ? tiles(width * 2,height * 2).length : 0)
-  return { width: width * scale, height: height * scale, cost }
+  requireDouble(scale)
+  return { width: width * 2, height: height * 2, cost: tiles(width, height).length }
 }
 
 export async function upscale(token, blob, scale, signal, onProgress) {
+  requireDouble(scale)
   signal?.throwIfAborted()
   const source = await createImageBitmap(blob)
-  const passes = scale === 4 ? 2 : 1
-  async function pass(input, stage) {
-    const {width,height} = input
-    let out
-    try {
+  const { width, height } = source
+  let out
+  try {
+    signal?.throwIfAborted()
+    const parts = tiles(width, height)
+    if (parts.length > 1) out = canvas2d(width * 2, height * 2)
+    for (const [index, part] of parts.entries()) {
+      const { x0, y0, x1, y1, left, top, w, h } = part
       signal?.throwIfAborted()
-      // Reject an oversized final canvas before billing for the first tile.
-      if (stage === 1) upscaleQuote(width,height,scale)
-      const parts = tiles(width,height)
-      if (parts.length > 1) out = canvas2d(width * 2,height * 2)
-      for (const [index,part] of parts.entries()) {
-        const { x0, y0, x1, y1, left, top, w, h } = part
+      onProgress?.({ tile:index + 1, total:parts.length })
+      signal?.throwIfAborted()
+      const ctx = canvas2d(w, h)
+      ctx.drawImage(source, left, top, w, h, 0, 0, w, h)
+      const [result] = await postImages('upscale', token, {
+        image:await encode(ctx), model:'nai-diffusion-5-curated', declared_blur_sigma:0
+      }, signal)
+      signal?.throwIfAborted()
+      const tile = await createImageBitmap(result)
+      try {
         signal?.throwIfAborted()
-        onProgress?.({ stage, passes, tile:index + 1, total:parts.length })
-        signal?.throwIfAborted()
-        const ctx = canvas2d(w,h)
-        ctx.drawImage(input,left,top,w,h,0,0,w,h)
-        const [result] = await postImages('upscale', token, {
-          image:await encode(ctx), model:'nai-diffusion-5-curated', declared_blur_sigma:0
-        }, signal)
-        signal?.throwIfAborted()
-        const tile = await createImageBitmap(result)
-        try {
-          if (tile.width !== 2 * w || tile.height !== 2 * h) throw new Error('Invalid 2× tile size')
-          if (!out) return result
-          const dw = 2 * (x1 - x0), dh = 2 * (y1 - y0)
-          out.drawImage(tile, 2 * (x0 - left), 2 * (y0 - top), dw, dh, 2 * x0, 2 * y0, dw, dh)
-        } finally {
-          tile.close()
-        }
+        if (tile.width !== 2 * w || tile.height !== 2 * h) throw new Error('Invalid 2× tile size')
+        if (!out) return [result]
+        const dw = 2 * (x1 - x0), dh = 2 * (y1 - y0)
+        out.drawImage(tile, 2 * (x0 - left), 2 * (y0 - top), dw, dh, 2 * x0, 2 * y0, dw, dh)
+      } finally {
+        tile.close()
       }
-      return await pngBlob(out)
-    } finally {
-      input.close()
-      if (out) out.canvas.width = 0
     }
+    const result = await pngBlob(out)
+    signal?.throwIfAborted()
+    return [result]
+  } finally {
+    source.close()
+    if (out) out.canvas.width = 0
   }
-  let result = await pass(source,1)
-  signal?.throwIfAborted()
-  if (passes === 2) result = await pass(await createImageBitmap(result),2)
-  signal?.throwIfAborted()
-  return [result]
 }
 
 async function postImages(endpoint, token, payload, signal) {

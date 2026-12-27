@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="artist.css">
   <link rel="stylesheet" href="reference.css">
   <link rel="stylesheet" href="gestures.css">
+  <link rel="stylesheet" href="series-ui.css">
   <script type="module" src="app.js"></script>
 </head>
 <body data-page="studio">
@@ -66,7 +67,7 @@
           <button id="expand" data-tip="expand"><i data-icon="expand"></i><span data-i="zoom"></span></button>
           <button id="toEdit"><i data-icon="palette"></i><span data-i="edit"></span></button>
           <button id="again" data-tip="again"><i data-icon="dice"></i><span data-i="again"></span></button>
-          <button id="quickUpscale" data-tip="toUpscale" hidden><b>2×/4×</b></button>
+          <button id="quickUpscale" data-tip="toUpscale" hidden><b>2×</b></button>
           <div class="row" id="backgrounds">
             <button data-bg="grid" data-tip="grid"><span></span></button>
             <button data-bg="white" data-tip="white"><span></span></button>
@@ -82,6 +83,13 @@
         <button data-out="share" data-i="metaShare"></button>
       </div>
       <button id="viewImported" data-i="viewImported" hidden></button>
+      <div id="canvasTools" class="row">
+        <button id="openSeriesCanvas" aria-haspopup="dialog" aria-controls="seriesDialog"><i data-icon="film"></i><span>连续出图</span></button>
+        <button id="newCanvas"><i data-icon="plus"></i><span data-i="blankCanvas"></span></button>
+        <button id="saveStudioPrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
+        <button class="alert-toggle" data-alert-toggle aria-pressed="true"><i data-icon="bell"></i><span></span></button>
+        <small id="lastSeed"></small>
+      </div>
       <div id="studioQuickSizes" class="row rail" role="group" aria-labelledby="sizeLabel" data-hscroll>
         <button id="quickSwap" data-tip="swapSize">⇄ <span data-i="quickSwap"></span></button>
         <button id="moreSizes"><span data-i="moreSizes"></span> ▾</button>
@@ -91,12 +99,6 @@
         <button id="seePrompt"><i data-icon="pen"></i><span></span></button>
       </div>
       <small id="balanceHint" hidden></small>
-      <div id="canvasTools" class="row">
-        <button id="newCanvas"><i data-icon="plus"></i><span data-i="blankCanvas"></span></button>
-        <button id="saveStudioPrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
-        <button class="alert-toggle" data-alert-toggle aria-pressed="true"><i data-icon="bell"></i><span></span></button>
-        <small id="lastSeed"></small>
-      </div>
     </section>
     <div id="workspace">
     <section id="write" hidden>
@@ -107,6 +109,7 @@
         <button id="refBadge"><i data-icon="bookmark"></i><span></span></button>
       </div>
       <div class="row spread" id="draftTools">
+        <button id="openSeries" aria-haspopup="dialog" aria-controls="seriesDialog"><i data-icon="film"></i><span>连续出图</span></button>
         <button id="newPrompt"><i data-icon="plus"></i><span data-i="newDraft"></span></button>
         <button class="alert-toggle" data-alert-toggle aria-pressed="true"><i data-icon="bell"></i><span></span></button>
         <button id="savePrompt"><i data-icon="bookmark"></i><span data-i="librarySave"></span></button>
@@ -234,19 +237,31 @@
       <details id="advanced" open>
         <summary class="row"><i data-icon="sliders"></i><span id="summary"></span></summary>
         <article class="stack">
-          <div class="row">
-            <label>Steps<input id="steps" type="number" min="1" max="50" value="28"></label>
-            <label>Scale<input id="scale" type="number" min="0" max="10" step="0.1" value="5"></label>
-            <div class="seed-field">
-              <label for="seed">Seed</label>
-              <div class="row"><input id="seed" type="number" min="0" max="4294967295" data-p="random">
-                <button id="randomSeed" data-i="randomSeed"></button></div>
+          <div class="compact-group">
+            <label id="stepsLabel" for="steps" data-i="stepsLabel"></label>
+            <div class="row">
+              <div id="stepPresets" class="seg row" role="group" aria-labelledby="stepsLabel">
+                <button type="button" data-step="23">23</button>
+                <button type="button" data-step="28" class="active">28</button>
+                <button type="button" data-step="35">35</button>
+                <button type="button" data-step="50">50</button>
+              </div>
+              <input id="steps" type="number" inputmode="numeric" min="1" max="50" value="28" required>
             </div>
+            <small id="stepsNotice" data-i="paidSteps" hidden></small>
           </div>
           <strong id="samplerLabel" data-i="sampler"></strong>
           <div id="sampler" role="group" aria-labelledby="samplerLabel" class="choices"></div>
           <strong id="scheduleLabel" data-i="noiseSchedule"></strong>
           <div id="noise_schedule" role="group" aria-labelledby="scheduleLabel" class="choices"></div>
+          <div class="row param-inputs">
+            <label><span data-i="scaleLabel"></span><input id="scale" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="5"></label>
+            <div class="seed-field">
+              <label for="seed" data-i="seedLabel"></label>
+              <div class="row"><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" data-p="random">
+                <button id="randomSeed" data-i="randomSeed"></button></div>
+            </div>
+          </div>
         </article>
       </details>
       <article id="costCard"><strong data-i="costBreakdown"></strong><div id="costRows"></div><p id="priceDetail" role="status"></p></article>
@@ -393,6 +408,120 @@
     </nav>
   </footer>
   <div id="sheetShade" aria-hidden="true"></div>
+  <dialog id="seriesDialog" aria-labelledby="seriesHeading">
+    <div class="row series-head">
+      <i data-icon="film"></i>
+      <h2 id="seriesHeading">连续出图</h2><small>批量不同提示词</small>
+      <button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <div class="series-work">
+      <div class="series-controls">
+        <article class="series-planner">
+          <div id="seriesMode" class="row seg" role="group" aria-label="分镜方式">
+            <button data-mode="continuous" class="active"><i data-icon="film"></i>连续剧情</button>
+            <button data-mode="novel"><i data-icon="text"></i>小说 / 文本拆镜</button>
+          </div>
+          <textarea id="seriesStory" rows="3" aria-label="开场、剧情节点与结局" placeholder="写下开场、剧情节点与结局，或一句话描述想要的场景变化。每行写一条提示词也可直接拆分。"></textarea>
+          <div id="seriesNovelFields" hidden>
+            <textarea id="seriesNovel" rows="7" aria-label="小说与脚本" placeholder="粘贴小说段落、脚本或多行分镜提示词"></textarea>
+            <textarea id="seriesGuide" rows="2" aria-label="画面与镜头指导" placeholder="画面 / 镜头指导（选填）"></textarea>
+          </div>
+          <div class="row spread">
+            <label for="seriesCount">规划张数 <small>2–50 张</small></label>
+            <label class="row">AI 决定张数<input id="seriesAutoCount" type="checkbox"></label>
+          </div>
+          <div class="row series-count">
+            <div id="seriesCountPresets" class="row seg" role="group" aria-label="快捷张数">
+              <button data-count="2">2</button><button data-count="4" class="active">4</button>
+              <button data-count="6">6</button><button data-count="8">8</button>
+            </div>
+            <input id="seriesCount" type="number" inputmode="numeric" min="2" max="50" value="4" required>
+          </div>
+          <button id="seriesPlan"><i data-icon="spark"></i>AI 规划不同提示词</button>
+          <div class="series-manual">
+            <button id="seriesAdd">＋ 手动加一张</button>
+            <button id="seriesSplit">多行直接拆成队列</button>
+          </div>
+        </article>
+        <article class="series-style">
+          <label class="row"><i data-icon="lock"></i><strong>锁定统一画风</strong><input id="seriesStyleLock" type="checkbox" checked></label>
+          <textarea id="seriesStyle" rows="2" aria-label="画风词锚定框" placeholder="统一画风词，如 watercolor, soft shading"></textarea>
+          <div class="row spread">
+            <button id="seriesImportStyle"><i data-icon="brush"></i>带入当前画稿画风</button>
+            <button id="seriesClearStyle">清空</button>
+          </div>
+          <label class="row spread">承接当前角色与基础提示词<input id="seriesInherit" type="checkbox" checked></label>
+          <label class="row spread"><span>AI 规划附带参考图<small>开启才向 AI 发送画布图或画师例图</small></span><input id="seriesAttach" type="checkbox"></label>
+        </article>
+        <article class="series-ref">
+          <label class="row">
+            <i data-icon="image"></i><strong>生图带参考图模式</strong>
+            <small>+5 点/张</small><input id="seriesPreciseToggle" type="checkbox" aria-controls="seriesRefOptions">
+          </label>
+          <p>独立精确参考，不沿用画稿参考图。</p>
+          <div id="seriesRefOptions" hidden>
+            <div id="seriesRefSource" class="row seg" role="group" aria-label="参考来源">
+              <button data-source="initial" class="active">参考首图</button>
+              <button data-source="previous">参考上一张</button>
+              <button data-source="canvas">参考当前画布</button>
+            </div>
+            <p class="series-first-tip">首张不带参考，从第 2 张开始计参考点数。</p>
+            <p class="series-canvas-tip">整组使用开始时的画布图，每张计参考点数。</p>
+            <div id="seriesRefType" class="row seg" role="group" aria-label="参考类型">
+              <button data-type="style">画风</button>
+              <button data-type="character&amp;style" class="active">角色与画风</button>
+              <button data-type="character">角色</button>
+            </div>
+            <label class="row range-label"><span>强度</span><input type="range" id="seriesRefStrength" min="0.1" max="1" step="0.01" value="0.6"><output id="seriesRefStrengthValue">0.60</output></label>
+            <label class="row range-label"><span>保真度</span><input type="range" id="seriesRefFidelity" min="0" max="1" step="0.01" value="1"><output id="seriesRefFidelityValue">1.00</output></label>
+          </div>
+        </article>
+      </div>
+      <div class="series-results">
+        <div class="row series-results-head">
+          <i data-icon="layers"></i><strong>分镜队列</strong><small id="seriesQueueCount">0 张</small>
+        </div>
+        <p id="seriesReason" hidden></p>
+        <div id="seriesQueue"></div>
+        <p class="series-empty">每张使用独立提示词。规划或手动添加后，可逐张编辑、排序与重跑。</p>
+        <div class="row series-queue-actions">
+          <button id="seriesAppend">＋ 添加一张</button>
+          <button id="seriesClear" class="danger">清空队列</button>
+          <button id="seriesUndo" hidden>撤回</button>
+        </div>
+        <article class="series-cost">
+          <strong id="seriesQuote"></strong>
+          <p id="seriesBalance"></p>
+        </article>
+      </div>
+    </div>
+    <div class="series-checkout">
+      <div class="row spread">
+        <p id="seriesStatus" role="status" hidden></p>
+        <button id="seriesStop" hidden>停止后续</button>
+      </div>
+      <button id="seriesStart" class="primary">开始批量生图</button>
+    </div>
+  </dialog>
+  <template id="seriesCardTemplate">
+    <article class="series-card" data-state="pending">
+      <div class="row">
+        <span class="series-number"></span><strong class="series-title"></strong><small class="series-state"></small>
+      </div>
+      <div class="row">
+        <button data-action="preview" aria-label="查看本张出图" hidden><img alt="本张出图"></button>
+        <p class="series-scene"></p>
+      </div>
+      <label>正面提示词<textarea class="series-prompt" rows="3" placeholder="本张独有的场景、动作、表情、镜头…"></textarea></label>
+      <label>额外负面词<textarea class="series-negative" rows="1" placeholder="选填"></textarea></label>
+      <div class="row series-card-actions">
+        <button data-action="up">上移</button>
+        <button data-action="down">下移</button>
+        <button data-action="rerun">单张重跑</button>
+        <button data-action="delete" class="danger">删除</button>
+      </div>
+    </article>
+  </template>
   <dialog id="quickGuideDialog" aria-labelledby="guideTitle">
     <div class="row spread"><h2 id="guideTitle" data-i="guide"></h2><button class="icon" data-close data-tip="close"><i data-icon="close"></i></button></div>
     <div id="guideCards"></div>

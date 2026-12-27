@@ -15,7 +15,7 @@ import {
   getImage, getImageBlob, originalUrl, releaseOriginal, restoreImage
 } from './gallery-store.js'
 import {
-  askAI, nameImage, organizeImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
+  askAI, planSeries, nameImage, organizeImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
   DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, parseSystemPromptImport, exportSystemPromptPayload
 } from './ai-client.js'
 import {
@@ -25,8 +25,10 @@ import {
 import { initModelSwitcher, isRelaySlot, providerName } from './model-switcher.js'
 import {
   MODELS, SAMPLERS, SCHEDULES, EMOTIONS, fitsUpscale, subscription, generate, generationQuote, characterLimit,
-  director, directorQuote, upscale, upscaleQuote
+  director, directorQuote, upscale, upscaleQuote, supportsReference
 } from './novelai-client.js'
+import { seriesSend, parseSeriesPlan, frameDraft, checkPrompts, referenceId, extractStyle } from './series-store.js'
+import { mountSeries } from './series-ui.js'
 
 const $ = id => document.getElementById(id)
 const all = selector => [...document.querySelectorAll(selector)]
@@ -172,7 +174,7 @@ $('taskAlertClose').onclick = () => {
   if (task && taskAlert.dataset.state === 'running') taskAlertHidden = true
   hideTaskAlert()
 }
-$('taskAlertStop').onclick = () => task?.abort()
+$('taskAlertStop').onclick = stopTask
 $('taskAlertMute').onclick = () => setTaskAlerts(false, true)
 
 function tick() {
@@ -180,8 +182,11 @@ function tick() {
   $('liveTimer').textContent = t('waited') + elapsed
   $('liveHint').hidden = !waitingSince || performance.now() - waitingSince < 12000
   if (task && !taskAlert.hidden && taskAlert.dataset.state === 'running') {
-    $('taskAlertMeta').textContent = taskSubjectLabel + ' · ' + taskPhaseLabel + ' · ' + t('waited') + elapsed
+    $('taskAlertMeta').textContent = taskMeta(elapsed)
   }
+}
+function taskMeta(elapsed) {
+  return taskSubjectLabel + ' · ' + (taskKind === 'series' ? '' : taskPhaseLabel + ' · ') + t('waited') + elapsed
 }
 function stage(subject, message, action, waiting = false, kind) {
   if (kind) taskKind = kind
@@ -193,7 +198,9 @@ function stage(subject, message, action, waiting = false, kind) {
   $('run').querySelector('span').textContent = action + '…'
   waitingSince = waiting ? performance.now() : 0
   tick()
-  showTaskAlert('running', action + '…', subject + ' · ' + message + ' · ' + t('waited') + seconds())
+  $('taskAlertStop').textContent = taskKind === 'series' ? '停止后续' : t('stop')
+  if (taskKind === 'series' || taskKind === 'plan') seriesUI.status(message)
+  showTaskAlert('running', taskKind === 'series' ? message : action + '…', taskMeta(seconds()))
 }
 // Yield to the UI between stages, including when a gateway returns immediately.
 async function paintStage(signal) {
@@ -209,6 +216,8 @@ function doneHeadline(generated) {
   return t('taskDoneWrite')
 }
 function finish(state, message, generated = false) {
+  const sequence = taskKind === 'series' || taskKind === 'plan'
+  if (sequence) seriesUI.status(message)
   live.dataset.state = state
   const elapsed = seconds()
   $('liveTimer').textContent = t('elapsed') + elapsed
@@ -218,9 +227,10 @@ function finish(state, message, generated = false) {
   if (state !== 'error') $('retryTask').onclick = null
   if ($('detail').open) $('detail').append(live)
   else if (generated || page === 'edit' || page === 'studio') $('studio').append(live)
-  else if (page === 'params') $('params').prepend(live)
+  else if (page !== 'write') $(page).prepend(live)
   else $('ai').after(live)
-  if (generated) $('preview').scrollIntoView({block:'start'})
+  if (sequence && $('seriesDialog').open) live.hidden = true
+  else if (generated) $('preview').scrollIntoView({block:'start'})
   else live.scrollIntoView({block:'nearest'})
   if (state === 'done') {
     taskAlertHidden = false
@@ -235,11 +245,14 @@ function finish(state, message, generated = false) {
           showPage('write')
           document.querySelector('[data-for=positive]').click()
         }
-    showTaskAlert('done', doneHeadline(generated),
-      $('liveSubject').textContent + ' · ' + t('elapsed') + elapsed + ' · ' + message.replace(/^✓\s*/, ''), { onView })
+    showTaskAlert('done', sequence ? message : doneHeadline(generated),
+      $('liveSubject').textContent + ' · ' + t('elapsed') + elapsed + (sequence ? '' : ' · ' + message.replace(/^✓\s*/, '')),
+      { onView:sequence ? seriesUI.view : onView })
     playCompletionChime()
   } else if (state === 'error') {
     taskAlertHidden = false
+    $('taskAlertRetry').dataset.i = $('retryTask').dataset.i
+    $('taskAlertRetry').textContent = $('retryTask').textContent
     showTaskAlert('error', t('taskFailedTitle'), message, { onRetry: () => $('retryTask').click() })
   } else {
     hideTaskAlert()
@@ -291,6 +304,7 @@ async function work(fn, retry) {
   } finally {
     if (retry) {
       clearInterval(ticker)
+      ticker = null
       $('run').removeAttribute('aria-busy')
       if (live.dataset.state === 'running') {
         live.hidden = true
@@ -303,7 +317,7 @@ async function work(fn, retry) {
     refreshPrice()
   }
 }
-cancel.onclick = () => task.abort()
+cancel.onclick = stopTask
 $('checkApi').onclick = () => {
   if ($('detail').open) $('detail').close()
   if ($('liveSubject').textContent.startsWith('NovelAI ·')) openSettings()
@@ -403,7 +417,7 @@ function setLanguage(lang) {
 for (const button of all('#language button')) button.onclick = () => setLanguage(button.lang)
 
 function background(bg) {
-  $('preview').dataset.bg = bg
+  for (const node of [$('preview'),$('fullFrame'),$('pictureFrame')]) node.dataset.bg = bg
   localStorage.setItem('background', bg)
   active('#backgrounds button', document.querySelector('#backgrounds [data-bg="' + bg + '"]'))
 }
@@ -522,6 +536,7 @@ $('connectGuide').onclick = $('addAPI').onclick = () => openAPI()
 $('token').oninput = () => { $('status').hidden = $('token').value.trim() !== token }
 function showBalance(status) {
   account = status
+  if ($('seriesDialog').open) seriesUI.update()
   $('balance').lastElementChild.textContent = status
     ? Intl.NumberFormat('en', { notation:'compact' }).format(status.anlas) : '—'
   $('status').textContent = status ? status.anlas + ' Anlas' + (status.opus ? ' · Opus' : '') : ''
@@ -663,6 +678,18 @@ $('opusSize').onclick = () => {
   const [w,h] = sizes[width === height ? 'square' : width > height ? 'landscape' : 'portrait'][0]
   setSize(w,h)
 }
+function syncParamPresets() {
+  active('#stepPresets button', document.querySelector('#stepPresets [data-step="' + $('steps').value + '"]'))
+  $('stepsNotice').hidden = Number($('steps').value) <= 28
+}
+for (const button of all('#stepPresets button')) button.onclick = () => {
+  $('steps').value = button.dataset.step
+  changedParameter()
+}
+$('steps').onblur = () => {
+  $('steps').value = Math.min(50, Math.max(1, Math.round(Number($('steps').value))))
+  changedParameter()
+}
 function changedParameter() {
   refreshPrice()
   scheduleDraft()
@@ -695,12 +722,10 @@ $('emotionSearch').oninput = () => {
     button.hidden = !(button.textContent.toLowerCase().includes(query) || button.dataset.value.includes(query))
   }
 }
-choices('factor',{2:'2×',4:'4×'},refreshPrice)
-for (const button of $('factor').children) {
-  const heading = el('strong')
-  heading.dataset.i = 'up' + button.dataset.value
-  button.replaceChildren(heading,el('span'),el('small'))
-}
+choices('factor',{2:'2×'},refreshPrice)
+const upscaleCard = $('factor').firstElementChild
+upscaleCard.replaceChildren(el('strong'),el('span'),el('small'))
+upscaleCard.firstElementChild.dataset.i = 'up2'
 $('params').oninput = e => {
   refreshPrice()
   scheduleDraft(e)
@@ -829,7 +854,7 @@ function dimensions(edit) {
   }
   return { width:Number($('width').value), height:Number($('height').value) }
 }
-function draft(edit = page === 'edit') {
+function draft(edit) {
   return {
     model:$('model').value, sampler:$('sampler').value, seed:$('seed').value,
     noise_schedule:$('noise_schedule').value, sendFilter:structuredClone(localRules),
@@ -989,14 +1014,14 @@ $('artistBadge').onclick = () => document.querySelector('[data-source=artists]')
 $('promptBadge').onclick = () => document.querySelector('[data-source=prompts]').click()
 $('refBadge').onclick = () => document.querySelector('[data-source=references]').click()
 
-function generationPrice() {
-  return generationQuote({
-    ...dimensions(false), model:$('model').value, steps:Number($('steps').value),
-    referenceCount:refs.count()
-  },account)
-}
 function priceDetail(q) {
-  const details = [q.known ? q.cost + t('points') + ' · ' + t(q.note) : t('unknownPrice')]
+  const details = []
+  if (q.known) {
+    details.push(q.cost + t('points'))
+    details.push(t(q.note))
+  } else {
+    details.push(t('unknownPrice'))
+  }
   if (q.strength && q.known) details.push(t('editStrength').replace('{n}',q.strength.toFixed(2)),t('paidGeneration'))
   if (q.referenceCount) details.push(t('refPrice').replace('{n}',q.referenceCount))
   if (q.inpaintRef) details.push(t('inpaintRef'))
@@ -1026,28 +1051,15 @@ function showDimensions(q) {
   const rows = $('costRows')
   rows.replaceChildren()
   if (q.known) {
-    for (const [key,value] of [['baseCost',q.cost-q.referenceCost],['refs',q.referenceCost],['totalCost',q.total],['afterCost',q.after]]) {
+    const fees = [['baseCost',q.cost-q.referenceCost],['refs',q.referenceCost]]
+    fees.push(['totalCost',q.total],['afterCost',q.after])
+    for (const [key,value] of fees) {
       const row = el('div')
       row.className = 'row spread'
       row.append(el('span',t(key)),el('b',value + t('points')))
       rows.append(row)
     }
   }
-}
-function upscalePrices(width,height) {
-  for (const button of $('factor').children) {
-    const scale = Number(button.dataset.value)
-    if (!current) {
-      button.children[1].textContent = button.lastElementChild.textContent = ''
-      button.disabled = false
-      continue
-    }
-    button.disabled = !fitsUpscale(width,height,scale)
-    button.children[1].textContent = width * scale + '×' + height * scale
-    button.lastElementChild.textContent = button.disabled ? t('tooLarge') :
-      t('upQuote').replaceAll('{n}',upscaleQuote(width,height,scale).cost)
-  }
-  if ($('factor').querySelector('.active').disabled) choose('factor',2)
 }
 function updateCastCount() {
   $('count').textContent = characters.length + ' / ' + characterLimit($('model').value)
@@ -1064,7 +1076,7 @@ function refreshPrice() {
   if ($('caption').textContent !== spec) $('caption').textContent = spec
   refs.syncModel()
   updateBadges()
-  $('seeParams').lastElementChild.textContent = name + ' · ' + $('width').value + '×' + $('height').value + ' · ' + $('steps').value + t('stepUnit')
+  syncParamPresets()
   $('seePrompt').lastElementChild.textContent = $('prompt').value.trim() || $('instruction').value.trim() || t('tapWrite')
   const {width,height} = current || sample
   const edit = page === 'edit'
@@ -1075,35 +1087,35 @@ function refreshPrice() {
     q.known = !!account
   }
   else if (edit && tool === 'upscale') {
-    upscalePrices(width,height)
-    if (!fitsUpscale(width,height,2)) {
-      $('quote').textContent = t('tooLarge')
+    upscaleCard.disabled = !current || !fitsUpscale(width,height,2)
+    upscaleCard.children[1].textContent = current ? width * 2 + '×' + height * 2 : ''
+    if (upscaleCard.disabled) {
+      $('quote').textContent = upscaleCard.lastElementChild.textContent = t(current ? 'tooLarge' : 'noPhoto')
       $('price').textContent = ''
       $('run').querySelector('span').textContent = t('upscale')
       return
     }
-    q = upscaleQuote(width,height,Number($('factor').value))
+    q = upscaleQuote(width,height,2)
+    upscaleCard.lastElementChild.textContent = t('upQuote').replaceAll('{n}',q.cost)
   }
-  else if (!edit) q = { ...dimensions(false), ...generationPrice() }
   else {
     const size = dimensions(edit)
     q = { ...size, ...generationQuote({
-      ...size, model, steps:Number($('steps').value), image:true, mask:tool === 'inpaint', referenceCount:refs.count()
+      ...size, model, steps:Number($('steps').value), image:edit, mask:edit && tool === 'inpaint',
+      referenceCount:refs.count()
     },account) }
   }
   let quote = q.width + ' × ' + q.height + ' px'
-  if (edit && tool === 'upscale') quote = current
-    ? width + '×' + height + ' → ' + quote + ' · ' + t('upQuote').replaceAll('{n}',q.cost)
-    : t('noPhoto')
+  if (edit && tool === 'upscale') quote = width + '×' + height + ' → ' + quote + ' · ' + upscaleCard.lastElementChild.textContent
   if (edit && ['image','inpaint'].includes(tool)) quote += ' · ' + priceDetail(q)
-  let price = q.known === false ? '· ' + t('unknownPrice') :
-    edit && tool === 'upscale' && !current ? '' : '· ' + q.cost + t('points')
+  let price = '· ' + (q.known === false ? t('unknownPrice') : q.cost + t('points'))
   if (!edit) {
     showDimensions(q)
     $('priceDetail').textContent = priceDetail(q)
     const summary = name + ' · ' + q.width + '×' + q.height + ' · ' +
       $('steps').value + t('stepUnit') + ' ' + price
     if ($('summary').textContent !== summary) $('summary').textContent = summary
+    $('seeParams').lastElementChild.textContent = summary
     if (q.note && q.note !== 'paidGeneration') price += ' · ' + t(q.note)
   }
   const label = edit && tool === 'director'
@@ -1224,40 +1236,46 @@ function generateCurrent(afterFill = false) {
   work(signal => runGeneration(signal,afterFill),() => generateCurrent(afterFill))
 }
 async function runGeneration(signal,afterFill) {
-  const edit = page === 'edit'
-  const params = draft()
+  const edit = !afterFill && page === 'edit'
+  const params = draft(edit)
   const action = edit ? tool : 'generate'
+  const singleTool = action === 'director' || action === 'upscale'
   const model = MODELS[params.model]
   const actor = 'NovelAI · ' + model
   const label = action === 'director' ? t(directorTypes[$('directorType').value][0]) : t(edit ? action : 'generating')
-  const spec = action === 'upscale' ? $('factor').value + '×' : action === 'director' ? $('quote').textContent :
+  const spec = action === 'upscale' ? '2×' : action === 'director' ? $('quote').textContent :
     model + ' · ' + params.width + '×' + params.height + ' · ' + params.steps + ' ' + t('stepUnit').trim()
   const kind = action === 'upscale' ? 'upscale' : action === 'director' ? 'director' : edit ? 'edit' : 'generate'
-  stage(actor,label + '（' + spec + '）…',label,false,kind)
+  stage(actor,afterFill ? t('submitting') : label + '（' + spec + '）…',label,false,kind)
   // A retry after a successful AI fill must never make a second AI call.
   if (afterFill) {
     $('retryTask').setAttribute('data-generation','')
     $('retryTask').dataset.i = 'retryGeneration'
     $('retryTask').textContent = t('retryGeneration')
-    showFill()
+    if (beforeAI) showFill()
   }
   $('retryTask').onclick = () => {
     showPage(edit ? 'edit' : 'write')
     if (edit) document.querySelector('[data-tool="' + action + '"]').click()
     generateCurrent(afterFill)
   }
-  if (['generate','image','inpaint'].includes(action) &&
+  if (!singleTool &&
     all('#advanced input,#essentials input').some(input => !input.validity.valid)) return notify(t('badSize'))
-  if (!['director','upscale'].includes(action) && !params.prompt && !params.characters.length) return notify(t('nothing'))
+  if (!singleTool && !params.prompt && !params.characters.length) return notify(t('nothing'))
   if (action === 'upscale') {
     if (!current) return notify(t('noPhoto'))
     const {width,height} = current
-    params.upscale = Number($('factor').value)
+    params.upscale = 2
     if (!fitsUpscale(width,height,params.upscale)) return notify(t('tooLarge'))
     const {cost} = upscaleQuote(width,height,params.upscale)
     if (cost > 1 && !confirm(t('upConfirm') + '\n' + $('quote').textContent + ' · ' + $('price').textContent)) return
   }
+  // Snapshot the strokes before yielding to the image decoder.
+  const mask = action === 'inpaint' ? $('mask').cloneNode() : undefined
+  if (mask) mask.getContext('2d').drawImage($('mask'),0,0)
   const image = edit ? (current ? await getImageBlob(current.id) : await rasterPNG($('photo'),sample.width,sample.height)) : undefined
+  const reference = singleTool ? undefined : await refs.payload()
+  signal.throwIfAborted()
   let results
   if (action === 'director') {
     params.director = directorOptions()
@@ -1266,53 +1284,180 @@ async function runGeneration(signal,afterFill) {
     const progress = $('upProgress')
     progress.hidden = false
     try {
-      results = await upscale(token, image, params.upscale, signal, ({stage,passes,tile,total}) => {
-        progress.textContent = t('upProgress').replace('{p}',stage).replace('{s}',passes)
-          .replace('{i}',tile).replace('{n}',total)
-        $('livePhase').textContent = progress.textContent
+      results = await upscale(token, image, params.upscale, signal, ({tile,total}) => {
+        progress.textContent = t('upProgress').replace('{i}',tile).replace('{n}',total)
+        stage(actor,progress.textContent,label)
       })
     } finally {
       progress.hidden = true
     }
   } else {
-    if (params.seed === '') params.seed = crypto.getRandomValues(new Uint32Array(1))[0]
-    const mask = action === 'inpaint' ? $('mask') : undefined
-    const reference = await refs.payload()
+    params.seed = params.seed === '' ? crypto.getRandomValues(new Uint32Array(1))[0] : Number(params.seed)
+    if (afterFill) stage(actor,label + '（' + spec + '）…',label)
     results = await generate(token, { ...params, image, mask, reference }, signal)
   }
   signal.throwIfAborted()
   stage(actor,t('savingImage'),label)
-  let first
+  let latest
   for (const png of results) {
-    const { blob, meta } = !params.director && !params.upscale
-      ? await writePngMeta(png,params)
-      : { blob:png, meta:await readPngMeta(png) }
-    signal.throwIfAborted()
-    const snapshot = action === 'director' || action === 'upscale'
-      ? { ...current?.params, [action]:params[action] }
-      : { ...params, action }
-    // NovelAI returns caption slots, but local character names are not API fields.
-    meta.characters?.forEach((slot,i) => {
-      const name = snapshot.characters?.[i]?.name
-      if (name && !slot.name) slot.name = name
-    })
-    const record = await addImage(blob, t(action) + ' · ' + new Date().toLocaleTimeString(), { ...snapshot, ...meta, sendFilter:structuredClone(params.sendFilter) })
-    galleryDirty = true
-    first ??= record
-    if ($('autoNameOnGenerate').checked) {
-      organizeGenerated(record).catch(error => notify(failure(error)))
-    }
+    latest = await archiveResult(png,params,action,t(action) + ' · ' + new Date().toLocaleTimeString(),signal)
+  }
+  if (latest) {
+    showPage(edit ? 'edit' : 'studio')
+    await setImage(latest,true)
+    $('photo').classList.add('develop')
   }
   signal.throwIfAborted()
-  showPage(edit ? 'edit' : 'studio')
-  await setImage(first,true)
-  signal.throwIfAborted()
-  $('photo').classList.add('develop')
   finish('done','✓ ' + t('generated'),true)
   haptic('success')
   refreshBalance()
 }
+
+async function archiveResult(png,params,action,title,signal) {
+  const singleTool = action === 'director' || action === 'upscale'
+  const {blob,meta} = singleTool ? {blob:png, meta:await readPngMeta(png)} : await writePngMeta(png,params)
+  signal.throwIfAborted()
+  const snapshot = singleTool ? {...current?.params,[action]:params[action]} : {...params,action}
+  // NovelAI returns caption slots, but local character names are not API fields.
+  meta.characters?.forEach((slot,i) => {
+    const name = snapshot.characters?.[i]?.name
+    if (name && !slot.name) slot.name = name
+  })
+  const record = await addImage(blob,title,{...snapshot,...meta,sendFilter:structuredClone(params.sendFilter)})
+  galleryDirty = true
+  if ($('autoNameOnGenerate').checked) organizeGenerated(record).catch(error => notify(failure(error)))
+  return record
+}
 $('photo').onanimationend = () => $('photo').classList.remove('develop')
+
+const seriesUI = mountSeries({
+  active, notify, openImages, plan:planShots, run:runShots, stop:stopTask,
+  style:() => aiStyle?.text || draftStyle?.text || extractStyle($('prompt').value),
+  context:() => ({draft:draft(false),account,canvasId:current?.id})
+})
+const {series} = seriesUI
+let stoppingSeries = false
+function stopTask() {
+  if (taskKind !== 'series' || !ticker) return task?.abort()
+  // A POST already sent may already be paid for. Finish archiving it before stopping.
+  stoppingSeries = true
+  seriesUI.status('本张完成并保存后停止，不再提交下一张')
+  $('taskAlertStop').textContent = '本张后停止'
+}
+async function seriesWork(label,fn,retry) {
+  if (task) return notify(t('working'))
+  stoppingSeries = false
+  seriesUI.setBusy(label)
+  live.classList.add('series-live')
+  await work(fn,retry)
+  live.classList.remove('series-live')
+  seriesUI.setBusy('')
+  if (taskKind === 'series' && live.dataset.state === 'error') refreshBalance()
+}
+function planShots() {
+  if (!provider) {
+    $('seriesDialog').close()
+    return openAPI()
+  }
+  const config = provider
+  const actor = providerName(config.id) + ' · ' + config.model
+  const label = 'AI 规划'
+  seriesWork(label,async signal => {
+    stage(actor,'准备分镜…',label,false,'plan')
+    const send = seriesSend(series,draft(false),filters)
+    let image
+    if (series.attach) {
+      image = aiStyle?.cover || draftStyle?.cover || (current && await getImageBlob(current.id))
+      if (!image) throw new Error('没有可附带的画布图或画师例图')
+    }
+    await paintStage(signal)
+    stage(actor,'正在规划不同提示词…',label,true)
+    const received = () => {
+      stage(actor,t('restoring'),label)
+      return paintStage(signal)
+    }
+    const raw = await planSeries(config,{...send,image,signal,received})
+    signal.throwIfAborted()
+    const {cards,reason} = parseSeriesPlan(raw,series,send.restore)
+    seriesUI.replace(cards,reason)
+    finish('done','✓ 分镜规划已完成 · 共 ' + cards.length + ' 张')
+    haptic('success')
+  },planShots)
+}
+function runShots(single) {
+  if (!token) {
+    $('seriesDialog').close()
+    return $('connectNovel').click()
+  }
+  const {cards,preciseRefMode:mode} = series
+  const batch = single === undefined
+  const remaining = seriesUI.pending()
+  const allDone = !remaining.length
+  const indices = batch ? allDone ? cards.map((_,i) => i) : remaining : [single]
+  const checkpoint = allDone ? null : series.checkpoint
+  const base = checkpoint?.draft ?? draft(false)
+  const actor = 'NovelAI · ' + MODELS[base.model]
+  const canvasId = mode === 'canvas' ? checkpoint?.canvasId ?? current?.id : undefined
+  const label = '连续出图'
+  const key = token
+  seriesWork(label,async signal => {
+    stage(actor,'核对分镜…',label,false,'series')
+    cancel.textContent = '停止后续'
+    if (!checkpoint && all('#advanced input,#essentials input').some(el => !el.validity.valid)) throw new Error(t('badSize'))
+    if (mode !== 'off' && !supportsReference(base.model)) throw new Error('生图带参考仅支持 V4.5 / V5')
+    checkPrompts(batch ? cards : [cards[single]])
+    const frames = indices.map(i => frameDraft(series,base,i))
+    checkPrompts(frames)
+    const limit = characterLimit(base.model)
+    if (frames.some(frame => frame.characters.length > limit)) throw new Error(t('limit').replace('{n}',limit))
+    if (batch && allDone) {
+      for (const [i,card] of cards.entries()) {
+        card.status = 'pending'
+        seriesUI.refreshCard(i)
+      }
+    }
+    // Freeze only text settings and the original canvas ID, never provider keys or image data.
+    if (batch) series.checkpoint = {draft:base,canvasId}
+    seriesUI.save()
+    for (const [step,index] of indices.entries()) {
+      const card = cards[index], params = frames[step]
+      const title = card.title || '分镜 ' + (index+1)
+      const position = '第 ' + (index+1) + ' / ' + cards.length + ' 张'
+      stage(actor,label + ' · ' + position + '（' + title + '）',label,true)
+      card.status = 'running'
+      seriesUI.save()
+      seriesUI.refreshCard(index)
+      const id = referenceId(series,index,canvasId)
+      let reference
+      if (id !== null) {
+        if (!await getImage(id)) throw new Error('图库中已找不到指定参考图，请重新选择来源')
+        reference = {image:await getImageBlob(id),type:series.refType,strength:series.refStrength,fidelity:series.refFidelity}
+      }
+      const [png] = await generate(key,{...params,reference},signal)
+      const name = '连续 ' + (index+1) + '/' + cards.length + ' · ' + title
+      const record = await archiveResult(png,params,'generate',name,signal)
+      card.imageId = record.id
+      card.status = 'done'
+      if (!seriesUI.pending().length) delete series.checkpoint
+      seriesUI.save()
+      seriesUI.refreshCard(index,record)
+      showPage('studio')
+      await setImage(record,true)
+      $('photo').classList.add('develop')
+      if (stoppingSeries && step+1 < indices.length) {
+        finish('stopped','已停止后续 · 已完成 ' + (cards.length-seriesUI.pending().length) + ' / ' + cards.length + ' 张')
+        refreshBalance()
+        return
+      }
+    }
+    finish('done',batch ? '✓ 连续出图已完成 · 共 ' + cards.length + ' 张' : '✓ 第 ' + (single+1) + ' 张已完成',true)
+    haptic('success')
+    refreshBalance()
+  },() => {
+    seriesUI.view()
+    if (seriesUI.pending().length && !$('seriesStart').disabled) runShots(single)
+  })
+}
 
 // Probe only the selected provider, with no draft, images or NovelAI credentials.
 const models = initModelSwitcher({
@@ -1866,9 +2011,6 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
   const label = t(action === 'write' ? 'ai' : action)
   const instruction = $('instruction').value.trim()
   const prompts = {chatMode, systemPrompt:localStorage.aiSystemPrompt, strictPrompt:localStorage.aiStrictPrompt}
-  const selectedModel = $('model').value
-  const initialCost = generationPrice().cost
-  const origin = page
   work(async signal => {
     stage(actor,t('prepare'),label,false,'write')
     const send = outgoing(action)
@@ -1896,13 +2038,6 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
     haptic('success')
     const summary = '✓ ' + t('filled').replace('{n}',send.removed.filter(row => row.restore).length)
     if (!auto) return finish('done',summary)
-    stage('NovelAI · ' + MODELS[selectedModel],t('submitting'),t('generating'),false,'generate')
-    await paintStage(signal)
-    // Never silently bill a model change, edited description or a more expensive draft.
-    if (page !== origin || chatMode !== prompts.chatMode || $('model').value !== selectedModel || generationPrice().cost > initialCost ||
-        $('instruction').value.trim() !== instruction) {
-      return finish('done',summary + ' · ' + t('priceReview'))
-    }
     await runGeneration(signal,true)
   },() => ask(action,image,auto))
 }
@@ -2424,7 +2559,7 @@ $('batchDelete').onclick = () => {
 }
 $('batchSave').onclick = () => work(async signal => {
   const ids = [...selectedImages]
-  // Decode, sanitize and release one original at a time, especially for 4× images.
+  // Decode, sanitize and release one original at a time, especially for large images.
   for (const [i,id] of ids.entries()) {
     signal.throwIfAborted()
     cancel.textContent = (i+1) + ' / ' + ids.length + ' · ' + t('cancel')
