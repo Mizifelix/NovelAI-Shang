@@ -12,6 +12,69 @@ from prompt_tokens import count_prompt_tokens, normalize_model_id
 
 INSTRUCTIONS_KEY = 'ai_fixed_instructions_v1'
 STRICT_INSTRUCTIONS_KEY = 'ai_strict_instructions_v1'
+MANGA_DIRECTOR_KEY = 'manga_director_instructions_v1'
+_MANGA_DIRECTOR_BASE = """NovelAI V5 漫画导演｜分镜、续画与质检共用
+1. 用户亲笔脚本优先。按 story 的事件、顺序与结局推进；逐格以 user_description / target_description 和 target_positive 为准。user_dialogue / target_dialogue 逐字保留，允许无声格。has_image 为既定画面，只补空白，不改写原稿。
+2. 画风锚定。cast_bible 优先于参考格。lock_style 开启时，将 unified_style 的画师串、线条、上色、光影与色调原样置于全局 positive 开头，保留顺序与权重（w::...::、{}、-3::artist collaboration::），不混入冲突画风；negative 保留 unified_negative。
+3. 人物分槽。全局只写画风、人数（如 1girl, 1boy）、场景、光源和镜头。每人独占 characters[k].positive，姓名或匿名编号固定；lock_identity 锁定发型、发色、瞳色、脸型与体貌标志。全局及个人 lock_outfit 开启时逐词保留穿搭、鞋袜、头饰、颈饰、配饰与权重；只在关闭衣服锁或脚本明确换装时改变对应人物的穿着（outfit_change_slots 从 1 起）。新人物另开槽，绝不把个人特征写进全局或他人槽。三锁独立，默认开启，关闭项不强制补回。
+4. 连续性。接续 prev_page_context 末格的事件与对白，不复述。相邻格和翻页延续时间、主光方向、色温、背景物件、人物方位及穿着状态；剧情明确转场时再改变时空。
+5. 锁画风不锁动作。source_prompt 是母本，不照搬旧姿势、表情或机位。按格形宽高比及叙事节奏交替 wide shot / medium shot / close-up，按视线与动作选择 from above / from below / over-the-shoulder / side view。center 以格内左上为原点，按互动安排 0–1 坐标，避免重叠；避脸留白给矢量气泡。图像词禁写对白、字幕或其他可读文字。
+6. 借图跑图。画格图决定主演与故事，anchor_source 是外挂图，默认只借画风。仅按 borrow_style / borrow_identity / borrow_outfit 借勾选项，其他人物特征、衣服与剧情以画格和脚本为准。
+7. 指令强遵从与旧姿势剥离。逐格核对 story、user_description、target_description 的动作、互动对象、表情、道具、场景和镜头。在对应槽的锁定词后置前加权 1.15::关键动作::、1.2::核心表情或道具::。删除参考图中冲突的旧姿势、情绪、机位和背景，禁止新旧动作并列。"""
+
+_MANGA_ACTION_LOGIC = """【动作逻辑 · 两档共用】
+① 每格定格一个瞬间。按人物自身区分左右手，核对躯干朝向、重心、支撑点和握持位置；同一只手不能同时抓两件物品，不反折关节、不无故悬空。
+② 目光跟随动作目标。对话者按 center 左右站位相向看，指挥者看向战场；除非脚本指定，不加 looking at viewer。
+③ 多人先分清施动者、动作和受动者。各自的动作及反应只写进对应 characters[k].positive，明确接触点，不互换动作、不粘连肢体。
+④ 对照前格及上页末格，承接姿势、持物手、武器位置和衣摆动势；换手、放下或转身要有过渡，道具不能凭空消失。"""
+
+_MANGA_RICH_NL = """【rich_nl · V5 自然语言 + 丰富细节】
+新写的 description / summary 每格用 45–110 字中文写景别机位、站位互动、手势、视线与微表情、前中后景、主光方向、天气和运动痕迹，用景深引导视线。
+画师串、画风权重、固定外貌与锁定穿搭保留原始 Danbooru 标签。全局 positive 约 25–45 个精准英文标签与地道英文自然语言短句混写，交代人数、镜头构图、场景叙事、光源色温、轮廓光和材质反光，不混入个人特征。
+每人 characters[k].positive 在锁定词后用简洁英文主谓宾写清谁对谁做什么，具体到手势、目光落点、眉眼嘴型、面部明暗与衣发动势，不能只写 standing 或 looking。仅示范句法，不照搬内容：She leans over the cracked battlement, pointing at the distant riders with her right hand while her left grips the saber hilt."""
+
+_MANGA_COMPACT = """【compact · 精简标签】
+本次写词格式优先于原指令中的篇幅和详写要求。新写的 description / summary 只用一句简短中文；positive、negative 和角色槽只用精简的英文 Danbooru 标签，不写自然语言长句，不凑词数。保留用户亲笔脚本、启用的画风、角色和衣服锁及原权重，不能省略关键动作、对象和道具。"""
+
+DEFAULT_MANGA_DIRECTOR_INSTRUCTIONS = '\n'.join((_MANGA_DIRECTOR_BASE, _MANGA_ACTION_LOGIC, _MANGA_RICH_NL))
+
+# These are shot and pacing instructions, never artist tags or rendering styles.
+MANGA_DIRECTOR_STYLES = {
+    'master': '先用全景建立空间轴线与人物距离；中景交代重心与动作，特写落在反应。动静交替，'
+              '关键瞬间才让手或道具伸向框外，视线、手势和运动轨迹依次引向下一格。',
+    'toriyama': '空间动作流：先摆清地标、攻守双方和前进方向，保持动作轴线。用预备、出招、接触、反作用衔接，'
+                '前格的运动矢量接入下格；快速镜头删去背景杂讯，用清楚剪影和留白显出身法。',
+    'murata': '透视冲击：关键格用低机位广角、近大远小的透视缩短，前景拳锋或武器沿对角线冲向框外。'
+              '烟尘碎片随受力方向展开，远处保留尺度参照；冲击前后用安静的小格拉开反差。',
+    'inoue': '重量与留白：先给发力前的短暂停顿，细看脚掌支撑、转髋、肩臂传力和呼吸。'
+             '以强明暗塑造体积，动作后切眼神或手部特写，保留大块无字负空间承接情绪。',
+    'fujimoto': '胶片跳切：相邻格保持同景别、固定机位与地标，只改变一个眼神、手势或物件，积累时间感。'
+                '转折时跳切到尺度悬殊的满幅出血构图，利用画外空间与无声反应制造反差。'
+}
+
+_MANGA_STAGING = (
+    '只调度镜头，不把作者名写入图像词；服从手写剧情、锁定画风、既定格数和写词模式。'
+    '借阅读方向在入口角和面部外侧留白；破框只描述延伸动势，不生成黑框、对话框或文字。'
+    '每格独立返回排字元数据：bubble_kind 按语气选择 oval-jp 对话、spiky 怒吼、thought 内心、'
+    'whisper 低语、narration 旁白、plain 纯文字或 sfx 拟声；bubble_zone 为避开人脸及动作焦点的空白角，'
+    '优先 RTL 右上、LTR 左上。speaker 为本格说话者在 characters 中从 1 开始的序号，未知或无人说话填 0。')
+
+
+def manga_writing_instructions(instructions, mode, director_style='master'):
+    if mode not in ('rich_nl', 'compact'):
+        raise ValueError('分镜写词模式须为 rich_nl 或 compact')
+    if not isinstance(director_style, str) or director_style not in MANGA_DIRECTOR_STYLES:
+        raise ValueError('请选择有效的大师镜头风格')
+    # A saved director may include the built-in text. Switch only the intact
+    # format block in the outgoing request, never the user's stored instructions.
+    if mode == 'compact':
+        instructions = instructions.replace(_MANGA_RICH_NL, _MANGA_COMPACT)
+    for rule in (_MANGA_ACTION_LOGIC, _MANGA_COMPACT if mode == 'compact' else _MANGA_RICH_NL):
+        if rule not in instructions:
+            instructions += '\n' + rule
+    return instructions + '\n【分镜镜头】' + MANGA_DIRECTOR_STYLES[director_style] + _MANGA_STAGING
+
+
 # Pin the mode through callbacks shared by the ChatGPT and alternate transports.
 STRICT_TURN = ContextVar('strict_turn', default=False)
 ACTIVE_EDIT_TURN = ContextVar('active_edit_turn', default=None)
@@ -263,6 +326,16 @@ _PRECOMPACT_DEFAULT_HASHES = {
     '0eba8d1a1d636ce02a1ff5e8672269e70c2d601e8c4f84ce0dbb2f1fe6062192',
     '4eb4e173d3b216c91fd5c2677ff622b0159e7df20940fc21afe7892fe6302b19',
 }
+
+
+def manga_director_state(text):
+    if not isinstance(text, str):
+        raise ValueError('漫画指令须为文本')
+    default = DEFAULT_MANGA_DIRECTOR_INSTRUCTIONS
+    text = text.replace('\r\n', '\n').replace('\r', '\n').strip() or default
+    if len(text) > 8000:
+        raise ValueError('漫画指令不能超过 8000 字')
+    return dict(text=text, default=default, customized=text != default)
 
 
 def instruction_state(store):

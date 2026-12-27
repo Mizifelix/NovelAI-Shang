@@ -7,12 +7,13 @@ function renderCharacterStrip(){
   for(const card of galleryCards.values())syncGalleryFolderJump(card);
   const strip=$('galleryCharacterStrip'),pins=galleryFolderPreferences.pinned;
   const parent=galleryFolder?.split('/')[0],value=JSON.stringify(galleryFolder);
-  const source=JSON.stringify([folders,pins,galleryFolderPreferences.sort,galleryFolderOrder,parent]);
+  const source=JSON.stringify([folders,pins,galleryFolderPreferences.sort,galleryFolderOrder,parent,hideManga]);
   const changed=strip.dataset.current!==value;
+  if(!changed&&stripSource===source)return;
   if(stripSource!==source){
     stripSource=source;
     const focused=strip.contains(document.activeElement)?document.activeElement.dataset.value:null;
-    const chip=(name,label)=>{
+    const chip=(name,label,virtual=false)=>{
       const b=document.createElement('button');
       b.type='button';b.className='quiet';
       if(name){
@@ -23,17 +24,18 @@ function renderCharacterStrip(){
       b.dataset.folderLocation=name??'';
       b.title=(name===null?'浏览全部文件夹':'浏览或拖入图片移至：'+folderLabel(name))+' · 右键打开所在文件夹';
       if(name!==null)bindFolderDropTarget(b,()=>name);
-      if(name)makeFolderDraggable(b,name);
+      if(name&&!virtual)makeFolderDraggable(b,name);
       return b;
     };
-    const folderChip=({name,count})=>chip(name,(pins.includes(name)?'★ ':'')+folderLabel(name,true)+' · '+count);
-    const allCount=folders.reduce((sum,f)=>sum+(f.count||0),0);
+    const folderChip=({name,count,virtual})=>chip(name,(pins.includes(name)?'★ ':'')+folderLabel(name,true)+' · '+count,virtual);
+    // 漫画 is an aggregate; the children still have their own drop targets.
+    const allCount=folders.reduce((sum,f)=>sum+(isMangaFolder(f.name)&&(hideManga||f.name!=='漫画')?0:f.count),0);
     const count=folders.find(f=>!f.name)?.count||0;
     const chips=[chip(null,allCount>0?'全部 · '+allCount:'全部'),chip('','未分类 ('+count+')')];
     for(const folder of sortedGalleryFolders()){
       if(!folder.name)continue;
       const child=folder.name.includes('/');
-      if(child&&folder.name.split('/')[0]!==parent)continue;
+      if(child&&!isMangaFolder(folder.name)&&folder.name.split('/')[0]!==parent)continue;
       const b=folderChip(folder);
       if(child)b.classList.add('folder-child-option');
       chips.push(b);
@@ -98,7 +100,7 @@ async function jumpToImageFolder(id){
   }
   if(selected?.id!==id){
     if(batchSelecting||switchingImage||deletingImage||movingImages||$('galleryTheaterDialog').open)return;
-    if(!galleryCards.has(id)&&!galleryHasMore){toast('当前图片已不在此文件夹');return;}
+    if(!galleryCards.has(id)&&!galleryHasMore){toast('当前图片已不在此文件夹',true);return;}
     galleryRangeAnchor=id;
     await activateGalleryImage(id);
   }
@@ -109,13 +111,15 @@ async function jumpToImageFolder(id){
     // temporary preview without changing the reorder, select-all or tail IDs.
     item=document.createElement('div');item.id='galleryLocatedPreview';item.className='thumb-item';
     item.dataset.previewImage=id;
-    item.innerHTML='<div class="thumbnail active" aria-current="true"><img draggable="false"><small class="thumb-caption"></small></div>';
+    item.innerHTML='<div class="thumbnail active" aria-current="true"><img draggable="false"><small class="thumb-caption"></small></div>'+thumbDeleteHTML;
+    item.lastElementChild.dataset.deleteImage=id;
+    item.lastElementChild.setAttribute('aria-label','永久删除 '+selected.title);
     const image=item.querySelector('img');
     if(!selected.missing)image.src=selected.image;
     image.alt=item.querySelector('small').textContent=selected.title;
     $('gallery').insertBefore(item,$('galleryMoreBar'));
   }
-  if(!item){toast('当前图片已不在此文件夹');return;}
+  if(!item){toast('当前图片已不在此文件夹',true);return;}
   item.scrollIntoView({block:'nearest',behavior:'smooth'});
   if(same)toast('已定位当前图片 · '+folderLabel(folder));
 }
@@ -206,6 +210,10 @@ function dialogThumbnails(root,status){
     observe(node,id){
       node.dataset.thumb=id;observer.observe(node);
       if(root.id==='theaterGrid')galleryDetail.watch(node,id);
+    },
+    remove(node){
+      observer.unobserve(node);waiting.delete(node);nearby.delete(node);
+      galleryDetail.remove(node);
     },
     clear(){
       if(root.id==='theaterGrid')for(const node of root.querySelectorAll('img[data-thumb]'))galleryDetail.remove(node);
@@ -372,9 +380,11 @@ function theaterSyncSelection(){
   compare.title=theater.multiple?'按点选顺序比较两张图':'对比当前图和下一张';
   $('theaterMangaBtn').disabled=!theater.visible.length;
   for(const id of ['theaterClear','theaterMove','theaterDelete'])$(id).disabled=!count;
+  syncBatchDeleteLabel($('theaterDelete'),theater.chosen);
   $('theaterGrid').classList.toggle('selecting',theater.multiple);
-  for(const b of $('theaterGrid').querySelectorAll('[data-view-image]')){
-    b.setAttribute('aria-pressed',String(theater.chosen.has(b.dataset.viewImage)));
+  for(const b of theater.cards){
+    const pressed=String(theater.chosen.has(b.dataset.viewImage));
+    if(b.ariaPressed!==pressed)b.ariaPressed=pressed;
   }
 }
 function theaterNav(parent,kind,name,label,count){
@@ -392,11 +402,14 @@ function theaterNav(parent,kind,name,label,count){
 function theaterHasTask(row,tasks){
   return row.continuous||row.continuous_root||tasks.has(row.id);
 }
+function inTheaterAll(row){
+  return !hideManga||!isMangaFolder(row.folder);
+}
 function renderTheaterNavigation(state){
   const quick=$('theaterQuick'),roles=$('theaterRoles');
   quick.replaceChildren();roles.replaceChildren();
   const tasks=galleryTaskImageIds();
-  theaterNav(quick,'quick','all','全部图片',theater.rows.length).dataset.folderLocation='';
+  theaterNav(quick,'quick','all','全部图片',theater.rows.filter(inTheaterAll).length).dataset.folderLocation='';
   theaterNav(quick,'quick','uncategorized','未分类',theater.rows.filter(r=>!r.folder).length).dataset.folderLocation='';
   theaterNav(quick,'quick','favorite','★ 已收藏',theater.rows.filter(r=>r.favorite).length);
   theaterNav(quick,'quick','tasks','连续生图 / 有任务',theater.rows.filter(r=>theaterHasTask(r,tasks)).length);
@@ -413,14 +426,14 @@ function renderTheaterFolders(source){
   const tree=$('theaterFolders');
   $('theaterResetFolderOrder').hidden=!galleryFolderOrder.length;
   tree.replaceChildren();
-  for(const {name,count} of sortedGalleryFolders(source)){
+  for(const {name,count,virtual} of sortedGalleryFolders(source)){
     const line=document.createElement('div');line.className='theater-folder';line.dataset.folderLocation=name;
     const label=(galleryFolderPreferences.pinned.includes(name)?'★ ':'')+folderLabel(name,true);
     const b=theaterNav(line,'folder',name,label,count);
     b.dataset.dropFolder=name;b.title=folderLabel(name)+' · 拖入图片移动';
     b.setAttribute('aria-pressed',String(theater.kind==='folder'&&theater.name===name));
-    if(name){
-      b.firstChild.translate=false;
+    if(name)b.firstChild.translate=false;
+    if(name&&!virtual){
       makeFolderDraggable(line,name);
       b.title+=' · 拖动可改排序';
       const edit=document.createElement('button');edit.className='quiet theater-rename';
@@ -489,31 +502,36 @@ function groupTheaterByDate(dates){
     for(const row of rows)theater.visible.push(row);
   }
 }
-function appendTheaterCards(){
+function appendTheaterCards(end=theater.cards.length+96){
   const fragment=document.createDocumentFragment(),start=theater.cards.length;
-  for(const row of theater.visible.slice(start,start+96)){
+  const tile=document.createElement('article');tile.className='theater-card';
+  tile.innerHTML='<button class="theater-image" draggable="true"><img alt="" draggable="false"><strong></strong><span><small></small><small></small></span></button><button class="theater-star"></button><b class="theater-reject">待清</b>'+thumbDeleteHTML;
+  for(const row of theater.visible.slice(start,end)){
     const index=theater.cards.length,head=theater.headers.get(index);
     if(head)fragment.append(head);
-    const card=document.createElement('article');card.className='theater-card';
-    card.innerHTML='<button class="theater-image" draggable="true"><img alt="" draggable="false"><strong></strong><span><small></small><small></small></span></button><button class="theater-star"></button><b class="theater-reject">待清</b>';
+    const card=tile.cloneNode(true);
     const [b,star]=card.children;
     card.classList.toggle('rejected',theater.rejected.has(row.id));
     b.dataset.index=index;
     if(index===theater.cursor)b.setAttribute('aria-current','true');
     b.dataset.viewImage=row.id;b.title=row.title+' · '+folderLabel(row.folder);
     b.setAttribute('aria-pressed',String(theater.chosen.has(row.id)));
-    b.querySelector('strong').textContent=row.title;
-    const [names,family]=b.querySelectorAll('small');
+    b.children[1].textContent=row.title;
+    const [names,family]=b.lastElementChild.children;
     names.textContent=names.title=row.character_names.join('、')||folderLabel(row.folder);
     names.dataset.folderLocation=row.folder;
     family.textContent=imageLineageLabel(row.lineage);
     star.dataset.star=row.id;paintTheaterStar(star,row.favorite);
+    card.lastElementChild.dataset.theaterDelete=row.id;
+    card.lastElementChild.setAttribute('aria-label','永久删除 '+row.title);
     theater.cards.push(b);fragment.append(card);theaterThumbs.observe(b.firstChild,row.id);
   }
   $('theaterGrid').append(fragment);
 }
 function renderTheaterGrid(reset=false){
+  if(armedDelete?.button.matches('[data-theater-delete]'))clearArmedDelete('gallery');
   const {kind,name,rows}=theater,grid=$('theaterGrid'),tasks=galleryTaskImageIds();
+  $('theaterHideManga').hidden=kind!=='quick'||name!=='all';
   const query=$('theaterSearch').value.trim().toLowerCase(),order=$('theaterSort').value;
   const filters=$('theaterQuickFilters'),dates=theaterDates();
   const filter=filters.querySelector('[data-filter][aria-pressed=true]').dataset.filter;
@@ -526,11 +544,11 @@ function renderTheaterGrid(reset=false){
     if(!theaterMatches(r,filter,orientation,dates))return false;
     if(query&&![r.title,r.folder,...r.character_names].some(s=>s.toLowerCase().includes(query)))return false;
     if(kind==='role')return r.character_names.includes(name);
-    if(kind==='folder')return r.folder===name;
+    if(kind==='folder')return name==='漫画'?isMangaFolder(r.folder):r.folder===name;
     if(name==='tasks')return theaterHasTask(r,tasks);
     if(name==='favorite')return r.favorite;
     if(name==='uncategorized')return !r.folder;
-    return true;
+    return inTheaterAll(r);
   });
   if(order==='title')theater.visible.sort((a,b)=>a.title.localeCompare(b.title,'zh-CN',{numeric:true}));
   if(order==='recent'||order==='oldest')theater.visible.sort((a,b)=>(order==='recent'?-1:1)*(a.created-b.created));
@@ -549,10 +567,36 @@ function renderTheaterGrid(reset=false){
     (theater.cards.length<keep||grid.scrollHeight<=grid.clientHeight));
   grid.scrollTop=top;theaterSyncSelection();syncTheaterCull();
 }
+// Keep unaffected cards, their decoded thumbnails and the scroll anchor mounted.
+function removeTheaterImages(ids){
+  ++theater.revision;
+  const {kind,name,cursor,visible}=theater;
+  const current=visible[cursor]?.id;
+  theater.rows=theater.rows.filter(row=>!ids.has(row.id));
+  for(const id of ids){
+    theater.chosen.delete(id);theater.rejected.delete(id);theater.visibleRejected.delete(id);
+  }
+  renderTheaterNavigation({folders,characters:galleryCharacters});
+  if(theater.headers.size||theater.kind!==kind||theater.name!==name||!theater.rows.length)return renderTheaterGrid();
+  theater.visible=visible.filter(row=>!ids.has(row.id));
+  if(!theater.visible.length)return renderTheaterGrid();
+  const keep=theater.cards.length;
+  theater.cards=theater.cards.filter(card=>{
+    if(!ids.has(card.dataset.viewImage))return true;
+    theaterThumbs.remove(card.firstChild);card.parentElement.remove();return false;
+  });
+  theater.cards.forEach((card,index)=>{card.dataset.index=index;});
+  if(theater.cards.length<Math.min(keep,theater.visible.length))appendTheaterCards(keep);
+  const index=theater.visible.findIndex(row=>row.id===current);
+  focusTheaterCard(index<0?Math.min(cursor,theater.visible.length-1):index,false);
+  theaterSyncSelection();syncTheaterCull();
+}
 async function refreshTheater(afterFavorite=false){
   const revision=++theater.revision;
   try{
-    const state=await api.gallery_snapshot('',false,null,null,null,imageLineages.version,false,true);
+    // Keep all rows for immediate navigation to 漫画 and its children; apply
+    // the visibility switch only in the all-images view, before selection.
+    const state=await api.gallery_snapshot('',false,null,null,null,imageLineages.version,false,true,GALLERY_PAGE_SIZE,false);
     if(revision!==theater.revision||!$('galleryTheaterDialog').open)return;
     theater.rows=state.images;
     if(theater.rejected.size){
@@ -579,24 +623,33 @@ async function openTheater(){
   await refreshTheater();
 }
 async function theaterZoom(id){
-  closeGalleryFolderMenu();
+  closeGalleryFolderMenu();clearArmedDelete('gallery');
   const dialog=$('theaterPreview'),index=theater.visible.findIndex(r=>r.id===id);
   theater.zoom=id;
   focusTheaterCard(index,false);
   $('theaterPrev').disabled=index===0;$('theaterNext').disabled=index===theater.visible.length-1;
   $('theaterPreviewTitle').textContent=theater.visible[index].title;
-  $('theaterPicture').removeAttribute('src');$('theaterLoad').disabled=true;
+  $('theaterPicture').removeAttribute('src');$('theaterLoad').disabled=$('theaterPreviewDelete').disabled=true;
   if(!dialog.open)dialog.showModal();
   try{
     const row=await cachedGalleryImage(id);
     if(theater.zoom!==id||!dialog.open)return;
     if(row.missing){$('theaterPreviewTitle').textContent='原文件缺失';return;}
-    $('theaterPicture').src=row.image;$('theaterLoad').disabled=false;
+    $('theaterPicture').src=row.image;$('theaterLoad').disabled=$('theaterPreviewDelete').disabled=false;
   }catch(error){if(theater.zoom===id)$('theaterPreviewTitle').textContent=error.message;}
 }
 function stepTheater(delta){
+  if(deletingImage)return;
   const index=theater.visible.findIndex(r=>r.id===theater.zoom);
   if(index>=0&&theater.visible[index+delta])return theaterZoom(theater.visible[index+delta].id);
+}
+async function deleteTheaterImage(id,button){
+  const preview=$('theaterPreview');
+  const restoreFocus=$('theaterGrid').contains(document.activeElement);
+  if(!await requestPermanentDelete('image',id,button,theater.rows))return;
+  if(!theater.visible.length){preview.close();return;}
+  if(preview.open&&theater.zoom===id)return theaterZoom(theater.visible[theater.cursor].id);
+  if(restoreFocus&&!preview.open)focusTheaterCard(theater.cursor,true);
 }
 
 // Keep both full-resolution files outside the editor's active draft. Compare
@@ -703,7 +756,7 @@ function bindImageCompare(){
       if(movingImages||folderOperationBusy||deletingImage)return;
       const state=imageCompare,drop=state.rows[1-i];
       try{
-        const deleted=await requestPermanentDelete('image',drop.id,drop.title,keep,state.rows,true);
+        const deleted=await requestPermanentDelete('image',drop.id,keep,state.rows,true);
         if(deleted&&state===imageCompare)dialog.close();
       }catch(error){if(state===imageCompare)$('compareStatus').textContent=error.message;}
     };
@@ -808,7 +861,7 @@ function bindTheaterReview(){
   document.addEventListener('keydown',theaterCullKey);
   $('theaterCullDelete').onclick=async e=>{
     if(!theater.visibleRejected.size||movingImages||folderOperationBusy||deletingImage)return;
-    try{await requestPermanentDelete('batch',[...theater.visibleRejected],'',e.currentTarget,theater.rows,true);}
+    try{await requestPermanentDelete('batch',[...theater.visibleRejected],e.currentTarget,theater.rows,true);}
     catch(error){$('theaterStatus').textContent=error.message;}
   };
   $('theaterCompareBtn').onclick=()=>{
@@ -854,6 +907,8 @@ function bindTheater(){
     if(card)focusTheaterCard(Number(card.dataset.index),false);
   };
   grid.onclick=async e=>{
+    const trash=e.target.closest('[data-theater-delete]');
+    if(trash)return deleteTheaterImage(trash.dataset.theaterDelete,trash);
     const star=e.target.closest('[data-star]'),b=e.target.closest('[data-view-image]');
     if(star){
       const id=star.dataset.star,row=theater.rows.find(r=>r.id===id);
@@ -888,9 +943,15 @@ function bindTheater(){
   $('theaterMove').onclick=()=>openMoveDialog([...theater.chosen]);
   $('theaterDelete').onclick=async e=>{
     if(!theater.chosen.size||movingImages||folderOperationBusy||deletingImage)return;
-    try{await requestPermanentDelete('batch',[...theater.chosen],'',e.currentTarget,theater.rows);}
+    try{await requestPermanentDelete('batch',[...theater.chosen],e.currentTarget,theater.rows);}
     catch(error){$('theaterStatus').textContent=error.message;}
   };
+  dialog.addEventListener('keydown',e=>{
+    if(!isGalleryDeleteKey(e)||theater.drag||document.querySelector('dialog[open]:not(#galleryTheaterDialog),:popover-open'))return;
+    const card=e.target.closest('.theater-card');
+    if(theater.chosen.size){e.preventDefault();$('theaterDelete').click();}
+    else if(card&&!theater.multiple){e.preventDefault();card.querySelector('.thumb-delete').click();}
+  });
   grid.ondragstart=e=>{
     const b=e.target.closest('[data-view-image]');
     if(!b||movingImages||deletingImage||folderOperationBusy){e.preventDefault();return;}
@@ -919,12 +980,15 @@ function bindTheater(){
     await moveImagesToFolder(ids,b.dataset.dropFolder);
   };
   $('theaterPrev').onclick=()=>stepTheater(-1);$('theaterNext').onclick=()=>stepTheater(1);
+  $('theaterPreviewDelete').onclick=e=>deleteTheaterImage(theater.zoom,e.currentTarget);
   $('theaterPreview').onkeydown=e=>{
+    if(isGalleryDeleteKey(e)){e.preventDefault();$('theaterPreviewDelete').click();return;}
     if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();void stepTheater(e.key==='ArrowRight'?1:-1);}
   };
   $('theaterPreview').onclose=()=>{if(!$('theaterPreview').open){theater.zoom=null;$('theaterPicture').removeAttribute('src');}};
   $('theaterClosePreview').onclick=$('theaterPicture').onclick=()=>$('theaterPreview').close();
   $('theaterLoad').onclick=()=>{
+    if(deletingImage)return;
     const id=theater.zoom;
     $('theaterPreview').close();dialog.close();
     return activateGalleryImage(id);

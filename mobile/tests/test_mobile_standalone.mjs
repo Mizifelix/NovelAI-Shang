@@ -501,7 +501,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.145','Android version')
+  check($('.brand').title === brand + ' · 2.0.152','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&

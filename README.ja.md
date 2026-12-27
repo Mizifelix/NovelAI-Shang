@@ -2,27 +2,26 @@
 
 [简体中文](README.md) · [English](README.en.md) · **日本語**
 
-Windows 10 / 11 x64 · Android 8.0+　|　[MIT ライセンス](LICENSE.md)　|　[自動チェック](https://github.com/Mizifelix/NovelAI-Shang/actions/workflows/checks.yml)
+Windows 10 / 11 x64 · Android 8.0+　|　[MIT ライセンス](LICENSE.md)　|　[自動チェック](../../actions/workflows/checks.yml)
 
 Windows では画像を見ながらプロンプトを編集し、絵コンテを作って作品を整理できます。Android 版なら、外出先でも**パソコンやペアリングなし**でプロンプトの作成、画像生成、部分修正ができます。APK のギャラリーは端末専用です。PC のギャラリーを開きたいときは、別機能の LAN 接続をお使いください。
 
-**[Windows ポータブル版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-win-x64.zip)** · **[Android 単体版 APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-android.apk)** · [チェックサム](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/SHA256SUMS.txt) · [リリース v2.0.141-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1)
+**[Windows ポータブル版](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip)** · **[Android 単体版 APK](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-android.apk)** · [チェックサム](../../releases/download/v2.0.152-public.1/SHA256SUMS.txt) · [リリース v2.0.152-public.1](../../releases/tag/v2.0.152-public.1)
 
-[リリースノート](docs/RELEASE_NOTES.md#日本語) · [スタートガイド](docs/GETTING_STARTED.md#日本語) · [機能ガイド](docs/FEATURE_GUIDE.md#日本語) · [変更履歴](CHANGELOG.md) · [不具合の報告・機能の提案](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
+[リリースノート](docs/RELEASE_NOTES.md#日本語) · [スタートガイド](docs/GETTING_STARTED.md#日本語) · [機能ガイド](docs/FEATURE_GUIDE.md#日本語) · [変更履歴](CHANGELOG.md) · [不具合の報告・機能の提案](../../issues/new/choose)
 
-## Windows 版の見どころ · 2.0.141-public.1
+## Windows 版の見どころ · 2.0.152-public.1
 
-- **💬 吹き出し追加**：プレビュー上で吹き出しをドラッグし、ダブルクリックで文字を編集できます。元画像を上書きせず、同じ解像度でギャラリーに別画像として保存します。ページ編集の先頭のテンプレートも元の縦横比を保ちます。12 種類の効果音は日本語のみ、中国語のみ、中国語の注釈付き日本語から選べます。
-- **セリフの場所を確保**：吹き出し用の余白を指定し、文字なしの絵、V5 の空の吹き出し、複数コマの構成から選びます。「✨ AI セリフ生成」を押すと、画像または選択中のコマのサムネイル（長辺最大 448 px）を画像認識モデルに送り、編集可能な吹き出しを配置します。AI の利用料がかかる場合があります。
-- **🎯 人物配置**：キャラ欄、簡易表示、マンガ流から配置画面を開けます。キャラがいない場合は 1 人目が自動で追加されます。吹き出し用の余白を示す破線を目安にプレビュー上で目印を動かすか、8 種類の配置から選べます。
-- **🎭 キャラ設定ロック（Cast Bible）**：下書きやギャラリー画像のプロンプトから外見、衣装、画風を抽出して次のコマに引き継ぎます。設定のずれを確認し、描画済みの絵を変えずに全コマのプロンプトを揃えられます。キャラ設定の精密参照は初期設定ではオフです。現在のコマで有効にすると、生成のたびに異なる参照画像 1 枚につき 5 ポイントが加算されます。
-- **左側の操作と配色**：よく使う AI ボタンを常時表示し、ツールを上方向に展開します。前の会話を削除するスイッチは送信ボタンの横にあります。入力欄の上のハンドルで高さを 56～130 px に調整できます。明暗のテーマは温かみのあるアイボリーと黒を基調に、琥珀色と白のスイッチを組み合わせました。
+- **1 枚の画像から 1 冊へ**：3 列の作業画面で文字入れ、コマ制作、ページ一括生成を切り替え、右側でページを確認・挿入・並べ替えできます。42 種類のレイアウトと 4 種類の用紙比率に対応。画像に合わせたコマ割り、枠の吸着、番号のドラッグによる読む順序の変更、コマ拡大、50～260% のズームが使えます。
+- **前のコマから続きを描く**：入力済みの物語・画面説明・セリフを優先。画風・外見・衣装を個別に固定でき、96 種類の衣装を検索できます。別画像からは初期設定で画風のみを参照。V5 の詳しい自然文と短いタグ、5 種類のカメラ演出を選べます。一括生成にはコマの枠線をガイドにできます。
+- **文字と効果**：吹き出し・文字・効果音はドラッグで移動し、ホバー時の削除ボタン、Alt＋クリック、種類別の一括削除に対応。AI で感情に合うセリフを作り、キャラを避けて読む順に配置できます。透過画像やブラシを使った枠越え、裁ち落とし、6 種類の効果レイヤーをプレビューできます。
+- **操作性**：アイボリーとオブシディアンの配色を上部で切り替え。主画像の下から拡大、塗り、吹き出し、配置、保存、コピーを実行できます。貼り付けた API 設定の自動判定と接続先の切り替えに対応。マンガ処理はバックグラウンドで進み、通知と音は個別にオフにできます。コマ素材と完成ページは別々に保存し、通常のギャラリーでは初期設定で非表示にします。
 
 ## Android 単体版の画面プレビュー
 
-スマートフォンで [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1) を開き、`NovelAI-Shang-2.0.141-public.1-android.apk` をダウンロードして直接インストールします。**PC もペアリングも不要です。** 端末から各サービスに直接接続するため、画像生成やクラウド AI にはインターネット接続が必要です。
+スマートフォンで [Releases](../../releases/tag/v2.0.152-public.1) を開き、`NovelAI-Shang-2.0.152-public.1-android.apk` をダウンロードして直接インストールします。**PC もペアリングも不要です。** 端末から各サービスに直接接続するため、画像生成やクラウド AI にはインターネット接続が必要です。
 
-**SHANG 2.0.141 · ホワイトギャラリー / 黒曜の暗室**
+**SHANG 2.0.152 · ホワイトギャラリー / 黒曜の暗室**
 
 上部にモデルと残高を表示します。左右のスワイプで作成、ひらめき、ギャラリー、編集を切り替えます。ぼかしは設定でオフにできます。
 
@@ -32,7 +31,7 @@ Windows では画像を見ながらプロンプトを編集し、絵コンテを
 - **作成**：大きなプレビューの下で AI にプロンプトを作成させたり、タグや除外タグの重み、キャラの位置を調整したりできます。プレビューの下の画風や参照画像のボタンをタップして設定を見直し、生成前に見積もりを確認できます。
 - **ひらめき**：10 種類の画風を試すか、PC 版で書き出した画風の JSON を読み込めます。検索、分類、お気に入り登録、書き出しに対応。2～5 種類の画風を混ぜ、気に入った枠を固定して残りの画風や重みを再抽選できます。結果は下書きや AI 作成に使えます。
 - **ギャラリー**：サムネイルを 24 枚ずつ読み込み、必要なときだけ原画像を取得します。検索、絞り込み、A/B 比較、PNG からのプロンプトの復元に対応。拡大表示中に左右のスワイプで作品を切り替え、「画風に保存」や「参照に保存」で再利用できます。
-- **編集**：表示中の画像を指でなぞって部分修正できます。画像変換、6 種類のディレクターツール、2 倍・4 倍の拡大にも切り替えられます。
+- **編集**：表示中の画像を指でなぞって部分修正できます。画像変換、6 種類のディレクターツール、2 倍の拡大にも切り替えられます。
 
 **参照画像の使い方**：「ひらめき → 参照画像」で端末のアルバム、お気に入りの参照画像、ギャラリーで星を付けた作品、直近 12 枚の履歴から選びます。V5 と V4.5 のテキストからの画像生成では最大 4 枚まで指定できます。画像ごとにキャラ、画風、両方のいずれかを選び、強度と忠実度を調整したり、一時停止したりできます。有効な画像 1 枚につき見積もりが 5 ポイント増えます。お気に入り登録だけなら無料です。画風と参照画像は端末内の IndexedDB に保存されます。参照のお気に入りは元画像と設定を含む JSON として個別に書き出せます。読み込んだだけでは参照は有効になりません。
 
@@ -40,7 +39,7 @@ Windows では画像を見ながらプロンプトを編集し、絵コンテを
 
 ![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
 
-[高解像度のプレビューをオンラインで開く · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.141-public.1/mobile/docs/previews/showcase-sheet.png) · [ローカルの画面プレビュー集](mobile/preview.html)
+[高解像度のプレビューをオンラインで開く · 3200 × 2048](mobile/docs/previews/showcase-sheet.png) · [ローカルの画面プレビュー集](mobile/preview.html)
 
 [画風ライブラリー](mobile/docs/previews/09-artists-light.png) · [参照画像のお気に入り](mobile/docs/previews/10-references-light.png) · [ランダムミックス](mobile/docs/previews/11-mixer-dark.png)
 
@@ -63,7 +62,7 @@ Windows では画像を見ながらプロンプトを編集し、絵コンテを
 
 ## Windows 版を初めて使うときは
 
-1. [`NovelAI-Shang-2.0.141-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-win-x64.zip) を新しいフォルダーにすべて展開し、`NovelAI-Shang.exe` を起動します。Microsoft Edge WebView2 ランタイムが必要です。更新前にアプリを終了し、[使用中のデータフォルダー](docs/PRIVACY.md#日本語)をバックアップしてください。新規インストールでは `%LOCALAPPDATA%\NovelAI-Shang Public` を使い、旧フォルダーだけがある場合はそちらを引き続き使います。
+1. [`NovelAI-Shang-2.0.152-public.1-win-x64.zip`](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip) を新しいフォルダーにすべて展開し、`NovelAI-Shang.exe` を起動します。Microsoft Edge WebView2 ランタイムが必要です。更新前にアプリを終了し、[使用中のデータフォルダー](docs/PRIVACY.md#日本語)をバックアップしてください。新規インストールでは `%LOCALAPPDATA%\NovelAI-Shang Public` を使い、旧フォルダーだけがある場合はそちらを引き続き使います。
 2. 日本語に切り替えたら、**「？ガイド」→「はじめに」** を開きます。画像を生成せずに、プロンプトの作例を確認できます。手元の PNG や WebP を AI アシスタントにドロップすると、画像から読み取れるプロンプトや生成設定を確認できます。
 3. 画像を生成するときはご自身の NovelAI アカウントを接続します。AI にプロンプトの編集を頼む場合は、アシスタントの接続先も設定します。**画像生成と AI の利用料金は別です。** 自動生成を有効にする前に、送信内容と見積もりを確認してください。[データとプライバシー](docs/PRIVACY.md#日本語)
 
@@ -94,7 +93,7 @@ Windows では画像を見ながらプロンプトを編集し、絵コンテを
 | 画像を整理する | フォルダーやキャラクター別に閲覧し、命名専用のモデルを指定できます。「系統図」では元画像から派生した画像をたどれます。 |
 | フォルダーを並べ替える | 切り替えバーでは左右に、「クイック選択」→「フォルダー」や「大型ギャラリー」の左側では上下にドラッグし、金色の線が目的の位置に来たら放します。 |
 
-[ソースからの起動とビルド](#ソースからの起動とビルド) · [開発への参加](https://github.com/Mizifelix/NovelAI-Shang/blob/main/CONTRIBUTING.md) · [ライセンス](#ライセンス)
+[ソースからの起動とビルド](#ソースからの起動とビルド) · [開発への参加](CONTRIBUTING.md) · [ライセンス](#ライセンス)
 
 <details>
 <summary><strong>機能と操作の詳細</strong></summary>
@@ -182,7 +181,7 @@ QuickTag やコミュニティの作例から、画面全体と全キャラク�
 
 ## 公開版の入手とデータの保存先
 
-[リリースページ](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1) の `NovelAI-Shang-2.0.141-public.1-win-x64.zip` には、アプリ、ソースコード、ドキュメント、ライセンスが含まれます。新規インストール時のデータは `%LOCALAPPDATA%\NovelAI-Shang Public` に保存されます。
+[リリースページ](../../releases/tag/v2.0.152-public.1) の `NovelAI-Shang-2.0.152-public.1-win-x64.zip` には、アプリ、ソースコード、ドキュメント、ライセンスが含まれます。新規インストール時のデータは `%LOCALAPPDATA%\NovelAI-Shang Public` に保存されます。
 
 画像認識には画像入力に対応したモデルが必要です。画像生成と AI へのリクエストには、接続先の利用枠がそれぞれ使われます。[データとプライバシー](docs/PRIVACY.md#日本語)もご確認ください。
 
@@ -398,7 +397,7 @@ python -B -m unittest mobile/tests/test_android_project.py
 gradle -p mobile/android assembleDebug
 ```
 
-ローカルのデバッグ版は `mobile/android/app/build/outputs/shang/NovelAI-Shang-android.apk` に出力されます。Android だけをビルドする場合は [android-apk.yml](https://github.com/Mizifelix/NovelAI-Shang/actions/workflows/android-apk.yml) を使います。[release.yml](https://github.com/Mizifelix/NovelAI-Shang/actions/workflows/release.yml) は `python -B tools/package_release.py --version` でバージョンを取得し、両方のビルドが成功してから、Windows ZIP、バージョン付き APK、両方のハッシュを載せた `SHA256SUMS.txt` を同じタグで公開します。公開済みのリリースは上書きしません。`main` で手動実行するか、`Release ` で始まるコミットメッセージを使って `main` にプッシュすると起動します。
+ローカルのデバッグ版は `mobile/android/app/build/outputs/shang/NovelAI-Shang-android.apk` に出力されます。Android だけをビルドする場合は [android-apk.yml](../../actions/workflows/android-apk.yml) を使います。[release.yml](../../actions/workflows/release.yml) は `python -B tools/package_release.py --version` でバージョンを取得し、両方のビルドが成功してから、Windows ZIP、バージョン付き APK、両方のハッシュを載せた `SHA256SUMS.txt` を同じタグで公開します。公開済みのリリースは上書きしません。`main` で手動実行するか、`Release ` で始まるコミットメッセージを使って `main` にプッシュすると起動します。
 
 ## ライセンス
 

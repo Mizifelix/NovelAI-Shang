@@ -205,11 +205,15 @@ async function recentAITiers(pid,entry,options){
   await forgetRecentAIModel(pid,entry);
   throw new Error('最近使用的档位已失效，请重新选择。');
 }
+function configuredAIProfile(profile){
+  return profile.has_key!==false||(['ollama','lmstudio','compatible'].includes(profile.provider)&&
+    /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(profile.base_url));
+}
 function recentAIModelAvailable({pid,entry}){
   if(pid==='chatgpt')return chatState.profiles.some(p=>p.id===entry.profile_id)&&
     (entry.profile_id!==chatState.active||chatState.sharing);
   if(localAIProfiles[pid])return !aiModelCatalogs.has(pid)||aiModelCatalogs.get(pid).some(m=>m.id===entry.model);
-  return aiState.profiles.some(p=>p.id===pid);
+  return aiState.profiles.some(p=>p.id===pid&&configuredAIProfile(p));
 }
 async function recentChatTarget(entry){
   const account=entry.profile_id;
@@ -270,7 +274,7 @@ function activateAIChoice(choice){
   return pid==='chatgpt'?chooseChatModel(entry.model,entry):chooseAPIModel(entry.model,entry);
 }
 function recentAILabel(pid,entry,name){
-  const peers=aiRecentModels.slice(0,3).filter(item=>item.entry!==entry&&item.entry.model===entry.model);
+  const peers=aiRecentModels.filter(item=>item.entry!==entry&&item.entry.model===entry.model);
   const parts=[];
   if(peers.some(item=>item.pid!==pid))parts.push(name);
   if(pid==='chatgpt'&&peers.some(item=>item.pid===pid&&item.entry.profile_id!==entry.profile_id))
@@ -297,7 +301,7 @@ function renderAIRecentModels(busy){
   aiRecentModels=aiRecentModels.filter(recentAIModelAvailable);
   bar.hidden=!aiRecentModels.length;
   if(bar.hidden){bar.replaceChildren();return;}
-  const buttons=aiRecentModels.slice(0,3).map((item,index)=>{
+  const buttons=aiRecentModels.slice(0,5).map((item,index)=>{
     const {pid,entry}=item,button=bar.children[index]||document.createElement('button');
     const name=pid==='chatgpt'?'ChatGPT':aiProfile(pid).name;
     const account=pid==='chatgpt'?' · '+chatState.profiles.find(p=>p.id===entry.profile_id).label:'';
@@ -313,6 +317,98 @@ function renderAIRecentModels(busy){
   });
   if(buttons.length!==bar.childElementCount)bar.replaceChildren(...buttons);
 }
+function isAIChatModel(id){
+  return !/(?:^|[-_./:])(?:embeddings?|embed|whisper|tts|stt|moderation|dall-e|image|imagen|rerank(?:er)?|transcribe|speech|audio|video|sora|veo|realtime)(?:[-_./:\d]|$)/i.test(id);
+}
+function aiModelRank(id){
+  if(!isAIChatModel(id))return 100;
+  const snapshot=/(?:^|[-_.:])(?:20\d{2}[-.]?\d{2}(?:[-.]?\d{2})?|\d{4}|\d{6})(?:$|[-_.:])/.test(id);
+  const popular=/(?:^|\/)(?:deepseek-(?:chat|reasoner)|gemini-(?:2\.5|3|4)|claude-(?:sonnet|opus)|gpt-(?:5|4\.1|4o)|qwen|glm|grok)/i.test(id);
+  return (snapshot?10:0)+(popular?0:1);
+}
+// Readiness is shared by the sidebar and the switcher. Never probe every API on a repaint.
+function aiPlatformCatalogs(){
+  const allowed=new Set([...$('aiProvider').options].filter(o=>!o.disabled).map(o=>o.value));
+  const catalogs=[];
+  for(const {id,label} of chatState.profiles){
+    const active=id===chatState.active,loggedIn=!active||chatState.sharing&&chatState.connected!==false;
+    const models=aiWorkspaceChatCatalogs.get(id)||(active?chatModels:[]);
+    // On cold start a saved subscription may not have loaded its catalog yet.
+    const configured=active&&loggedIn&&currentAI()!=='chatgpt'&&!aiWorkspaceChatCatalogs.has(id)?chatState.model:'';
+    catalogs.push({pid:'chatgpt',account:id,title:'ChatGPT · '+label,models,configured,ready:loggedIn&&!!(models.length||configured)});
+  }
+  if(!chatState.profiles.length)catalogs.push({pid:'chatgpt',account:null,title:'ChatGPT',ready:false});
+  for(const profile of [...Object.values(localAIProfiles),...aiState.profiles]){
+    const {id:pid,name:title,model}=profile;
+    if(!allowed.has(pid))continue;
+    const models=aiModelCatalogs.get(pid)||[];
+    const configured=localAIProfiles[pid]?'':model;
+    const ready=configuredAIProfile(profile)&&!!(models.length||configured&&!aiModelCatalogs.has(pid));
+    catalogs.push({pid,account:null,title,models,configured,ready});
+  }
+  return catalogs;
+}
+function aiPlatformChoice(pid,catalogs){
+  const saved=aiWorkspaceProfile(pid);
+  const matches=entry=>catalogs.some(c=>c.account===entry.profile_id&&(c.configured===entry.model||
+    pid!=='chatgpt'&&!localAIProfiles[pid]&&!aiModelCatalogs.has(pid)||
+    c.models.some(m=>(pid==='chatgpt'?m.slug:m.id)===entry.model)));
+  if(followsAssistantModel(currentAIWorkspace())){
+    const recent=aiRecentModels.find(item=>item.pid===pid&&matches(item.entry));
+    if(recent)return recent;
+  }
+  if(saved&&matches(saved))return {pid,entry:saved};
+  const catalog=catalogs.find(c=>c.account===chatState.active)||catalogs[0];
+  const model=catalog.configured||catalog.models.map(m=>pid==='chatgpt'?m.slug:m.id).sort((a,b)=>aiModelRank(a)-aiModelRank(b))[0];
+  return {pid,entry:{model,profile_id:catalog.account,options:{}}};
+}
+let aiAutoSelectPending=false;
+async function discoverLocalAIPlatforms(){
+  if(document.body.classList.contains('remote-web-client'))return;
+  if(api.ai_ready_local_models){
+    await Promise.all(Object.keys(localAIProfiles).map(async pid=>{
+      if(pid===currentAI())return;
+      const {models,message}=await api.ai_ready_local_models(pid);
+      if(aiModelCatalogs.has(pid)||pid===currentAI())return;
+      if(models.length){
+        aiModelCatalogs.set(pid,models);
+        renderAIReadyPlatforms(chatActionsBusy());
+      }else{
+        document.querySelector('[data-test-local="'+pid+'"]').parentElement.querySelector('output').textContent=message;
+        aiRecentModels=aiRecentModels.filter(item=>item.pid!==pid);
+        renderAIRecentModels(chatActionsBusy());
+      }
+    }));
+  }
+  aiAutoSelectPending=true;
+  renderAIReadyPlatforms(chatActionsBusy());
+}
+function renderAIReadyPlatforms(busy){
+  const bar=$('aiReadyPlatforms'),platforms=new Map();
+  for(const catalog of aiPlatformCatalogs()){
+    if(!catalog.ready)continue;
+    if(!platforms.has(catalog.pid))platforms.set(catalog.pid,[]);
+    platforms.get(catalog.pid).push(catalog);
+  }
+  bar.hidden=!platforms.size;
+  const buttons=Array.from(platforms,([pid,catalogs],index)=>{
+    const button=bar.children[index]||document.createElement('button');
+    const name=pid==='chatgpt'?'ChatGPT':catalogs[0].title;
+    button.type='button';button.dataset.pid=pid;button.disabled=busy;
+    button.translate=!!localAIProfiles[pid];
+    button.textContent=localAIProfiles[pid]?name.replace(/^本机 /,''):name;
+    button.title=name;button.setAttribute('aria-pressed',String(pid===currentAI()));
+    button.onclick=()=>activateAIChoice(aiPlatformChoice(pid,catalogs));
+    return button;
+  });
+  if(bar.childElementCount!==buttons.length)bar.replaceChildren(...buttons);
+  const workspace=currentAIWorkspace();
+  if(aiAutoSelectPending&&!busy&&aiWorkspaceRestoredId===workspace&&followsAssistantModel(workspace)){
+    aiAutoSelectPending=false;
+    if(buttons.length===1&&(!platforms.has(currentAI())||!currentAIModel())&&!workspaceHasActiveTask(workspace)&&!aiModelChange)
+      buttons[0].click();
+  }
+}
 function quickTierLabels(options,pid){
   return ['mode','effort','speed'].filter(field=>options[field]&&options[field]!=='default')
     .map(field=>aiOptionLabel(field,options[field],pid).split(' · ')[0]);
@@ -325,11 +421,21 @@ function renderAIQuickTrigger(busy){
   $('aiQuickModel').translate=!model;
   $('aiQuickModel').textContent=model||'选择模型';
   $('aiQuickTiers').textContent=aiOptionsReady()&&!aiOptions.invalid?quickTierLabels(aiOptions.selected,pid).join(' · '):'';
+  $('aiQuickSwitcherBtn').title=[$('aiQuickProvider').textContent,$('aiQuickModel').textContent,$('aiQuickTiers').textContent,'Alt+M 切换模型'].filter(Boolean).join(' · ');
 }
 function bindAIQuickSwitcher(){
   const trigger=$('aiQuickSwitcherBtn'),dialog=$('aiQuickSwitcherPopover'),search=$('aiQuickSwitcherSearch');
   const list=$('aiQuickSwitcherList'),status=$('aiQuickSwitcherStatus'),options=$('aiQuickSwitcherOptions');
   const filters=$('aiQuickSwitcherFilters');
+  const recentBar=$('aiRecentModels');
+  recentBar.onwheel=event=>{
+    if(event.deltaX||event.ctrlKey||event.shiftKey)return;
+    const max=recentBar.scrollWidth-recentBar.clientWidth;
+    if(event.deltaY>0?recentBar.scrollLeft>=max-1:recentBar.scrollLeft<=0)return;
+    event.preventDefault();
+    recentBar.scrollBy({left:event.deltaY,behavior:'instant'});
+  };
+  const expanded=new Set();
   let selectedIndex=0,choices=[],working=false,filter='all';
   const button=(label,action)=>{
     const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=action;return b;
@@ -375,6 +481,7 @@ function bindAIQuickSwitcher(){
         if(aiProfile(pid)!==profile)throw Error('连接已变更，请重新刷新');
         aiModelCatalogs.set(pid,models);invalidateModelOptions(pid);
       }
+      renderAIReadyPlatforms(chatActionsBusy());
       status.textContent='已刷新模型';
     });
   }
@@ -387,7 +494,9 @@ function bindAIQuickSwitcher(){
     dialog.close();
     if(pid==='chatgpt'){
       if(currentAI()!==pid)await selectAI(pid);
-      $('aiSettingsDetails').open=true;$('chatProfiles').focus();
+      if(conciseModeEnabled)await setConciseMode(false);
+      $('aiSettingsDetails').open=true;
+      (chatState.sharing?$('chatProfiles'):$('chatSignIn')).focus();
     }else if(localAIProfiles[pid]){
       $('aiSettings').click();$('aiLocalConnections').querySelector('[data-test-local="'+pid+'"]').focus();
     }else{
@@ -457,6 +566,8 @@ function bindAIQuickSwitcher(){
     choices=[];selectedIndex=0;search.removeAttribute('aria-activedescendant');
     function group(title,rows,provider,account){
       const section=document.createElement('section'),head=document.createElement('header');
+      const key=JSON.stringify([provider,account]);
+      const compact=provider&&filter==='all'&&!search.value.trim()&&rows.length>6;
       const heading=document.createElement('strong');
       heading.translate=!provider||!!localAIProfiles[provider];
       heading.textContent=title;head.append(heading);
@@ -469,7 +580,7 @@ function bindAIQuickSwitcher(){
         head.append(reloadButton(provider,account,title));
       }
       section.append(head);
-      for(const {pid,entry,name} of rows){
+      for(const {pid,entry,name} of compact&&!expanded.has(key)?rows.slice(0,6):rows){
         const profile=aiProfile(pid),accountLabel=chatState.profiles.find(p=>p.id===entry.profile_id)?.label;
         const label=pid==='chatgpt'?'ChatGPT · '+(accountLabel||'未登录'):profile?.name||'连接已移除';
         if(!matches([searchTitle,label,profile?.provider,pid,entry.model,name].join(' ')))continue;
@@ -494,54 +605,64 @@ function bindAIQuickSwitcher(){
         star.setAttribute('aria-label',star.title);row.append(pick,star);section.append(row);
       }
       if(section.childElementCount===1)return;
-      if(provider)heading.after(badge(section.childElementCount-1));
+      if(provider)heading.after(badge(compact?rows.length:section.childElementCount-1));
+      if(compact){
+        const open=expanded.has(key);
+        const toggle=button(open?'收起模型 ▴':'展开全部 '+rows.length+' 个模型 ▾',()=>{
+          if(open)expanded.delete(key);else expanded.add(key);
+          render();search.focus();
+        });
+        toggle.className='ai-switch-expand';toggle.setAttribute('aria-expanded',String(open));section.append(toggle);
+      }
       fragment.append(section);
     }
     // Read only local catalogs on open/search. A refresh is always explicit and scoped to one connection.
-    function catalog(pid,account,title,models,configured){
+    const ordered=aiPlatformCatalogs().sort((a,b)=>Number(b.pid===currentAI())-Number(a.pid===currentAI()));
+    for(const {pid,account,title,models,configured,ready} of ordered){
+      if(!ready){empty.push({pid,account,title});continue;}
       const saved=aiWorkspaceProfile(pid);
       const ids=new Map(models.map(m=>[pid==='chatgpt'?m.slug:m.id,m.name]));
-      if(configured&&!ids.has(configured)&&!localAIProfiles[pid])ids.set(configured,configured);
-      if(!ids.size){empty.push({pid,account,title});return;}
+      if(configured&&!ids.has(configured))ids.set(configured,configured);
+      if(configured&&!models.length){
+        for(const item of aiPinnedModels)if(item.pid===pid&&item.profile_id===account)ids.set(item.model,item.label);
+        for(const item of aiRecentModels)if(item.pid===pid&&item.entry.profile_id===account)ids.set(item.entry.model,item.entry.model);
+      }
       platforms.set(pid,{title:pid==='chatgpt'?'ChatGPT':title,count:(platforms.get(pid)?.count||0)+ids.size});
       catalogs.push({pid,account,title,saved,ids});
     }
-    for(const {id,label} of chatState.profiles){
-      if(id===chatState.active&&!chatState.sharing)continue;
-      const models=aiWorkspaceChatCatalogs.get(id)||(id===chatState.active?chatModels:[]);
-      const saved=aiWorkspaceProfile('chatgpt');
-      const configured=saved?.profile_id===id?saved.model:id===chatState.active?chatState.model:null;
-      catalog('chatgpt',id,'ChatGPT · '+label,models,models.length?null:configured);
-    }
-    for(const {id,name,model} of [...aiState.profiles,...Object.values(localAIProfiles)]){
-      if(allowed.has(id))catalog(id,null,name,aiModelCatalogs.get(id)||[],model);
-    }
     renderFilters(platforms);
-    if(filter==='all'||filter==='favorites')
+    if(filter==='favorites')
       group('★ 收藏',aiPinnedModels.map(({pid,label,...entry})=>({pid,entry,name:label})));
-    if(filter==='all'||filter==='recent')group('最近使用',aiRecentModels.filter(recentAIModelAvailable));
+    if(filter==='recent')group('最近使用',aiRecentModels.filter(item=>platforms.has(item.pid)&&recentAIModelAvailable(item)));
     for(const {pid,account,title,saved,ids} of catalogs){
       if(filter!=='all'&&filter!==pid)continue;
+      const pinned=aiPinnedModels.filter(p=>p.pid===pid&&p.profile_id===account);
+      const recent=aiRecentModels.filter(item=>item.pid===pid&&item.entry.profile_id===account);
       const rows=Array.from(ids,([model,name])=>{
-        const recent=aiRecentModels.find(item=>item.pid===pid&&item.entry.profile_id===account&&item.entry.model===model);
+        const star=pinned.findIndex(p=>p.model===model),last=recent.findIndex(item=>item.entry.model===model);
         const current=pid===currentAI()&&model===currentAIModel()&&(pid!=='chatgpt'||account===chatState.active);
         const options=current&&aiOptionsReady()&&!aiOptions.invalid?aiOptions.selected:
-          saved?.model===model&&saved.profile_id===account?saved.options:recent?.entry.options||{};
-        return {pid,name,entry:{model,profile_id:account,options}};
-      });
+          star>=0?pinned[star].options:last>=0?recent[last].entry.options:
+          saved?.model===model&&saved.profile_id===account?saved.options:{};
+        const rank=current?-50:star>=0?-30+star:last>=0?-10+last:aiModelRank(model);
+        return {pid,name,rank,entry:{model,profile_id:account,options}};
+      }).sort((a,b)=>a.rank-b.rank);
       group(title,rows,pid,account);
     }
     if(filter==='all'&&empty.length){
       const fold=document.createElement('details'),summary=document.createElement('summary');
+      fold.className='ai-switch-unavailable';
       fold.open=!!list.querySelector('details[open]');
       for(const {pid,account,title} of empty){
         if(!matches([title,localAIProfiles[pid]&&DeskI18n.translate(title),pid,aiProfile(pid)?.provider].join(' ')))continue;
         const row=document.createElement('div'),label=document.createElement('strong');
         const settings=button('配置',()=>configure(pid));settings.dataset.configure=pid;
-        label.translate=!!localAIProfiles[pid];label.textContent=title;row.append(label,reloadButton(pid,account,title),settings);fold.append(row);
+        label.translate=!!localAIProfiles[pid];label.textContent=title;row.append(label);
+        if(pid!=='chatgpt'||account)row.append(reloadButton(pid,account,title));
+        row.append(settings);fold.append(row);
       }
       if(fold.childElementCount){
-        summary.textContent='未拉取 / 空平台 ('+fold.childElementCount+')';
+        summary.textContent='未配置 / 空平台 ('+fold.childElementCount+')';
         fold.prepend(summary);fragment.append(fold);
       }
     }
@@ -550,13 +671,15 @@ function bindAIQuickSwitcher(){
   }
   trigger.onclick=()=>{
     if(dialog.open){dialog.close();return;}
-    if(working||switchingImage||aiQuickApplying||document.querySelector('dialog[open]'))return;
-    search.value=status.textContent='';filter='all';list.replaceChildren();
+    if(working||switchingImage||aiQuickApplying||document.querySelector('dialog[open]:not(#mangaStudioDialog)'))return;
+    search.value=status.textContent='';filter='all';expanded.clear();list.replaceChildren();
     dialog.showModal();render();list.scrollTop=filters.scrollTop=0;search.focus();
   };
   dialog.onbeforetoggle=event=>trigger.setAttribute('aria-expanded',String(event.newState==='open'));
   $('aiQuickClose').onclick=()=>dialog.close();
-  $('aiQuickManage').onclick=()=>{dialog.close();$('aiSettings').click();};
+  $('aiQuickManage').onclick=()=>{
+    dialog.close();editAIConnection();$('aiSettingsDialog').showModal();$('aiSmartPaste').focus();
+  };
   dialog.onclick=event=>{
     if(event.target!==dialog)return;
     const box=dialog.getBoundingClientRect();
@@ -610,6 +733,7 @@ function renderAIControls(){
   $('chatModel').disabled=busy||!chatState.sharing||!chatModels.length;
   if($('aiQuickPresetBar'))$('aiQuickPresetBar').inert=busy;
   renderAIRecentModels(busy);
+  renderAIReadyPlatforms(busy);
   renderAIQuickTrigger(busy);
   if($('continuousPanel'))syncContinuousWorkspace();
   renderChatSessionControls();renderAIAttachments();
@@ -766,6 +890,86 @@ async function commitChooseAPIModel(model,recent){
   }
 }
 let aiConfigRevision=0,aiConfigModels=[];
+// 只匹配完整主机名。显式地址优先于 Key 前缀，中转站也可能签发带官方前缀的 Key。
+const AI_SMART_SITES=[
+  ['gemini',['generativelanguage.googleapis.com','aistudio.google.com','gemini.google.com','ai.google.dev'],'gemini-2.5-flash','AIza'],
+  ['claude',['api.anthropic.com','anthropic.com','console.anthropic.com','claude.ai'],'claude-sonnet-4-5','sk-ant-'],
+  ['openrouter',['openrouter.ai'],'openai/gpt-4o','sk-or-v1-'],
+  ['grok',['api.x.ai','x.ai','grok.com'],'grok-4','xai-'],
+  ['groq',['api.groq.com','groq.com','console.groq.com'],'llama-3.3-70b-versatile','gsk_'],
+  ['openai',['api.openai.com','openai.com','platform.openai.com'],'gpt-4o','sk-proj-'],
+  ['mistral',['api.mistral.ai','mistral.ai'],'mistral-small-latest'],
+  ['together',['api.together.xyz','together.xyz','api.together.ai','together.ai']],
+  ['fireworks',['api.fireworks.ai','fireworks.ai']],
+  ['deepseek',['api.deepseek.com','deepseek.com','platform.deepseek.com'],'deepseek-chat'],
+  ['siliconflow',['api.siliconflow.cn','siliconflow.cn']],
+  ['dashscope',['dashscope.aliyuncs.com','bailian.console.aliyun.com'],'qwen-plus'],
+  ['volcengine',['ark.cn-beijing.volces.com','volcengine.com']],
+  ['zhipu',['open.bigmodel.cn','bigmodel.cn'],'glm-4-plus'],
+  ['moonshot',['api.moonshot.cn','moonshot.cn','platform.moonshot.cn'],'moonshot-v1-8k'],
+  ['minimax',['api.minimaxi.com','minimaxi.com','api.minimax.chat','minimax.chat']],
+  ['ollama',['ollama.com']],
+  ['lmstudio',['lmstudio.ai']]
+];
+function smartParseDesktopAIInput(text){
+  const raw=text.replace(/\\"/g,'"').replace(/[\s"'“”‘’{},，;；\x60]+/gu,' ').trim();
+  let key=raw.match(/(?:^| )(?:(?:[\w-]+[_-])?api[ _-]?key|authorization|key|token|(?:api *)?密钥) *[:：=] *(?:Bearer +)?(\S+)/i)?.[1]||
+    raw.match(/(?:^| )Bearer +(\S+)/i)?.[1]||raw.match(/(?:^| )((?:sk-|AIza|xai-|gsk_|eyJ[\w-]+\.)\S+)/)?.[1]||'';
+  const field=raw.match(/(?:^| )(?:(?:\w+_)?(?:base[ _-]?url|api[ _-]?(?:base|url|endpoint)|url|endpoint)|(?:api *)?(?:地址|网址|接口地址)) *[:：=] *(\S+)/i);
+  const tokens=raw.split(' ');
+  const address=field?.[1]||raw.match(/\bhttps?:\/\/\S+/i)?.[0]||
+    tokens.find(t=>t!==key&&/^(?:localhost|\[::1\]|(?:\d{1,3}\.){3}\d{1,3}|(?:[\p{L}\d_-]+\.)+\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?$/iu.test(t));
+  if(!key&&tokens.length===(address?2:1))key=tokens.find(t=>t!==address&&/^[\w+./-]{6,}={0,2}$/.test(t))||'';
+  const model=raw.match(/(?:^| )(?:(?:\w+_)?model(?:[ _-]?id)?|(?:默认)?模型(?:名称|名| *id)?) *[:：=] *(\S+)/i)?.[1]||'';
+  const result={baseUrl:'',key,model,provider:'',protocol:'',name:'',defaultModel:'',explicitUrl:false};
+  let site;
+  if(address){
+    const href=/^https?:\/\//i.test(address)?address:'https://'+address;
+    if(!URL.canParse(href)||address.includes('\\'))return null;
+    const url=new URL(href),host=url.hostname,local=['localhost','127.0.0.1','[::1]'].includes(host);
+    if(url.username||url.password)return null;
+    result.explicitUrl=true;
+    result.key||=url.searchParams.get('key')||url.searchParams.get('api_key')||url.searchParams.get('api-key')||'';
+    const endpoint=url.pathname.replace(/\/+$/,'');
+    result.model||=endpoint.match(/\/models\/([^/]+):(?:stream)?generateContent$/i)?.[1]||'';
+    const path=endpoint.replace(/(?:\/(?:chat\/completions|responses|messages|models)|(?:\/models\/[^/]+)?:(?:stream)?generateContent)$/i,'').replace(/\/+$/,'');
+    const origin=(local&&!/^https:\/\//i.test(address)?'http':'https')+'://'+url.host;
+    if(local){
+      const provider=({'11434':'ollama','1234':'lmstudio'})[url.port]||'compatible';
+      result.provider=provider;
+      result.name=aiState.presets[provider].label;
+      result.baseUrl=origin+(path||(provider==='compatible'?'':'/v1'));
+      result.protocol=provider==='compatible'?'auto':'openai_chat';
+      return result;
+    }
+    if(/^[\w-]+\.openai\.azure\.com$/i.test(host)){
+      const version=url.searchParams.get('api-version');
+      result.provider='azure';
+      result.name=aiState.presets.azure.label;
+      result.baseUrl=origin+(path.startsWith('/openai/deployments/')?path:'/openai/v1')+(version?'?api-version='+version:'');
+      result.protocol='azure_openai';
+      return result;
+    }
+    if(!url.port)site=AI_SMART_SITES.find(([,hosts])=>hosts.includes(host.replace(/^www\./,'')));
+    if(!site){
+      result.provider='responses';
+      result.name='中转站 · '+url.host;
+      // Keep a protocol-specific endpoint in auto mode until the backend detects it.
+      result.baseUrl=origin+endpoint.replace(/\/models$/i,'');
+      result.protocol='auto';
+      return result;
+    }
+  }else site=AI_SMART_SITES.find(([, , ,prefix])=>prefix&&key.startsWith(prefix));
+  if(site){
+    const [provider,,defaultModel='']=site,preset=aiState.presets[provider];
+    result.provider=provider;
+    result.name=preset.label;
+    result.defaultModel=defaultModel;
+    result.baseUrl=provider==='gemini'?'https://generativelanguage.googleapis.com/v1beta':preset.base_url;
+    result.protocol=provider==='gemini'?'gemini':provider==='openai'?'openai_chat':preset.protocol;
+  }
+  return result;
+}
 const AI_PRESET_GROUPS=[
   ['国际官方',['openai','gemini','claude','grok','openrouter','groq','mistral','together','fireworks']],
   ['国内主流',['deepseek','siliconflow','dashscope','volcengine','zhipu','moonshot','minimax']],
@@ -811,34 +1015,82 @@ function normalizeAIConfigURL(){
   if(!native&&/^https?:\/\/generativelanguage\.googleapis\.com(?::443)?(?:\/v1(?:beta)?(?:\/openai(?:\/chat\/completions)?)?)?$/i.test(url)){
     url='https://generativelanguage.googleapis.com/v1beta/openai';
   }
-  return input.value=url;
+  return input.value=input.dataset.address=url;
 }
-function autoDetectGoogleAPI(source){
-  if($('aiConfigProtocol').dataset.manual)return;
-  const url=$('aiConfigURL').value.trim().replace(/\/+$/,'');
-  const isGoogleURL=/^https?:\/\/generativelanguage\.googleapis\.com(?::443)?(?:\/|$)/i.test(url);
-  if(!isGoogleURL&&!(source==='key'&&/^AIza[0-9A-Za-z_-]+$/.test($('aiConfigKey').value.trim())))return;
-  const provider=$('aiConfigProvider').value,name=$('aiConfigName').value.trim(),presets=aiState.presets;
-  const presetURL=!url||url==='http://localhost:11434/v1'||url==='https://api.openai.com/v1'||
-    Object.values(presets).some(p=>p.base_url===url);
-  if(isGoogleURL)normalizeAIConfigURL();
-  else if(presetURL){
-    $('aiConfigURL').value=presets.gemini.base_url;
-    $('aiConfigExtraHeaders').value='';
+function applySmartAIInput(text,source){
+  const parsed=smartParseDesktopAIInput(text);
+  const url=$('aiConfigURL'),key=$('aiConfigKey'),name=$('aiConfigName'),model=$('aiConfigModel');
+  const provider=$('aiConfigProvider'),protocol=$('aiConfigProtocol'),badge=$('aiSmartDetectBadge');
+  if(!parsed){
+    resetAIConnectionTest();
+    aiConfigStatus('地址无效，请单独填写密钥','error');
+    return true;
   }
-  if(!name||name===DeskI18n.translate(presets[provider].label)||name===({grok:'Grok',claude:'Claude',compatible:'本机 Ollama/vLLM'})[provider])
-    $('aiConfigName').value=presets.gemini.label;
-  $('aiConfigProvider').value='gemini';
-  $('aiConfigProtocol').value=presets.gemini.protocol;
-  syncAIConfigHints();markAIConfigTemplate('gemini');
-  if(!isGoogleURL&&!presetURL)aiConfigStatus('已识别 Google Key · 已保留自定义地址，请确认地址可信后再测试或保存');
-  else aiConfigStatus('已自动识别为 Google Gemini API','ok');
+  if(!parsed.key&&!parsed.baseUrl&&!parsed.model)return false;
+  resetAIConnectionTest();
+  if(source===url&&!parsed.explicitUrl)url.value=url.dataset.address;
+  if(source===key&&parsed.explicitUrl&&!parsed.key)key.value='';
+  if(parsed.key)key.value=parsed.key;
+  // A pasted endpoint takes precedence over vendor-like relay keys, including across separate pastes.
+  const adapt=parsed.explicitUrl||parsed.provider&&!url.dataset.explicit&&!protocol.dataset.manual;
+  if(adapt){
+    if(url.dataset.address!==parsed.baseUrl){
+      if(!parsed.key)key.value='';
+      $('aiConfigExtraHeaders').value=$('aiConfigWorkspace').value='';
+      if(!model.dataset.manual)model.value='';
+    }
+    if(parsed.explicitUrl)url.dataset.explicit='true';
+    url.value=url.dataset.address=parsed.baseUrl;
+    provider.value=parsed.provider;
+    if(!protocol.dataset.manual)protocol.value=parsed.protocol;
+    if(!name.dataset.manual)name.value=DeskI18n.translate(parsed.name);
+    markAIConfigTemplate(provider.value);
+    if(!model.value&&!model.dataset.manual&&parsed.defaultModel){
+      model.value=parsed.defaultModel;model.dataset.suggested='true';
+    }
+  }
+  if(parsed.model){
+    model.value=parsed.model;model.dataset.manual='true';delete model.dataset.suggested;
+  }
+  syncAIConfigHints();
+  const relay=provider.value==='responses'&&protocol.value==='auto';
+  badge.textContent=relay?'已适配中转站 · 自动协议':adapt?'已识别：'+parsed.name+(protocol.dataset.manual?' · 保留手动协议':' · 协议与地址已自动适配'):
+    parsed.key?'已填入 Key · 请确认接入地址':'已填入模型';
+  badge.hidden=false;
+  return true;
+}
+function bindSmartAIInput(){
+  const smart=$('aiSmartPaste'),url=$('aiConfigURL'),key=$('aiConfigKey');
+  for(const input of [smart,url,key]){
+    input.onpaste=event=>{
+      if(applySmartAIInput(event.clipboardData.getData('text/plain'),input)){
+        event.preventDefault();smart.value='';
+      }
+    };
+    input.oninput=event=>{
+      if(event?.isComposing)return;
+      // Do not replace a URL while the user is still typing its host or path.
+      if(input===url&&(event?.inputType?.startsWith('delete')||event?.inputType==='insertText'&&event.data?.length===1)){
+        resetAIConnectionTest();syncAIConfigHints();return;
+      }
+      if(applySmartAIInput(input.value,input)){
+        if(input===smart)smart.value='';
+      }else{
+        resetAIConnectionTest();syncAIConfigHints();
+        if(input===url&&!input.value)delete url.dataset.explicit;
+      }
+    };
+  }
+  url.onblur=()=>{
+    if(url.value!==url.dataset.address)applySmartAIInput(url.value,url);
+  };
+  $('aiConfigName').oninput=()=>{$('aiConfigName').dataset.manual=$('aiConfigName').value.trim()?'true':'';};
 }
 function readAIConnection(){
   const headers=$('aiConfigExtraHeaders').value.trim();
   return {id:aiConfigId,provider:$('aiConfigProvider').value,name:$('aiConfigName').value,
     protocol:$('aiConfigProtocol').value,...(headers?{extra_headers:headers}:{}),
-    base_url:normalizeAIConfigURL(),key:$('aiConfigKey').value,model:$('aiConfigModel').value,workspace:$('aiConfigWorkspace').value};
+    base_url:normalizeAIConfigURL(),key:$('aiConfigKey').value,model:$('aiConfigModel').value.trim(),workspace:$('aiConfigWorkspace').value};
 }
 function showAIConfigKey(visible){
   $('aiConfigKey').type=visible?'text':'password';
@@ -862,13 +1114,14 @@ function renderAIConfigModels(){
   list.replaceChildren(fragment.childElementCount?fragment:'无匹配模型，可直接填写 ID');
 }
 function setAIConfigModels(ids){
-  aiConfigModels=[...new Set(ids)];
-  $('aiConfigModelPicker').hidden=!ids.length;
+  aiConfigModels=[...new Set(ids.filter(isAIChatModel))].sort((a,b)=>aiModelRank(a)-aiModelRank(b));
+  $('aiConfigModelPicker').hidden=!aiConfigModels.length;
   $('aiConfigModelSearch').value='';
   renderAIConfigModels();
 }
 function resetAIConnectionTest(){
   ++aiConfigRevision;
+  $('aiSmartDetectBadge').hidden=true;
   $('aiTestConnection').disabled=false;
   $('aiSettingsStatus').textContent='';
   aiConfigStatus('仅读取 /models · 不发送对话');
@@ -882,8 +1135,13 @@ function markAIConfigTemplate(template){
 }
 function applyAIConfigTemplate(provider){
   const preset=aiState.presets[provider];
+  $('aiSmartPaste').value='';
+  delete $('aiConfigName').dataset.manual;
+  delete $('aiConfigURL').dataset.explicit;
+  delete $('aiConfigModel').dataset.manual;
+  delete $('aiConfigModel').dataset.suggested;
   $('aiConfigProvider').value=provider;
-  $('aiConfigName').value=DeskI18n.translate(preset.label);$('aiConfigURL').value=preset.base_url;
+  $('aiConfigName').value=DeskI18n.translate(preset.label);$('aiConfigURL').value=$('aiConfigURL').dataset.address=preset.base_url;
   $('aiConfigProtocol').value=preset.protocol;delete $('aiConfigProtocol').dataset.manual;
   $('aiConfigKey').value=$('aiConfigExtraHeaders').value='';
   $('aiConfigModel').value='';$('aiConfigWorkspace').value='';
@@ -895,7 +1153,9 @@ function editAIConnection(pid=''){
   $('aiDeleteConnection').hidden=!pid;$('aiConfigAdvanced').open=false;
   applyAIConfigTemplate(p?p.provider:'openai');
   if(p){
-    $('aiConfigName').value=p.name;$('aiConfigURL').value=p.base_url;
+    $('aiConfigName').value=p.name;$('aiConfigURL').value=$('aiConfigURL').dataset.address=p.base_url;
+    $('aiConfigURL').dataset.explicit='true';
+    if(p.name!==DeskI18n.translate(aiState.presets[p.provider].label))$('aiConfigName').dataset.manual='true';
     $('aiConfigModel').value=p.model;$('aiConfigWorkspace').value=p.workspace;
     if(p.protocol){
       $('aiConfigProtocol').value=p.protocol;
@@ -911,30 +1171,40 @@ async function testLocalAIConnection(button){
   button.disabled=true;status.dataset.level='';status.textContent='正在测试本机 CLI…';
   try{
     const id=button.dataset.testLocal,result=await api.ai_test_profile({id});
-    if(result.ok){
-      aiModelCatalogs.delete(id);
-      invalidateModelOptions(id);
-    }
+    invalidateModelOptions(id);
+    if(result.ok)aiModelCatalogs.set(id,result.sample_models.map(id=>({id,name:id})));
+    else aiModelCatalogs.delete(id);
+    renderAIReadyPlatforms(chatActionsBusy());
     status.dataset.level=result.ok?'ok':'error';
     status.textContent=(result.ok?result.model_count+' 个模型 · ':'')+result.message+' · '+result.latency_ms+' ms';
   }catch(error){
     status.dataset.level='error';status.textContent=error.message||String(error);
   }finally{button.disabled=false;}
 }
-async function testAIConnection(){
-  if(!$('aiConnectionForm').reportValidity())return;
-  const request=++aiConfigRevision;
+async function probeAIConnection(value,request){
   $('aiTestConnection').disabled=true;$('aiSettingsStatus').textContent='';
   aiConfigStatus('正在读取 /models…');setAIConfigModels([]);
   try{
-    const r=await api.ai_test_profile(readAIConnection());
+    const r=await api.ai_test_profile(value);
     if(request!==aiConfigRevision||!$('aiSettingsDialog').open)return;
     const detail=r.ok?r.model_count+' 个模型 · '+r.protocol_hint+' · ':'';
     aiConfigStatus(r.latency_ms+' ms · '+detail+r.message,r.ok?'ok':'error');
-    if(r.ok)setAIConfigModels(r.sample_models);
+    if(!r.ok)return;
+    setAIConfigModels(r.sample_models);
+    const model=$('aiConfigModel');
+    if(!model.value.trim()||model.dataset.suggested&&!aiConfigModels.includes(model.value)){
+      model.value=aiConfigModels[0]||'';
+      if(!model.value){aiConfigStatus('未找到对话模型，请手动填写模型 ID','error');return;}
+      model.dataset.suggested='true';
+      renderAIConfigModels();
+    }
+    return model.value.trim();
   }catch(error){
     if(request===aiConfigRevision)aiConfigStatus('测试未完成，请检查本机服务与连接设置','error');
   }finally{if(request===aiConfigRevision)$('aiTestConnection').disabled=false;}
+}
+async function testAIConnection(){
+  if($('aiConnectionForm').reportValidity())await probeAIConnection(readAIConnection(),++aiConfigRevision);
 }
 async function saveAIConnection(event){
   event.preventDefault();
@@ -943,6 +1213,10 @@ async function saveAIConnection(event){
   $('aiConnectionFields').disabled=true;$('aiConnectionList').inert=true;
   const workspace=currentAIWorkspace(),revision=aiWorkspaceRevision;
   try{
+    if(!value.model){
+      value.model=await probeAIConnection(value,request);
+      if(!value.model||request!==aiConfigRevision||!isAIWorkspaceCurrent(workspace,revision))return;
+    }
     const state=await api.ai_save_profile(value);
     if(!isAIWorkspaceCurrent(workspace,revision))return;
     const previous=aiState.profiles.find(p=>p.id===state.active);
@@ -1843,6 +2117,13 @@ async function bindAIIntegrations(deferConversations=false){
   $('aiSettings').onclick=()=>{editAIConnection(currentAI()==='chatgpt'||localAIProfiles[currentAI()]?'':currentAI());$('aiSettingsDialog').showModal();};
   renderAIConfigTemplates();
   bindAIQuickSwitcher();
+  bindSmartAIInput();
+  void discoverLocalAIPlatforms().catch(error=>chatStatus(error.message,true));
+  $('aiTemplatesToggle').onclick=()=>{
+    const expanded=$('aiConnectionTemplates').classList.toggle('expanded');
+    $('aiTemplatesToggle').setAttribute('aria-expanded',String(expanded));
+    $('aiTemplatesToggle').textContent=expanded?'收起模板 ▴':'更多模板 ▾';
+  };
   for(const button of $('aiLocalConnections').querySelectorAll('button'))button.onclick=()=>testLocalAIConnection(button);
   $('aiConnectionList').onclick=e=>{const b=e.target.closest('[data-ai-edit]');if(b)editAIConnection(b.dataset.aiEdit);};
   $('aiConfigProvider').onchange=()=>applyAIConfigTemplate($('aiConfigProvider').value);
@@ -1850,9 +2131,6 @@ async function bindAIIntegrations(deferConversations=false){
     const b=e.target.closest('[data-ai-template]');if(b)applyAIConfigTemplate(b.dataset.aiTemplate);
   };
   $('aiConfigKeyToggle').onclick=()=>showAIConfigKey($('aiConfigKey').type==='password');
-  $('aiConfigURL').onblur=()=>{normalizeAIConfigURL();autoDetectGoogleAPI('url');};
-  $('aiConfigURL').oninput=e=>{resetAIConnectionTest();syncAIConfigHints();if(e?.inputType==='insertFromPaste')autoDetectGoogleAPI('url');};
-  $('aiConfigKey').oninput=()=>{resetAIConnectionTest();autoDetectGoogleAPI('key');};
   $('aiConfigWorkspace').oninput=resetAIConnectionTest;
   $('aiConfigProtocol').onchange=()=>{
     $('aiConfigProtocol').dataset.manual='true';syncAIConfigHints();resetAIConnectionTest();
@@ -1864,6 +2142,7 @@ async function bindAIIntegrations(deferConversations=false){
     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('aiConfigModels').querySelector('button')?.click();}
   };
   $('aiConfigModel').oninput=()=>{
+    $('aiConfigModel').dataset.manual='true';delete $('aiConfigModel').dataset.suggested;
     for(const button of $('aiConfigModels').children)button.setAttribute('aria-pressed',String(button.dataset.aiModel===$('aiConfigModel').value));
   };
   $('aiConfigModels').onclick=e=>{
@@ -1871,14 +2150,16 @@ async function bindAIIntegrations(deferConversations=false){
     $('aiConfigModel').value=button.dataset.aiModel;$('aiConfigModel').oninput();
   };
   $('aiConfigModels').ondblclick=e=>{
-    if(e.target.closest('[data-ai-model]'))$('aiConnectionForm').requestSubmit($('aiSaveConnection'));
+    const button=e.target.closest('[data-ai-model]');if(!button)return;
+    $('aiConfigModel').value=button.dataset.aiModel;
+    $('aiConnectionForm').requestSubmit($('aiSaveConnection'));
   };
   $('aiSettingsDialog').onbeforetoggle=event=>{
-    if(event.newState==='closed'){$('aiConfigKey').value=$('aiConfigExtraHeaders').value='';showAIConfigKey(false);}
+    if(event.newState==='closed'){$('aiSmartPaste').value=$('aiConfigKey').value=$('aiConfigExtraHeaders').value='';showAIConfigKey(false);}
   };
   $('aiSettingsDialog').onclose=()=>{
     if($('aiSettingsDialog').open)return;
-    $('aiConfigKey').value=$('aiConfigExtraHeaders').value='';showAIConfigKey(false);resetAIConnectionTest();
+    $('aiSmartPaste').value=$('aiConfigKey').value=$('aiConfigExtraHeaders').value='';showAIConfigKey(false);resetAIConnectionTest();
   };
   $('aiConnectionForm').onsubmit=saveAIConnection;
   $('aiDeleteConnection').onclick=async()=>{

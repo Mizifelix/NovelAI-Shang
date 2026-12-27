@@ -1,12 +1,7 @@
-#inpaintMaskDialog{
-  width:min(1400px,calc(100vw - 48px));height:calc(100vh - 48px);
-  max-width:none;max-height:none;overflow:hidden;padding:0;
-  color:var(--text);font-variant-numeric:tabular-nums;user-select:none
-}
+/* 局部重绘 */
+#inpaintMaskDialog{width:min(1400px,calc(100vw - 48px));height:calc(100vh - 48px);max-width:none;max-height:none;overflow:hidden;padding:0;color:var(--text);font-variant-numeric:tabular-nums;user-select:none}
 #inpaintMaskDialog[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr)}
-#inpaintMaskDialog :is(header,footer,.mask-tools,.mask-group){
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px
-}
+#inpaintMaskDialog :is(header,footer,.mask-tools,.mask-group){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 #inpaintMaskDialog :is(header,footer){padding:12px 16px}
 #inpaintMaskDialog :is(header,.mask-tools){border-bottom:1px solid var(--line)}
 #inpaintMaskDialog .panel-plain-tip{flex-basis:100%;margin:0}
@@ -21,52 +16,44 @@
 #inpaintMaskDialog :is(#inpaintBrushSize,#inpaintMaskOpacity){width:clamp(110px,14vw,220px);padding:0;margin:0 4px;cursor:pointer}
 #inpaintMaskDialog #inpaintOpacityValue{width:32px;font-size:12px}
 #inpaintMaskDialog .mask-tools label:has(:disabled){opacity:.55}
-#inpaintMaskViewport{
-  min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;
-  background:var(--bg);background-image:radial-gradient(var(--line) .7px,transparent 1px);background-size:14px 14px
-}
+#inpaintMaskViewport{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;background:var(--bg);background-image:radial-gradient(var(--line) .7px,transparent 1px);background-size:14px 14px}
 #inpaintMaskDialog .mask-space{display:grid;place-items:center;width:max-content;height:max-content;min-width:100%;min-height:100%}
 #inpaintMaskStage,.stage-inpaint-surface{position:relative;overflow:hidden}
 :is(#inpaintMaskStage,.stage-inpaint-surface) :is(img,canvas){position:absolute;inset:0;width:100%;height:100%;display:block}
 #inpaintMaskSource,#stageInpaintBase{pointer-events:none}
-#inpaintMaskCanvas,#stageInpaintCanvas{cursor:crosshair;opacity:.55;touch-action:none;image-rendering:pixelated}
+#inpaintMaskCanvas{cursor:crosshair;opacity:.55;touch-action:none;image-rendering:pixelated}
+#stageInpaintCanvas{cursor:crosshair;opacity:.55;image-rendering:pixelated}
 #inpaintMaskViewport.pan-ready,#inpaintMaskViewport.pan-ready #inpaintMaskCanvas{cursor:grab}
 #inpaintMaskViewport.panning,#inpaintMaskViewport.panning #inpaintMaskCanvas{cursor:grabbing}
-#inpaintRectPreview,#stageInpaintRectPreview{
-  position:absolute;pointer-events:none;border:2px dashed white;background:#ff1e8c28;
-  box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0009
-}
-#inpaintCursor,#stageInpaintCursor{
-  position:absolute;transform:translate(-50%,-50%);pointer-events:none;border-radius:50%;
-  border:1px solid white;box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0006;background:#ff1e8c30
-}
+#inpaintRectPreview,#stageInpaintRectPreview{position:absolute;pointer-events:none;border:2px dashed white;background:#ff1e8c28;box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0009}
+#inpaintCursor,#stageInpaintCursor{position:absolute;transform:translate(-50%,-50%);pointer-events:none;border-radius:50%;border:1px solid white;box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0006;background:#ff1e8c30}
 #inpaintCursor.eraser,#stageInpaintCursor.eraser{background:#ffffff1a;border-style:dashed}
 #inpaintMaskDialog footer{border-top:1px solid var(--line)}
 #inpaintMaskCoverage{display:flex;align-items:center;gap:7px;font-weight:600;margin-right:12px}
 #inpaintMaskCoverage::before{content:"";width:10px;height:10px;background:#ff1e8c;border-radius:3px}
 #inpaintMaskDialog #inpaintDone{padding:7px 18px}
-@media(max-width:850px){#inpaintMaskDialog .mask-hint{display:none}}
-
-/* Reserve space below the image, including when the toolbar wraps. */
+@media(max-width:850px){
+#inpaintMaskDialog .mask-hint{display:none}
+}
 #imageStage:has(#stageInpaintLayer:not([hidden])){flex-direction:column;user-select:none}
 #imageStage:has(#stageInpaintLayer:not([hidden])) :is(#mainImage,#zoomImageBtn,#imageEmpty){display:none}
 #stageInpaintLayer{display:grid;place-items:center;container-type:size;flex:1 1 0;min-height:0;width:100%}
 .stage-inpaint-surface{width:min(100cqw,100cqh * var(--mask-aspect));aspect-ratio:var(--mask-aspect)}
 #imageStage #stageInpaintBase{object-fit:fill;filter:none}
 #stageInpaintCanvas:focus{outline:none}
-#stageInpaintBar,#stageInpaintBar>div{
-  display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px
+#stageInpaintBar,#stageInpaintBar>div{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:3px}
+#stageInpaintBar{flex:none;width:100%;padding:6px 8px;gap:5px 10px;background:var(--panel);border-top:1px solid var(--line);font-size:12px}
+#stageInpaintBar>div:first-child{flex:auto;padding:3px;border-radius:11px;background:var(--apple-track)}
+#stageInpaintBar button{min-height:28px;padding:2px 6px;border:none;border-radius:8px}
+#stageInpaintBar button:enabled:not([aria-pressed=true]):hover{background:var(--accent-soft)}
+#stageInpaintBar button[aria-pressed=true]{background:var(--apple-slider);box-shadow:var(--apple-raised);font-weight:600}
+#stageInpaintBar #stageInpaintExpand{border:1px solid var(--line);color:var(--gold)}
+#stageInpaintSize{flex:auto;width:62px;height:26px;margin:0 5px;padding:0;border:0;accent-color:var(--gold);cursor:pointer}
+#stageInpaintCoverage,#stageInpaintSizeValue{font-size:11px;color:var(--muted)}
+#stageInpaintSizeValue{min-width:38px}
+@container viewerpane (max-width:740px){
+#stageInpaintBar>div:first-child{flex-basis:100%}
 }
-#stageInpaintBar{
-  flex:none;max-width:calc(100% - 8px);gap:4px 8px;margin:4px;padding:4px 8px;
-  font-size:11px;font-variant-numeric:tabular-nums
+@container viewerpane (max-width:490px){
+#stageInpaintBar button{padding-inline:4px;font-size:11px}
 }
-#stageInpaintBar button{min-height:26px;padding:2px 6px;border:1px solid var(--line);background:var(--field);box-shadow:var(--shadow-1)}
-#stageInpaintBar button:not(:disabled):hover{border-color:var(--gold)}
-#stageInpaintBar button[aria-pressed=true],#stageInpaintBar #stageInpaintExpand{
-  color:var(--gold);border-color:var(--gold-line);background:var(--accent-soft);font-weight:600
-}
-#stageInpaintSize{width:clamp(60px,6vw,100px);padding:0;margin:0 2px;accent-color:var(--rose);cursor:pointer}
-#stageInpaintSizeValue{min-width:34px;color:var(--muted)}
-#stageInpaintCoverage{padding:2px 6px;color:var(--text);border-radius:6px;background:var(--panel-2)}
-#stageInpaintCoverage::before{content:"";display:inline-block;margin-right:5px;width:8px;height:8px;background:#ff1e8c;border-radius:50%}

@@ -1,7 +1,7 @@
+/* 图库与文件夹 */
 #viewerContent{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 #viewerPreview{display:contents}
 #galleryDockBtn{display:none}
-/* The heading never participates in the overlay's sizing, even when docked. */
 .viewer-meta{position:relative;min-width:0;flex:none}
 #viewerPreview .viewer-heading{flex-wrap:nowrap;gap:5px}
 #viewerPreview .viewer-identity{display:flex;align-items:center;flex:1;gap:4px}
@@ -9,62 +9,39 @@
 .viewer-identity button>span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #viewerPreview .viewer-identity button{height:26px;min-height:26px;font-size:11.5px;white-space:nowrap}
 #viewerPreview .viewer-identity #previewFolderBtn{padding-inline:6px;max-width:min(34%,142px);color:var(--gold);background:var(--gold-soft);border-color:transparent}
-#previewTitleBadge{
-  min-width:0;flex:1;padding:0 2px;text-overflow:ellipsis;overflow:hidden;text-align:left;color:var(--muted)
-}
+#previewTitleBadge{min-width:0;flex:1;padding:0 2px;text-overflow:ellipsis;overflow:hidden;text-align:left;color:var(--muted)}
 #previewTitleBadge:hover{color:var(--text)}
-#viewerPreview #viewerNamingToggle{
-  flex:none;margin-left:auto;padding:0 7px;color:var(--text);border:1px solid var(--line-soft);
-  background:var(--panel-2);border-radius:8px;font-weight:600;font-variant-numeric:tabular-nums
-}
-#viewerPreview #viewerNamingToggle:is(:hover,[aria-expanded=true],.is-running){
-  color:var(--gold);background:var(--accent-soft);border-color:var(--gold-line)
-}
+#viewerPreview #viewerNamingToggle{flex:none;margin-left:auto;padding:0 7px;color:var(--text);border:1px solid var(--line-soft);background:var(--panel-2);border-radius:8px;font-weight:600;font-variant-numeric:tabular-nums}
+#viewerPreview #viewerNamingToggle:is(:hover,[aria-expanded=true],.is-running){color:var(--gold);background:var(--accent-soft);border-color:var(--gold-line)}
 #viewerNamingToggle.is-running::before{content:'● ';font-size:9px}
-#viewerNamingDrawer{
-  position:absolute;inset:100% 6px auto auto;z-index:36;width:min(480px,100% - 12px);
-  padding-block:8px 4px;max-height:min(64vh,490px);overflow-y:auto;overscroll-behavior:contain;
-  background:var(--overlay);border:1px solid var(--line);border-radius:12px;box-shadow:var(--lift)
-}
+#viewerNamingDrawer{position:absolute;inset:100% 6px auto auto;z-index:36;width:min(480px,100% - 12px);padding-block:8px 4px;max-height:min(64vh,490px);overflow-y:auto;overscroll-behavior:contain;background:var(--overlay);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-2)}
 body.concise-mode-on #viewerNamingDrawer #imageAITools{display:block!important}
-#viewerNamingDrawer #imageAITools .image-ai-tools-body{
-  position:static;width:100%;max-width:none;max-height:none;border:0;box-shadow:none;background:none;padding-top:4px
-}
+#viewerNamingDrawer #imageAITools .image-ai-tools-body{position:static;width:100%;max-width:none;max-height:none;border:0;box-shadow:none;background:none;padding-top:4px}
 #viewerNamingDrawer .image-filebar :is(input,button){border-radius:8px}
 @container viewerpane (max-width:455px){
-  body.ui-polish #viewerPreview .viewer-heading .inline-actions{gap:3px}
-  body.ui-polish #viewerPreview .viewer-heading .inline-actions>button{padding-inline:4px;font-size:11px}
-  #viewerPreview .viewer-identity #previewFolderBtn{max-width:clamp(26px,100cqw - 330px,32%);padding-inline:3px}
-  #viewerPreview .viewer-identity #viewerNamingToggle{padding-inline:4px;font-size:11px}
+body.ui-polish{
+  & #viewerPreview .viewer-heading .inline-actions{gap:3px}
+  & #viewerPreview .viewer-heading .inline-actions>button{padding-inline:4px;font-size:11px}
+}
+#viewerPreview .viewer-identity #previewFolderBtn{max-width:clamp(26px,100cqw - 330px,32%);padding-inline:3px}
+#viewerPreview .viewer-identity #viewerNamingToggle{padding-inline:4px;font-size:11px}
 }
 @container viewerpane (max-width:390px){
-  #viewerPreview .viewer-identity h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
-  #viewerPreview .viewer-identity{gap:2px}
-  body.ui-polish #viewerPreview .viewer-heading .inline-actions>button{padding-inline:3px;margin:0}
+#viewerPreview .viewer-identity h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#viewerPreview .viewer-identity{gap:2px}
+body.ui-polish #viewerPreview .viewer-heading .inline-actions>button{padding-inline:3px;margin:0}
 }
 @container viewerpane (max-width:480px){
-  #viewerPreview .viewer-heading:has(#reverseCompareToggle:not([hidden])){flex-wrap:wrap}
-  #viewerPreview .viewer-heading:has(#reverseCompareToggle:not([hidden])) .viewer-identity{flex-basis:100%}
+#viewerPreview .viewer-heading:has(#reverseCompareToggle:not([hidden])){flex-wrap:wrap}
+#viewerPreview .viewer-heading:has(#reverseCompareToggle:not([hidden])) .viewer-identity{flex-basis:100%}
 }
-/* The viewer's drag handle spans both columns; only its contents can query its width. */
 @container viewerpane (min-width:680px){
-  body:not(.concise-mode-on) #galleryDockBtn{display:inline-block}
-  body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #viewerContent{
-    display:grid;grid-template-columns:minmax(0,1fr) 12px clamp(304px,var(--gallery-pane-width,46%),100% - 332px);grid-template-rows:minmax(0,1fr)
-  }
-  body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #viewerPreview{
-    display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto;
-    scrollbar-width:thin;container:viewerpane / inline-size
-  }
-  body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #galleryDivider{
-    margin:0;cursor:ew-resize;height:100%;width:12px
-  }
-  body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #galleryDivider::after{
-    left:4px;right:auto;top:calc(50% - 38px);width:4px;height:76px
-  }
-  body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #gallerySection{
-    border-top:0;border-left:1px solid var(--line);border-radius:0;min-height:0
-  }
+body:not(.concise-mode-on) #galleryDockBtn{display:inline-block}
+body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #viewerContent{display:grid;grid-template-columns:minmax(0,1fr) 12px clamp(304px,var(--gallery-pane-width,46%),100% - 332px);grid-template-rows:minmax(0,1fr)}
+body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #viewerPreview{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;container:viewerpane / inline-size}
+body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #galleryDivider{margin:0;cursor:ew-resize;height:100%;width:12px}
+body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #galleryDivider::after{left:4px;right:auto;top:calc(50% - 38px);width:4px;height:76px}
+body:not(.concise-mode-on) .viewer.gallery-right:not(.gallery-collapsed) #gallerySection{border-top:0;border-left:1px solid var(--line);border-radius:0;min-height:0}
 }
 #viewerPreview .viewer-heading{min-height:36px;padding:3px 8px}
 #viewerPreview .image-filebar{padding:0 8px 4px;gap:4px}
@@ -72,84 +49,94 @@ body.concise-mode-on #viewerNamingDrawer #imageAITools{display:block!important}
 #viewerPreview #imageAITools{margin:0 8px 4px;max-width:calc(100% - 16px)}
 #viewerPreview #imageAITools>summary{min-height:27px;padding:4px 8px}
 #viewerPreview #imageStage{margin-inline:6px}
-#viewerPreview .image-toolbar{padding:4px 8px 2px}
 #imagePreviewDialog{width:calc(100vw - 24px);height:calc(100dvh - 24px)}
 #imagePreviewDialog #previewImage{pointer-events:auto}
 #imagePreviewDialog .preview-viewport:not(.dragging) #previewImage{cursor:zoom-out}
-.workspace26.workspace-v2 .image-stage{min-height:48px}
-.workspace26.workspace-v2 .gallery-section{position:relative;display:flex;flex-direction:column;flex:0 1 var(--gallery-pane-height,280px);min-height:130px;min-width:0;overflow:hidden;border-top:1px solid var(--line)}
+.workspace26.workspace-v2{
+  & .image-stage{min-height:48px}
+  & .gallery-section{position:relative;display:flex;flex-direction:column;flex:0 1 var(--gallery-pane-height,280px);min-height:130px;min-width:0;overflow:hidden}
+}
 #gallery{overflow-anchor:none;padding:3px 8px 10px;gap:8px}
 #gallery .thumb-item.checked .thumbnail{outline:2px solid var(--gold);outline-offset:1px}
 #gallery .thumb-item.checked .thumb-check{background:var(--primary-bg);color:var(--primary-fg);border-color:var(--gold)}
-#gallery .thumb-check{left:auto;right:5px;z-index:1;border-radius:6px}
-#gallery.batch-selecting .thumbnail>span{left:auto;right:31px}
+#gallery .thumb-check{left:4px;right:auto;z-index:1;border-radius:6px}
+#gallery.batch-selecting .thumbnail>span{left:6px;top:29px}
+:is(#gallery,#theaterGrid) .thumb-delete{
+  position:absolute;z-index:3;top:4px;right:4px;display:grid;place-items:center;
+  width:32px;height:30px;min-height:0;padding:0;border-radius:9px;line-height:1;
+  font-size:22px;font-weight:600;white-space:nowrap;opacity:0;pointer-events:none;
+  box-shadow:0 2px 7px #42110359;transition:none
+}
+:is(#gallery,#theaterGrid) .thumb-delete:not(.is-armed,.is-armed-mirror){
+  color:white!important;background:#b94033!important;border:1px solid #ffdbcd!important
+}
+:is(#gallery,#theaterGrid) :is(.thumb-item,.theater-card):is(:hover,:focus-within) .thumb-delete,
+:is(#gallery,#theaterGrid) .thumb-delete:is(.is-armed,.is-armed-mirror){opacity:1;pointer-events:auto}
+:is(#gallery,#theaterGrid) .thumb-delete:not(.is-armed,.is-armed-mirror):hover{background:#9e281f!important}
+:is(#gallery,#theaterGrid) .thumb-delete.is-armed{font-size:10px;letter-spacing:-.5px}
+@media(hover:none){
+  :is(#gallery,#theaterGrid) .thumb-delete{opacity:1;pointer-events:auto}
+}
 #galleryPromotion{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:4;padding:4px 12px;font-size:12px;border-radius:14px;background:var(--panel);color:var(--text);border:1px solid var(--accent);box-shadow:0 2px 8px #0004;white-space:nowrap}
 #galleryPromotion[hidden]{display:none}
-.workspace26.workspace-v2 .gallery-section>:is(.batch-bar,.seamless-delete-bar){flex-shrink:0}
-.workspace26.workspace-v2 .gallery-section .gallery{flex:1;height:auto;min-height:70px;max-height:none;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--gallery-thumb-size,144px)),1fr));grid-auto-rows:calc(var(--gallery-thumb-size,144px) + 22px);gap:8px;padding-top:5px;overflow-y:auto}
-/* Only the cards need a fixed height; the footer fits its text even at maximum zoom. */
+.workspace26.workspace-v2{
+  & .gallery-section>:is(.batch-bar,.seamless-delete-bar){flex-shrink:0}
+  & .gallery-section .gallery{flex:1;height:auto;min-height:70px;max-height:none;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--gallery-thumb-size,144px)),1fr));grid-auto-rows:calc(var(--gallery-thumb-size,144px) + 22px);padding-top:5px;overflow-y:auto}
+}
 #gallery:has(>#galleryMoreBar:not([hidden])){grid-auto-rows:auto}
 #gallery>.thumb-item{height:calc(var(--gallery-thumb-size,144px) + 22px)}
-#galleryMoreBar{
-  grid-column:1/-1;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px 8px;
-  min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--muted)
-}
+#galleryMoreBar{grid-column:1/-1;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px 8px;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--muted)}
 #galleryMoreBar[hidden],#galleryMoreBar button[hidden]{display:none}
-#galleryMoreStatus{min-width:0;text-align:center;overflow-wrap:anywhere;font-size:11px;line-height:1.45;font-variant-numeric:tabular-nums}
+#galleryMoreStatus{flex:1;min-width:0;text-align:center;overflow-wrap:anywhere;font-size:11px;line-height:1.45;font-variant-numeric:tabular-nums}
 #galleryMoreBar.error #galleryMoreStatus{color:var(--danger)}
 #galleryMoreBar button{white-space:nowrap;min-height:27px;padding:0 9px;border-radius:7px;font-size:11px}
 #galleryMoreBar #galleryLoadMoreBtn{background:var(--gold-soft);color:var(--gold);border-color:var(--gold-line)}
 #galleryMoreBar button:not(:disabled):hover{border-color:var(--gold)}
-.workspace26.workspace-v2 .gallery-divider{height:14px;min-height:14px;flex:0 0 14px;margin:0 8px;cursor:ns-resize;touch-action:none;position:relative;user-select:none}
-.workspace26.workspace-v2 .gallery-divider::after{content:'';position:absolute;left:calc(50% - 34px);right:calc(50% - 34px);top:5px;height:4px;background:#75674d;border-radius:99px;transition:background-color .12s,transform .12s}
-.workspace26.workspace-v2 .gallery-divider:hover::after,.workspace26.workspace-v2 .gallery-divider:focus-visible::after{background:var(--accent);transform:scaleX(1.12)}
+.workspace26.workspace-v2{
+  & .gallery-divider{height:14px;min-height:14px;flex:0 0 14px;margin:0 8px;cursor:ns-resize;touch-action:none;position:relative;user-select:none}
+  & .gallery-divider::after{content:'';position:absolute;top:5px;height:4px;border-radius:99px;transition:transform .18s var(--spring),background-color .18s var(--spring)}
+  & .gallery-divider:hover::after,& .gallery-divider:focus-visible::after{transform:scaleX(1.12)}
+}
 body.gallery-resizing,body.gallery-resizing *{cursor:var(--gallery-drag-cursor,ns-resize)!important;user-select:none!important}
 body.gallery-resizing:has(#galleryDivider[aria-orientation=vertical]){--gallery-drag-cursor:ew-resize}
 body.gallery-resizing #galleryDivider::after{background:var(--gold)}
-.workspace26.workspace-v2 .gallery-size-control{display:flex;align-items:center;gap:5px;min-width:0;font-size:11px;color:var(--muted)}
-.workspace26.workspace-v2 .gallery-size-control input{width:96px;padding:0;accent-color:var(--accent);cursor:ew-resize}
-.workspace26.workspace-v2 .gallery-size-control em{font-style:normal;font-size:10px;min-width:30px;opacity:.8}
-.workspace26.workspace-v2 .gallery .thumbnail{display:flex;flex-direction:column;align-items:center;padding:0;overflow:hidden;background:#171613}
-.workspace26.workspace-v2 .gallery .thumbnail img{display:block;width:100%;height:calc(100% - 21px);min-height:0;flex:1;object-fit:contain}
-.workspace26.workspace-v2 .thumb-caption{display:block;width:100%;flex:0 0 21px;line-height:21px;padding:0 5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;text-align:left;background:#24211d;color:#cfc4b1}
-
-.gallery-quick-filters{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:4px 10px;flex-shrink:0;min-width:0}
+.workspace26.workspace-v2{
+  & .gallery-size-control{display:flex;align-items:center;gap:5px;min-width:0;font-size:11px;color:var(--muted)}
+  & .gallery-size-control input{padding:0;accent-color:var(--accent);cursor:ew-resize}
+  & .gallery-size-control em{font-style:normal;font-size:10px;min-width:30px}
+  & .gallery .thumbnail{display:flex;flex-direction:column;align-items:center;padding:0;overflow:hidden;background:#171613}
+  & .gallery .thumbnail img{display:block;width:100%;height:calc(100% - 21px);min-height:0;flex:1;object-fit:contain}
+  & .thumb-caption{display:block;width:100%;flex:0 0 21px;line-height:21px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+}
+.gallery-quick-filters{display:flex;align-items:center;gap:5px;padding:4px 10px;flex-shrink:0;min-width:0}
 .gallery-quick-filters>button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gallery-quick-filters>button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft,#fff2d9)}
+.gallery-quick-filters>button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .gallery-recent-filters{display:flex;gap:5px;overflow-x:auto;width:100%;min-width:0}
 .gallery-recent-filters[hidden]{display:none}
-.gallery-recent-filters button{flex-shrink:0;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gallery-recent-filters button{flex-shrink:0;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .gallery-browse-dialog{width:min(590px,92vw);max-height:80vh;padding:16px;overflow:hidden}
 .gallery-browse-dialog[open]{display:flex;flex-direction:column;gap:10px}
 .gallery-browse-dialog .dialog-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 8px}
 .gallery-browse-dialog h2{margin:0;font-size:16px}
 .gallery-browse-tabs{display:flex;gap:6px}
-.gallery-browse-tabs button[aria-pressed="true"],.gallery-browse-option[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft,#fff2d9)}
+.gallery-browse-tabs button[aria-pressed="true"],.gallery-browse-option[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .gallery-browse-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow-y:auto;min-height:80px;max-height:50vh}
 .gallery-browse-option{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;min-width:0;padding:10px}
 .gallery-browse-option span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gallery-browse-option small{flex-shrink:0;color:var(--muted)}
 .gallery-browse-list>.empty-small{grid-column:1/-1}
-
-/* Paint the insertion guide inside the target so clipped strips and grids keep their size. */
 [data-folder-order-name]{position:relative;user-select:none;cursor:grab}
 [data-folder-order-name]>:is(.gallery-browse-option,[data-drop-folder]){cursor:inherit}
 [data-folder-order-name].is-folder-dragging{cursor:grabbing;opacity:.5;outline:1px dashed var(--gold-line);outline-offset:-2px}
-:is(.folder-order-before,.folder-order-after,.folder-order-above,.folder-order-below)::after{
-  content:"";position:absolute;z-index:1;pointer-events:none;border-radius:3px;
-  background:color-mix(in srgb,var(--gold) 65%,#f7b73a);box-shadow:0 0 3px var(--gold-line)
-}
+:is(.folder-order-before,.folder-order-after,.folder-order-above,.folder-order-below)::after{content:"";position:absolute;z-index:1;pointer-events:none;border-radius:3px;background:color-mix(in srgb,var(--gold) 65%,#f7b73a);box-shadow:0 0 3px var(--gold-line)}
 :is(.folder-order-above,.folder-order-below)::after{left:5px;right:5px;height:3px}
 .folder-order-above::after{top:0}
 .folder-order-below::after{bottom:0}
 @media(prefers-reduced-motion:no-preference){
-  .folder-order-above{transform:translateY(1px)}
-  .folder-order-below{transform:translateY(-1px)}
+.folder-order-above{transform:translateY(1px)}
+.folder-order-below{transform:translateY(-1px)}
 }
-
 .gallery-quick-filters>#galleryFilterReset{flex:0 0 auto}
-
-/* Folder management is shown only after choosing 管理. */
 .folder-management-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .folder-management-tools[hidden]{display:none}
 .folder-management-tools select{flex:1;min-width:180px}
@@ -160,23 +147,23 @@ body.gallery-resizing #galleryDivider::after{background:var(--gold)}
 .folder-row-actions button{font-size:11px;padding:4px 6px}
 #folderManageDialog{max-width:min(480px,92vw)}
 #folderManageText{max-height:35vh;overflow:auto;overflow-wrap:anywhere}
-
-/* Compact gallery controls: one filter row, one archive row, one capsule strip. */
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px;flex-shrink:0}
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls>label:first-child{grid-column:auto;min-width:0}
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls>button{white-space:nowrap}
+.workspace26.workspace-v2.ui-polish{
+  & .folder-controls.gallery-folder-controls{display:grid;flex-shrink:0}
+  & .folder-controls.gallery-folder-controls>label:first-child{grid-column:auto;min-width:0}
+  & .folder-controls.gallery-folder-controls>button{white-space:nowrap}
+}
 .gallery-quick-filters{flex-wrap:nowrap}
 .gallery-recent-filters{padding:2px 10px 5px;box-sizing:border-box;flex-shrink:0;flex-wrap:nowrap;align-items:center;min-height:28px;scrollbar-width:thin}
 .gallery-recent-filters button{border-radius:12px;font-size:11px;padding:4px 8px;white-space:nowrap}
 .gallery-drop-hint{padding:6px 10px 4px;font-size:12px;font-weight:600;color:var(--accent);flex-shrink:0}
 .gallery-drop-hint[hidden]{display:none}
-.gallery-recent-filters.folder-drop-active{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:8px;padding:8px 10px 10px;max-height:190px;overflow-x:hidden;overflow-y:auto;background:var(--accent-soft,#fff2d9);border-top:1px dashed var(--accent);border-bottom:1px dashed var(--accent);outline:none}
-.gallery-recent-filters.folder-drop-active button.folder-drop-card{max-width:none;min-height:46px;padding:8px 10px;border-radius:10px;border:1.5px dashed var(--accent)!important;background:var(--panel,var(--bg,#fff));display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;text-align:left;font-size:13px;line-height:1.3;white-space:normal;transition:transform .08s ease,background-color .08s ease}
+.gallery-recent-filters.folder-drop-active{display:grid;overflow-x:hidden;overflow-y:auto;border-top:1px dashed var(--accent);border-bottom:1px dashed var(--accent);outline:none}
+.gallery-recent-filters.folder-drop-active button.folder-drop-card{max-width:none;border-radius:10px;border:1.5px dashed var(--accent)!important;background:var(--panel);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;text-align:left;font-size:13px;line-height:1.3;white-space:normal}
 .gallery-recent-filters.folder-drop-active .folder-drop-name{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .gallery-recent-filters.folder-drop-active .folder-drop-count{font-size:11px;color:var(--muted)}
 .folder-drop-ready{border:1.5px dashed var(--accent)!important}
-.gallery-recent-filters.folder-drop-active button.folder-drop-card.folder-drop-hover,.folder-drop-hover{background:var(--accent)!important;color:var(--bg,#fff)!important;border-style:solid!important;outline:2px solid var(--accent);outline-offset:-1px;transform:scale(1.02)}
-.gallery-recent-filters.folder-drop-active button.folder-drop-card.folder-drop-hover .folder-drop-count{color:var(--bg,#fff)!important;opacity:.9}
+.gallery-recent-filters.folder-drop-active button.folder-drop-card.folder-drop-hover{border-style:solid!important}
+.folder-drop-hover{background:var(--accent)!important;color:var(--bg)!important;border-style:solid!important;outline:2px solid var(--accent);outline-offset:-1px;transform:scale(1.02)}
 #galleryBrowseManage{margin-left:auto}
 .batch-move-hint{flex-basis:100%;font-size:10px;color:var(--muted)}
 .move-folder-dialog{width:min(480px,92vw)}
@@ -184,65 +171,64 @@ body.gallery-resizing #galleryDivider::after{background:var(--gold)}
 .move-folder-matches>.empty-small{grid-column:1/-1}
 #moveCreateTarget{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
 #moveCreateTarget[hidden]{display:none}
-
-/* Wide targets reserve the hover hint row; descendants never split the drag boundary. */
-.gallery-recent-filters.folder-drop-active{--drop-line:#f1c76c;--drop-bg:#59431c;--drop-text:#fff5d9;grid-template-columns:repeat(auto-fill,minmax(min(100%,152px),1fr));gap:10px;padding:12px;max-height:270px;background:#28251e}
-.gallery-recent-filters.folder-drop-active button.folder-drop-card{min-width:0;min-height:78px;padding:10px 12px;border-width:2px!important;overflow:visible;transition:transform .14s ease,background-color .14s ease,box-shadow .14s ease}
+.gallery-recent-filters.folder-drop-active{grid-template-columns:repeat(auto-fill,minmax(min(100%,152px),1fr));gap:10px;padding:12px;max-height:270px;background:var(--panel-2)}
+.gallery-recent-filters.folder-drop-active button.folder-drop-card{min-width:0;min-height:78px;padding:10px 12px;border-width:2px!important;overflow:visible;transition:transform .18s var(--spring),background-color .18s var(--spring)}
 .folder-drop-card *,.folder-drop-ready *{pointer-events:none}
 .folder-drop-action{display:block;visibility:hidden;min-height:18px;font-size:10px;font-weight:700;border-radius:5px;padding:2px 5px;line-height:1.4;background:#fff3;color:inherit}
 .folder-drop-hover .folder-drop-action{visibility:visible}
-.gallery-recent-filters.folder-drop-active button.folder-drop-card.folder-drop-hover,
-#galleryFolderBrowse.folder-drop-hover{position:relative;z-index:1;background:var(--drop-bg,#59431c)!important;color:var(--drop-text,#fff5d9)!important;border:2px solid var(--drop-line,#f1c76c)!important;outline:2px solid var(--drop-line,#f1c76c);outline-offset:1px;transform:scale(1.03);box-shadow:0 5px 16px #0005}
+.gallery-recent-filters.folder-drop-active button.folder-drop-card.folder-drop-hover,#galleryFolderBrowse.folder-drop-hover{position:relative;z-index:1;background:var(--drop-bg)!important;color:var(--drop-text)!important;border:2px solid var(--drop-line)!important;outline:2px solid var(--drop-line);outline-offset:1px;transform:scale(1.03);box-shadow:0 5px 16px #0005}
 .gallery-recent-filters.folder-drop-active button.folder-drop-card.folder-drop-hover .folder-drop-count{color:inherit!important;opacity:1}
-#galleryFolderBrowse.folder-drop-ready{min-height:58px;padding:10px 12px;border:2px dashed var(--drop-line,#f1c76c)!important;white-space:normal;overflow:visible;transition:transform .14s ease,background-color .14s ease,box-shadow .14s ease}
+#galleryFolderBrowse.folder-drop-ready{min-height:58px;padding:10px 12px;border:2px dashed var(--drop-line)!important;white-space:normal;overflow:visible;transition:transform .18s var(--spring),background-color .18s var(--spring)}
 #galleryFolderBrowse.folder-drop-hover::after{content:attr(data-drop-prompt);display:block;font-size:10px;font-weight:700;margin-top:4px}
-@media(prefers-reduced-motion:reduce){.gallery-recent-filters.folder-drop-active button.folder-drop-card,#galleryFolderBrowse.folder-drop-ready{transition:none;transform:none}}
-
-/* Two-level archive controls remain a single compact row in both themes. */
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls{grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:4px}
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls>label.archive-subfolder-toggle{grid-column:auto;display:flex;align-items:center;flex-direction:row;gap:3px;white-space:nowrap;font-size:10px;margin:0;min-width:0}
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls .archive-subfolder-toggle input{width:12px;height:12px;flex:0 0 12px;margin:0;accent-color:var(--accent)}
-.workspace26.workspace-v2.ui-polish .folder-controls.gallery-folder-controls #archiveFolder{min-width:0;width:100%;text-overflow:ellipsis}
+@media(prefers-reduced-motion:reduce){
+.gallery-recent-filters.folder-drop-active button.folder-drop-card,#galleryFolderBrowse.folder-drop-ready{transition:none;transform:none}
+}
+.workspace26.workspace-v2.ui-polish{
+  & .folder-controls.gallery-folder-controls{grid-template-columns:minmax(0,1fr) auto auto auto auto;gap:4px}
+  & .folder-controls.gallery-folder-controls>label.archive-subfolder-toggle{grid-column:auto;display:flex;align-items:center;flex-direction:row;gap:3px;white-space:nowrap;font-size:10px;margin:0;min-width:0}
+  & .folder-controls.gallery-folder-controls .archive-subfolder-toggle input{width:12px;height:12px;flex:0 0 12px;margin:0;accent-color:var(--accent)}
+  & .folder-controls.gallery-folder-controls #archiveFolder{min-width:0;width:100%;text-overflow:ellipsis}
+}
 .folder-path-preview{display:block;max-width:100%;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gallery-browse-option.folder-child-option{padding-left:18px}
-
-/* Two stable rows, measured against the gallery itself (also in split view). */
 #gallerySection{container:gallerypane / inline-size}
-#gallerySection .gallery-heading,#galleryFastActions{
-  display:flex;align-items:center;flex-shrink:0;min-width:0;gap:5px;padding:3px 8px;min-height:32px;height:auto
-}
+#gallerySection .gallery-heading{display:flex;align-items:center;flex-shrink:0;min-width:0;gap:5px;padding:3px 8px;min-height:32px;height:auto}
+#galleryFastActions{display:flex;align-items:center;flex-shrink:0;min-width:0;padding:3px 8px;min-height:32px;height:auto}
 #gallerySection .gallery-heading{padding-top:6px}
 #gallerySection .gallery-heading h2{font-size:13px;gap:3px;white-space:nowrap}
 #gallerySection .gallery-heading #imageCount{font-size:11px;padding:0 4px}
-#gallerySection .gallery-heading>div{min-width:0;gap:4px;flex:1}
-#gallerySection #imageSearch{width:0;min-width:0;flex:1;height:27px;padding:0 7px;font-size:11px}
+#gallerySection .gallery-heading>div{min-width:0;gap:4px;flex:1;flex-wrap:wrap}
+#gallerySection #imageSearch{width:0;min-width:58px;flex:1;height:27px;padding:0 7px;font-size:11px}
 #gallerySection #favoriteFilter{width:27px;height:27px;flex:none}
-#gallerySection .gallery-heading button.quiet,#galleryFastActions button:not(.folder-drop-ready){
-  font-size:11.5px;white-space:nowrap;min-height:27px;padding:0 5px;line-height:1.3;border-radius:7px
+#gallerySection #galleryHideManga,#galleryTheaterDialog #theaterHideManga{
+  flex:none;white-space:nowrap;border-radius:999px;font-weight:600;
+  &[aria-pressed=true]{color:var(--gold)!important;background:var(--accent-soft)!important;border-color:var(--gold-line)!important}
 }
+#gallerySection .gallery-heading button.quiet,#galleryFastActions button:not(.folder-drop-ready){font-size:11.5px;white-space:nowrap;min-height:27px;padding:0 5px;line-height:1.3;border-radius:7px}
+#gallerySection #galleryQuickDelete,#galleryTheaterDialog #theaterQuickDelete{
+  flex:none;border-radius:999px;font-weight:650;white-space:nowrap;
+  color:var(--danger);background:var(--error-bg);border-color:color-mix(in srgb,var(--danger) 45%,var(--line))
+}
+#gallerySection #galleryQuickDelete[aria-pressed=true],#galleryTheaterDialog #theaterQuickDelete[aria-pressed=true],
+#batchBar #deleteBatchBtn:enabled:not(.is-armed),#galleryTheaterDialog #theaterDelete:enabled:not(.is-armed),
+#theaterPreview #theaterPreviewDelete.is-armed{
+  color:#fff!important;background:#bb4133!important;border-color:#d55a45!important;
+  font-weight:650;box-shadow:0 2px 5px #87321e24
+}
+.seamless-delete-toggle:has(:checked) input{accent-color:#bb4133}
 #galleryFastActions{padding-top:1px;gap:4px}
 #galleryFastActions>button{flex:none}
 #galleryFastActions #galleryQuickFilters{min-width:0;flex:1;padding:0;gap:4px}
-#galleryQuickFilters button:not(#galleryFilterReset):not(.folder-drop-ready){
-  display:flex;justify-content:center;align-items:center;gap:2px
-}
+#galleryQuickFilters button:not(#galleryFilterReset):not(.folder-drop-ready){display:flex;justify-content:center;align-items:center;gap:2px}
 #galleryQuickFilters button span:last-child{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #galleryQuickFilters #galleryFolderBrowse{flex-grow:1.14}
 #galleryQuickFilters #galleryFilterReset{font-size:16px;padding:0 3px;min-width:20px}
-#galleryFastActions #characterSortOrganizerBtn,#gallerySection #galleryToolsToggle[aria-expanded=true],
-#galleryQuickFilters button[aria-pressed=true],#gallerySection #batchSelectBtn[aria-pressed=true],
-#batchRoleToggle[aria-expanded=true]{color:var(--gold);border-color:var(--gold-line);background:var(--accent-soft)}
+#galleryFastActions #characterSortOrganizerBtn,#gallerySection #galleryToolsToggle[aria-expanded=true],#galleryQuickFilters button[aria-pressed=true],#gallerySection #batchSelectBtn[aria-pressed=true],#batchRoleToggle[aria-expanded=true]{color:var(--gold);border-color:var(--gold-line);background:var(--accent-soft)}
 #galleryFastActions .gallery-size-control{display:flex;flex:0 1 25%;max-width:134px;min-width:29px;margin:0}
 #galleryFastActions #galleryThumbSize{min-width:0;flex:1;width:100%;margin:0;height:24px}
-#galleryToolsDrawer{
-  background:var(--panel-2);border-block:1px solid var(--line-soft);padding:3px 0;min-width:0;flex:none
-}
+#galleryToolsDrawer{background:var(--panel-2);border-block:1px solid var(--line-soft);padding:3px 0;min-width:0;flex:none}
 #galleryFastActions{anchor-name:--gallery-actions}
-#galleryToolsDrawer:not([hidden],:has(.folder-drop-active)){
-  position:absolute;position-anchor:--gallery-actions;inset:anchor(bottom) 4px 4px;
-  max-height:fit-content;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
-  z-index:12;background:var(--overlay);border:1px solid var(--line);border-radius:10px;box-shadow:var(--lift)
-}
+#galleryToolsDrawer:not([hidden],:has(.folder-drop-active)){position:absolute;position-anchor:--gallery-actions;inset:anchor(bottom) 4px 4px;max-height:fit-content;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;z-index:12;background:var(--overlay);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-2)}
 #galleryToolsDrawer .gallery-folder-context{margin:3px 8px;background:var(--field);color:var(--text);flex-wrap:nowrap}
 #galleryToolsDrawer .gallery-folder-context>span{min-width:0;flex:1}
 #galleryToolsDrawer .gallery-folder-context button{white-space:nowrap;padding:3px;font-size:11px}
@@ -255,44 +241,37 @@ body.gallery-resizing #galleryDivider::after{background:var(--gold)}
 #galleryToolsDrawer .gallery-library-tools>summary{display:none}
 #galleryToolsDrawer .library-footer{border:0;padding:2px 0}
 #galleryToolsDrawer .library-footer button{font-size:11px;padding:0 3px}
-/* Dragging must expose the original drop grid even with the drawer closed. */
-body:not(.concise-mode-on) #galleryToolsDrawer[hidden]:has(.folder-drop-active),
-body:not(.concise-mode-on) .artist-drop-ready #galleryToolsDrawer[hidden]:has(#galleryRecentFilters:not([hidden])){display:block!important}
-#galleryToolsDrawer[hidden]>:not(#galleryDropHint,#galleryRecentFilters){display:none!important}
-body.concise-mode-on :is(#galleryFastActions,#galleryToolsToggle,#galleryToolsDrawer){display:none!important}
+body:not(.concise-mode-on) #galleryToolsDrawer[hidden]:has(.folder-drop-active),body:not(.concise-mode-on) .artist-drop-ready #galleryToolsDrawer[hidden]:has(#galleryRecentFilters:not([hidden])){display:block!important}
+#galleryToolsDrawer[hidden]>:not(#galleryDropHint,#galleryRecentFilters),body.concise-mode-on :is(#galleryFastActions,#galleryToolsToggle,#galleryToolsDrawer){display:none!important}
 @container gallerypane (max-width:500px){
-  #galleryMoreStatus{flex-basis:100%}
-  #galleryFastActions .gallery-size-control{flex-basis:19%}
-  #galleryFastActions #galleryThumbSizeLabel{display:none}
+#galleryMoreStatus{flex-basis:100%}
+#galleryFastActions .gallery-size-control{flex-basis:19%}
+#galleryFastActions #galleryThumbSizeLabel{display:none}
 }
 @container gallerypane (max-width:390px){
-  #gallerySection .gallery-heading,#galleryFastActions{padding-inline:6px;gap:3px}
-  #galleryFastActions #galleryQuickFilters{gap:3px}
-  #gallerySection .gallery-heading button.quiet,#galleryFastActions button:not(.folder-drop-ready){padding-inline:3px;font-size:11px}
-  #galleryFastActions .gallery-size-control{flex-basis:14%}
-  #galleryToolsDrawer .folder-controls{padding-inline:5px;gap:3px}
-  #galleryToolsDrawer .folder-controls>button{padding-inline:4px;font-size:11px}
-  #galleryToolsDrawer #archiveFolder{padding-inline:3px}
+#gallerySection .gallery-heading,#galleryFastActions{padding-inline:6px;gap:3px}
+#galleryFastActions #galleryQuickFilters{gap:3px}
+#gallerySection .gallery-heading button.quiet,#galleryFastActions button:not(.folder-drop-ready){padding-inline:3px;font-size:11px}
+#galleryFastActions .gallery-size-control{flex-basis:14%}
+#galleryToolsDrawer .folder-controls{padding-inline:5px;gap:3px}
+#galleryToolsDrawer .folder-controls>button{padding-inline:4px;font-size:11px}
+#galleryToolsDrawer #archiveFolder{padding-inline:3px}
 }
 @container gallerypane (max-width:338px){
-  #galleryFastActions button span[aria-hidden],#gallerySection .gallery-heading button span[aria-hidden]{display:none}
-  #galleryFastActions .gallery-size-control{flex-basis:12%}
-  #galleryToolsDrawer .folder-controls{grid-template-columns:minmax(0,1fr) auto auto}
-  #galleryToolsDrawer .folder-controls>label.archive-subfolder-toggle{grid-row:2;grid-column:auto;justify-content:center}
-  #galleryToolsDrawer .folder-controls>label.auto-cleanup-toggle{grid-column:2/4}
-  #galleryToolsDrawer .gallery-folder-context>span{display:none}
+#galleryFastActions button span[aria-hidden],#gallerySection .gallery-heading button span[aria-hidden]{display:none}
+#galleryFastActions .gallery-size-control{flex-basis:12%}
+#galleryToolsDrawer .folder-controls{grid-template-columns:minmax(0,1fr) auto auto}
+#galleryToolsDrawer .folder-controls>label.archive-subfolder-toggle{grid-row:2;grid-column:auto;justify-content:center}
+#galleryToolsDrawer .folder-controls>label.auto-cleanup-toggle{grid-column:2/4}
+#galleryToolsDrawer .gallery-folder-context>span{display:none}
 }
-
 .folder-inline-label{cursor:text}
 .gallery-browse-option .folder-inline-name{flex:1;min-width:0;width:100%;padding:3px 5px;border:1px solid var(--accent);border-radius:4px;font:inherit;background:var(--panel);color:inherit}
-
-/* Non-modal anchored quick picker; never a full-screen backdrop. */
-#galleryBrowseDialog.gallery-browse-popover{position:fixed;z-index:90;box-sizing:border-box;margin:0;padding:10px;border:1px solid var(--line,#555);border-radius:0 0 10px 10px;background:var(--panel,#24272e);color:var(--text,#eee);box-shadow:0 8px 22px #0005;overflow:auto;min-width:0}
+#galleryBrowseDialog.gallery-browse-popover{position:fixed;z-index:90;box-sizing:border-box;margin:0;padding:10px;border:1px solid var(--line);border-radius:0 0 10px 10px;background:var(--panel);color:var(--text);box-shadow:0 8px 22px #0005;overflow:auto;min-width:0}
 #galleryBrowseDialog[hidden]{display:none!important}
 .gallery-browse-popover:not([hidden]){display:flex;flex-direction:column;gap:6px;overscroll-behavior:contain}
 .gallery-browse-popover>:not(.gallery-browse-list){flex:none}
 .gallery-browse-popover .gallery-browse-list{min-height:0;max-height:32vh;overscroll-behavior:contain}
-/* 锚点下方不足以同时容纳工具栏和列表时，整块滚动，避免两层滚动条。 */
 #galleryBrowseDialog.gallery-browse-short{padding-block:0;border-block-width:0}
 .gallery-browse-short .gallery-browse-list{flex:none;max-height:none;overflow:visible}
 .auto-cleanup-toggle{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:10px}
@@ -301,34 +280,27 @@ body.concise-mode-on :is(#galleryFastActions,#galleryToolsToggle,#galleryToolsDr
 .gallery-folder-context span{color:var(--muted);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gallery-folder-context input{flex:1;min-width:90px;padding:3px 7px;font-size:11px;height:24px}
 .folder-inline-role{width:110px;padding:2px 6px;font-size:11px;height:22px}
-.folder-inline-confirm-note{font-size:11px;color:var(--muted)}
 .seamless-delete-toggle{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--muted);white-space:nowrap;cursor:pointer}
 .seamless-delete-toggle input{width:12px;height:12px;margin:0;accent-color:var(--accent)}
-.seamless-delete-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;margin:6px 0;border:1px solid #c9626273;border-radius:8px;background:rgba(170,48,48,.12);font-size:12px}
+.seamless-delete-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;margin:6px 0;border:1px solid var(--danger);border-radius:8px;background:var(--error-bg);font-size:12px}
 .seamless-delete-bar[hidden]{display:none!important}
 .seamless-delete-summary{font-weight:600}
 .seamless-delete-previews{display:flex;gap:4px;align-items:center;flex:1;min-width:0;overflow:hidden}
 .seamless-delete-previews img{width:28px;height:28px;object-fit:cover;border-radius:4px;border:1px solid var(--line)}
 .seamless-delete-actions{display:flex;gap:5px;margin-left:auto}
-
-/* Viewer width changes independently of the window. Keep actions beside their siblings. */
-body.workspace26.workspace-v2.ui-polish .viewer-heading .inline-actions{gap:5px}
-body.workspace26.workspace-v2.ui-polish .viewer-heading .seamless-delete-toggle{
-  min-height:28px;border-left:1px solid var(--line);padding-left:7px;margin-left:2px
+body.workspace26.workspace-v2.ui-polish{
+  & .viewer-heading .inline-actions{gap:5px}
+  & .viewer-heading .seamless-delete-toggle{min-height:28px;border-left:1px solid var(--line);padding-left:7px;margin-left:2px}
+  & .image-toolbar{height:auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:6px 10px}
+  & .image-toolbar>button{flex:1 0 auto;height:30px;min-width:0;font-size:12px;line-height:1.4;padding:0 4px;white-space:nowrap}
+  & .image-toolbar>#imageSummary{flex:1 0 100%;min-width:0;max-width:100%;line-height:1.3}
 }
-body.workspace26.workspace-v2.ui-polish .image-toolbar{
-  height:auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:6px 10px
-}
-body.workspace26.workspace-v2.ui-polish .image-toolbar>button{
-  flex:1 0 auto;height:30px;min-width:0;font-size:12px;line-height:1.4;padding:0 4px;white-space:nowrap
-}
-body.workspace26.workspace-v2.ui-polish .image-toolbar>#imageSummary{flex:1 0 100%;min-width:0;max-width:100%;line-height:1.3}
 @container viewerpane (min-width:397px){
-  #viewerPreview .image-toolbar>#imageSummary{flex:1 1 0;line-height:1.3;white-space:normal;text-wrap:balance}
-  #viewerPreview .image-toolbar>button{flex:0 0 auto}
+#viewerPreview .image-toolbar>#imageSummary{flex:1 1 0;line-height:1.3;white-space:normal;text-wrap:balance}
+#viewerPreview .image-toolbar>button{flex:0 0 auto}
 }
 @container viewerpane (min-width:460px) and (max-width:515px){
-  #viewerPreview .image-toolbar>button{font-size:11.5px;padding-inline:3px}
+#viewerPreview .image-toolbar>button{font-size:11.5px;padding-inline:3px}
 }
 body:not(.concise-mode-on) #previewEditBtn{display:none}
 body.concise-mode-on #viewerPreview .image-edit-row{flex:1 1 0}
@@ -336,86 +308,88 @@ body.concise-mode-on #previewEditMenu #imageEditTools{display:grid;background:tr
 body.concise-mode-on #previewEditMenu #imageEditTools button{font-size:12px;min-height:30px;text-align:left}
 body.workspace26.workspace-v2.ui-polish.concise-mode-on .image-toolbar>button{flex:0 0 auto;padding-inline:6px}
 @container viewerpane (max-width:480px){
-  body.concise-mode-on #viewerPreview .image-edit-row{display:none}
-  body.workspace26.workspace-v2.ui-polish.concise-mode-on #viewerPreview .image-toolbar>button{flex:1 0 auto;padding-inline:2px;font-size:11px}
+body.concise-mode-on #viewerPreview .image-edit-row{display:none}
+body.workspace26.workspace-v2.ui-polish.concise-mode-on #viewerPreview .image-toolbar>button{flex:1 0 auto;padding-inline:2px;font-size:11px}
 }
 body.workspace26.workspace-v2.ui-polish .gallery-library-tools{padding:0 10px 4px}
 .ui-polish .gallery-library-tools summary{cursor:pointer;min-height:24px;line-height:24px}
-body.workspace26.workspace-v2.ui-polish .gallery-library-tools>.library-footer{
-  flex-direction:row;gap:4px;margin:0;padding:5px 0;flex-wrap:nowrap
+body.workspace26.workspace-v2.ui-polish{
+  & .gallery-library-tools>.library-footer{flex-direction:row;gap:4px;margin:0;padding:5px 0;flex-wrap:nowrap}
+  & .gallery-library-tools>.library-footer button{flex:1 0 auto;padding:3px;min-height:28px;text-align:center;border:1px solid var(--line);background:var(--field);color:var(--text)}
+  & .gallery-library-tools>.library-footer button:hover{background:var(--accent-soft);color:var(--gold)}
+  & #viewerPreview #imageAITools{padding:0;overflow:visible}
+  & #imageAITools .image-ai-name-row{gap:4px;margin-inline:6px}
+  & #imageAITools .image-ai-name-row>button{padding:3px;flex:1 0 auto;font-size:11px;height:30px;white-space:nowrap}
+  & #imageAITools #imageAIOrganizeAll{order:1}
+  & #imageAITools .image-ai-model-row :is(select,input){min-width:0;flex:1 1 120px}
+  & #imageAITools #imageAINameMode{flex:1 0 94px}
+  & #imageAITools #imageAINameRefresh{min-width:30px}
+  & .gallery-section{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+  & .gallery-selection-heading{gap:4px;min-width:0;padding-inline:10px}
+  & .gallery-selection-heading>button{min-height:28px;height:28px;padding:0 6px}
+  & .gallery-size-control input{width:100%;min-width:0;flex:1}
+  & .gallery-size-control em{opacity:1}
+  & .gallery-folder-controls .archive-subfolder-toggle{min-height:26px;cursor:pointer}
+  & .viewer #batchBar:not([hidden]){display:grid!important;grid-template-columns:repeat(24,minmax(0,1fr));row-gap:3px;column-gap:0;margin:2px 6px 4px;padding:3px 2px;background:var(--panel);border:1px solid var(--line);color:var(--text)}
+  & #batchBar>*{min-width:0;max-width:none;margin:0 2px}
+  & #batchBar>button{white-space:nowrap;font-size:11px;padding:0 1px;min-height:26px}
+  & #batchBar :is(#batchCount,#imageAIOrganizeBatchStatus){color:var(--muted)}
 }
-body.workspace26.workspace-v2.ui-polish .gallery-library-tools>.library-footer button{
-  flex:1 0 auto;padding:3px;min-height:28px;text-align:center;border:1px solid var(--line);background:var(--field);color:var(--text)
-}
-body.workspace26.workspace-v2.ui-polish .gallery-library-tools>.library-footer button:hover{background:var(--accent-soft);color:var(--gold)}
-body.workspace26.workspace-v2.ui-polish #viewerPreview #imageAITools{padding:0;overflow:visible}
-body.workspace26.workspace-v2.ui-polish #imageAITools .image-ai-name-row{gap:4px;margin-inline:6px}
-body.workspace26.workspace-v2.ui-polish #imageAITools .image-ai-name-row>button{
-  padding:3px;flex:1 0 auto;font-size:11px;height:30px;white-space:nowrap
-}
-body.workspace26.workspace-v2.ui-polish #imageAITools #imageAIOrganizeAll{order:1}
-body.workspace26.workspace-v2.ui-polish #imageAITools .image-ai-model-row :is(select,input){min-width:0;flex:1 1 120px}
-body.workspace26.workspace-v2.ui-polish #imageAITools #imageAINameMode{flex:1 0 94px}
-body.workspace26.workspace-v2.ui-polish #imageAITools #imageAINameRefresh{min-width:30px}
-body.workspace26.workspace-v2.ui-polish .gallery-section{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-body.workspace26.workspace-v2.ui-polish .gallery-selection-heading{gap:4px;min-width:0;padding-inline:10px}
-body.workspace26.workspace-v2.ui-polish .gallery-selection-heading>button{min-height:28px;height:28px;padding:0 6px}
-body.workspace26.workspace-v2.ui-polish .gallery-size-control input{width:100%;min-width:0;flex:1}
-body.workspace26.workspace-v2.ui-polish .gallery-size-control em{opacity:1}
-body.workspace26.workspace-v2.ui-polish .gallery-folder-controls .archive-subfolder-toggle{min-height:26px;cursor:pointer}
-body.workspace26.workspace-v2.ui-polish .viewer #batchBar:not([hidden]){
-  display:grid!important;grid-template-columns:repeat(24,minmax(0,1fr));row-gap:3px;column-gap:0;
-  margin:2px 6px 4px;padding:3px 2px;background:var(--panel);border:1px solid var(--line);color:var(--text)
-}
-body.workspace26.workspace-v2.ui-polish #batchBar>*{min-width:0;max-width:none;margin:0 2px}
-body.workspace26.workspace-v2.ui-polish #batchBar>button{
-  white-space:nowrap;font-size:11px;padding:0 1px;min-height:26px
-}
-body.workspace26.workspace-v2.ui-polish #batchBar :is(#batchCount,#imageAIOrganizeBatchStatus){color:var(--muted)}
-#batchBar #batchCount{grid-column:span 5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#galleryBatchBar{flex:none;min-width:0}
+#galleryBatchBar:has(#batchBar[hidden]){display:none}
+#batchBar #batchCount{grid-column:span 4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #gallerySection:has(>#gallery>#galleryMoreBar:not([hidden])) #batchCount{white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 #batchBar .batch-move-hint{display:none}
 #batchBar :is(#selectAllImages,#clearImageSelection,#moveBatchBtn,#cancelImageSelection){grid-column:span 3}
-#batchBar #deleteBatchBtn{grid-column:span 7}
+#batchBar #deleteBatchBtn{grid-column:span 8;font-variant-numeric:tabular-nums}
 #batchBar #promptAutoNameBatch{grid-row:2;grid-column:1/9}
 #batchBar #batchRoleToggle{grid-row:2;grid-column:9/13}
 #batchRoleToggle::after{content:'▾'}
 #batchRoleToggle[aria-expanded=true]::after{content:'▴'}
 #batchBar #imageAICharacterBatch{grid-row:2;grid-column:13/19}
 #batchBar #imageAIOrganizeBatch{grid-row:2;grid-column:19/25}
-#batchBar:not(:has(#batchUnifiedRoleInput)) #batchRoleToggle,
-#batchRoleToggle[aria-expanded=false]~:is(#batchUnifiedRoleInput,#batchUnifiedNameInput,.batch-unify-folder-toggle,#batchUnifiedNameBtn){display:none}
+#batchBar:not(:has(#batchUnifiedRoleInput)) #batchRoleToggle,#batchRoleToggle[aria-expanded=false]~:is(#batchUnifiedRoleInput,#batchUnifiedNameInput,.batch-unify-folder-toggle,#batchUnifiedNameBtn){display:none}
 #batchBar :is(#batchUnifiedRoleInput,#batchUnifiedNameInput){grid-column:span 12;width:auto}
 #batchBar .batch-unify-folder-toggle{grid-column:span 11;cursor:pointer}
 #batchBar #batchUnifiedNameBtn{grid-column:span 13}
 #batchBar #imageAIOrganizeBatchStatus{grid-column:1/-1}
 #batchBar #imageAIOrganizeBatchStatus:empty{display:none}
 @container gallerypane (max-width:405px){
-  .ui-polish #batchBar .viewer-detail{display:none}
-  body.workspace26.workspace-v2.ui-polish .viewer #batchBar:not([hidden]){margin-inline:3px;padding-inline:1px}
-  body.workspace26.workspace-v2.ui-polish #batchBar>*{margin-inline:1px}
+.ui-polish #batchBar .viewer-detail{display:none}
+body.workspace26.workspace-v2.ui-polish{
+  & .viewer #batchBar:not([hidden]){margin-inline:3px;padding-inline:1px}
+  & #batchBar>*{margin-inline:1px}
+}
 }
 @container gallerypane (max-width:330px){
-  body.workspace26.workspace-v2.ui-polish #batchBar>button{font-size:10px;letter-spacing:-.2px;padding-inline:0}
-  body.workspace26.workspace-v2.ui-polish #batchBar #batchCount{font-size:10px}
-  body.workspace26.workspace-v2.ui-polish #batchBar #promptAutoNameBatch{letter-spacing:-.5px}
+body.workspace26.workspace-v2.ui-polish{
+  & #batchBar>button{font-size:10px;letter-spacing:-.2px;padding-inline:0}
+  & #batchBar #batchCount{font-size:10px}
+  & #batchBar #promptAutoNameBatch{letter-spacing:-.5px}
+}
+#batchBar #batchCount{grid-column:span 3}
+#batchBar #deleteBatchBtn{grid-column:span 9}
 }
 @container viewerpane (max-width:435px){
-  body.workspace26.workspace-v2.ui-polish .image-toolbar>button{font-size:11px;padding:0 3px}
+body.workspace26.workspace-v2.ui-polish .image-toolbar>button{font-size:11px;padding:0 3px}
 }
 @container viewerpane (max-width:395px){
-  .ui-polish .image-toolbar>button .viewer-detail{display:none}
-  body.workspace26.workspace-v2.ui-polish .viewer-heading .inline-actions{gap:3px}
-  body.workspace26.workspace-v2.ui-polish .viewer-heading .inline-actions>button{padding-inline:4px}
-  body.workspace26.workspace-v2.ui-polish .viewer-heading .seamless-delete-toggle{padding-left:4px;margin-left:0}
-  body.workspace26.workspace-v2.ui-polish #imageAITools .image-ai-name-row>button{font-size:10.5px;padding-inline:2px}
+.ui-polish .image-toolbar>button .viewer-detail{display:none}
+body.workspace26.workspace-v2.ui-polish{
+  & .viewer-heading .inline-actions{gap:3px}
+  & .viewer-heading .inline-actions>button{padding-inline:4px}
+  & .viewer-heading .seamless-delete-toggle{padding-left:4px;margin-left:0}
+  & #imageAITools .image-ai-name-row>button{font-size:10.5px;padding-inline:2px}
+}
 }
 @container viewerpane (max-width:343px){
-  body.workspace26.workspace-v2.ui-polish #imageAITools #imageAIOrganizeAll{flex-basis:100%}
+body.workspace26.workspace-v2.ui-polish #imageAITools #imageAIOrganizeAll{flex-basis:100%}
 }
 @container viewerpane (max-width:320px){
-  body.workspace26.workspace-v2.ui-polish .image-toolbar{gap:3px;padding-inline:6px}
-  body.workspace26.workspace-v2.ui-polish #viewerPreview .image-toolbar>button{font-size:10.5px;padding-inline:2px}
-  body.workspace26.workspace-v2.ui-polish .viewer-heading{padding-inline:6px}
-  body.workspace26.workspace-v2.ui-polish .viewer-heading .inline-actions>button{font-size:11px}
+body.workspace26.workspace-v2.ui-polish{
+  & .image-toolbar{gap:3px;padding-inline:6px}
+  & #viewerPreview .image-toolbar>button{font-size:10.5px;padding-inline:2px}
+  & .viewer-heading{padding-inline:6px}
+  & .viewer-heading .inline-actions>button{font-size:11px}
+}
 }

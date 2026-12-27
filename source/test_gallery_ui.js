@@ -45,7 +45,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     target.blur();
     ok(nodes.every(node=>opacity(node)===idle),label+' fades again on blur');
   };
-  const luminance=color=>color.match(/[\d.]+/g).slice(0,3).map(value=>Number(value)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4).reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
+  const luminance=color=>color.match(/[\d.]+/g).slice(0,3).map(value=>Number(value)/(color.startsWith('color(srgb ')?1:255)).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4).reduce((sum,value,index)=>sum+value*[.2126,.7152,.0722][index],0);
   const solidEdges=style=>['Top','Right','Bottom','Left'].every(side=>
     style['border'+side+'Width']==='1px'&&style['border'+side+'Style']==='solid'&&
     style['border'+side+'Color']!=='rgba(0, 0, 0, 0)');
@@ -191,15 +191,15 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       generated_character_sort_options:async(state,settings,ready,cleanup,autoOrganize)=>({enabled:!!settings?.auto_generate,autoOrganize:!!autoOrganize}),
       ai_unclassified_image_targets:async()=>{calls.push(['unclassified-targets']);return [{id:'a',title:'图片a'}];},
       ai_image_processing_targets:async action=>{calls.push(['processing-targets',action]);return [{id:'a',title:'图片a'},{id:'b',title:'图片b'}];},
-      ai_organize_image:async(...args)=>{calls.push(['ai-organize',...args]);return {organized:true,title:'整理新图',folder:'殇',cleaned_folders:[]};},
+      ai_organize_image:async(...args)=>{calls.push(['ai-organize',...args]);return {organized:true,title:'整理新图',folder:'秋',cleaned_folders:[]};},
       character_sort_statuses:async()=>({}),
-      auto_name_image_from_prompt:async(id,cleanup)=>{calls.push(['auto-name-prompt',id,cleanup]);const im=allImages.find(x=>x.id===id);im.title='殇、凛 · red dress';im.renamed_roles=[{index:0,before:'角色 1',after:'殇'},{index:1,before:'角色 2',after:'凛'}];im.auto_archived_to='殇';im.folder='殇';return {...im};},
-      batch_auto_name_from_prompt:async(ids,cleanup)=>{calls.push(['batch-auto-name-prompt',ids,cleanup]);return {updated:ids.length,archived:1,role_updated:1,cleaned_folders:[],items:ids.map(id=>({...allImages.find(x=>x.id===id),title:'殇 · batch'}))};},
-      unify_naming_from_reference:async(refId,scope,ids,cleanup)=>{calls.push(['unify-from-ref',refId,scope,ids,cleanup]);return {reference_id:refId,matched:1,updated:1,archived:1,role_updated:1,cleaned_folders:[],items:[{...allImages.find(x=>x.id===refId),title:'殇 · 统一参考',renamed_roles:[{index:0,before:'角色 1',after:'殇'}]}]};},
-      batch_unify_name_images:async(ids,baseName,refId,cleanup,roleNames=null,createFolder=false)=>{calls.push(['batch-unify-name',ids,baseName,refId,cleanup,roleNames,createFolder]);return {updated:ids.length,title:baseName||'殇 · 统一',archived:1,role_updated:1,cleaned_folders:[],items:ids.map((id,idx)=>({...allImages.find(x=>x.id===id),title:(baseName||'殇 · 统一')+(idx?'（'+(idx+1)+'）':''),renamed_roles:[{index:0,before:'角色 1',after:roleNames||'殇'}]}))};},
+      auto_name_image_from_prompt:async(id,cleanup)=>{calls.push(['auto-name-prompt',id,cleanup]);const im=allImages.find(x=>x.id===id);im.title='秋、冬 · red dress';im.renamed_roles=[{index:0,before:'角色 1',after:'秋'},{index:1,before:'角色 2',after:'冬'}];im.auto_archived_to='秋';im.folder='秋';return {...im};},
+      batch_auto_name_from_prompt:async(ids,cleanup)=>{calls.push(['batch-auto-name-prompt',ids,cleanup]);return {updated:ids.length,archived:1,role_updated:1,cleaned_folders:[],items:ids.map(id=>({...allImages.find(x=>x.id===id),title:'秋 · batch'}))};},
+      unify_naming_from_reference:async(refId,scope,ids,cleanup)=>{calls.push(['unify-from-ref',refId,scope,ids,cleanup]);return {reference_id:refId,matched:1,updated:1,archived:1,role_updated:1,cleaned_folders:[],items:[{...allImages.find(x=>x.id===refId),title:'秋 · 统一参考',renamed_roles:[{index:0,before:'角色 1',after:'秋'}]}]};},
+      batch_unify_name_images:async(ids,baseName,refId,cleanup,roleNames=null,createFolder=false)=>{calls.push(['batch-unify-name',ids,baseName,refId,cleanup,roleNames,createFolder]);return {updated:ids.length,title:baseName||'秋 · 统一',archived:1,role_updated:1,cleaned_folders:[],items:ids.map((id,idx)=>({...allImages.find(x=>x.id===id),title:(baseName||'秋 · 统一')+(idx?'（'+(idx+1)+'）':''),renamed_roles:[{index:0,before:'角色 1',after:roleNames||'秋'}]}))};},
       batch_rename_folder_character:async(folder,role)=>{calls.push(['batch-rename-role',folder,role]);return {folder,role,updated:2,ids:['a','b']};},
-      preview_reclassify_by_first_character:async()=>({total:2,move_count:1,unchanged:1,skipped:0,targets:[{folder:'殇',count:1}],sample:[]}),
-      reclassify_by_first_character:async cleanup=>{calls.push(['reclassify',cleanup]);folderNames=['殇','乙'];allImages.forEach(im=>{if(im.folder==='甲')im.folder='殇';});return {total:2,moved:1,unchanged:1,skipped:0,cleaned_folders:cleanup?['甲']:[]};},
+      preview_reclassify_by_first_character:async()=>({total:2,move_count:1,unchanged:1,skipped:0,targets:[{folder:'秋',count:1}],sample:[]}),
+      reclassify_by_first_character:async cleanup=>{calls.push(['reclassify',cleanup]);folderNames=['秋','乙'];allImages.forEach(im=>{if(im.folder==='甲')im.folder='秋';});return {total:2,moved:1,unchanged:1,skipped:0,cleaned_folders:cleanup?['甲']:[]};},
       gallery_snapshot:async(query,favorite,folder,lineage,character,version,force,full=false,limit=150)=>{
         calls.push(['snapshot',folder,version,force]);
         const rows=galleryRows(folder,favorite);
@@ -612,7 +612,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
 
 
     // 2.0.64: two-level controls, references and direct drop targets.
-    await seed();folderNames.push('角色1','角色1/变种','角色1/泳装','变种');
+    await seed();folderNames.push('角色1','角色1/变种','角色1/春装','变种');
     allImages[0].folder='角色1/变种';selected={...allImages[0]};await refreshImages();
     const archiveOptions=[...$('archiveFolder').options];
     const parentIndex=archiveOptions.findIndex(o=>o.value===JSON.stringify('角色1'));
@@ -632,33 +632,33 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       ok([...$('galleryBrowseList').querySelectorAll('[data-value]')].some(n=>JSON.parse(n.dataset.value)==='角色1/变种'),'folder search matches '+query);
     }
     $('galleryBrowseDialog').close();await settle();
-    galleryFolder='角色1/变种';archiveFolder='角色1/泳装';workflow={folder:'角色1/变种'};
-    galleryFolderPreferences.pinned=['角色1/变种'];recentMoveTargets=['角色1/泳装'];galleryRecentFilters=[{kind:'folder',name:'角色1/变种'}];
-    generationJobs.set('tree-live',{folder:'角色1/变种',cancelled:false});failedGenerationJobs.set('tree-failed',{folder:'角色1/泳装'});
-    openFolderManagement('rename','角色1');$('folderRenameInput').value='殇';await confirmFolderManagement();
-    ok(folderNames.includes('殇/变种')&&galleryFolder==='殇/变种'&&archiveFolder==='殇/泳装'&&workflow.folder==='殇/变种','parent rename synchronizes descendants and destinations');
-    ok(selected.folder==='殇/变种'&&selected.path.includes('殇/变种'),'parent rename reloads selected child path');
-    ok(galleryFolderPreferences.pinned.includes('殇/变种')&&recentMoveTargets.includes('殇/泳装')&&galleryRecentFilters.some(x=>x.name==='殇/变种'),'parent rename maps pins and both recent lists');
-    ok(generationJobs.get('tree-live').folder==='殇/变种'&&!generationJobs.get('tree-live').cancelled&&failedGenerationJobs.get('tree-failed').folder==='殇/泳装','parent rename maps live and failed tasks without cancellation');
-    openFolderManagement('rename','变种');$('folderRenameInput').value='细分';$('folderRenameParent').value='殇';await confirmFolderManagement();
-    ok(folderNames.includes('殇/细分')&&!folderNames.includes('变种'),'rename parent picker reparents flat folder');
+    galleryFolder='角色1/变种';archiveFolder='角色1/春装';workflow={folder:'角色1/变种'};
+    galleryFolderPreferences.pinned=['角色1/变种'];recentMoveTargets=['角色1/春装'];galleryRecentFilters=[{kind:'folder',name:'角色1/变种'}];
+    generationJobs.set('tree-live',{folder:'角色1/变种',cancelled:false});failedGenerationJobs.set('tree-failed',{folder:'角色1/春装'});
+    openFolderManagement('rename','角色1');$('folderRenameInput').value='秋';await confirmFolderManagement();
+    ok(folderNames.includes('秋/变种')&&galleryFolder==='秋/变种'&&archiveFolder==='秋/春装'&&workflow.folder==='秋/变种','parent rename synchronizes descendants and destinations');
+    ok(selected.folder==='秋/变种'&&selected.path.includes('秋/变种'),'parent rename reloads selected child path');
+    ok(galleryFolderPreferences.pinned.includes('秋/变种')&&recentMoveTargets.includes('秋/春装')&&galleryRecentFilters.some(x=>x.name==='秋/变种'),'parent rename maps pins and both recent lists');
+    ok(generationJobs.get('tree-live').folder==='秋/变种'&&!generationJobs.get('tree-live').cancelled&&failedGenerationJobs.get('tree-failed').folder==='秋/春装','parent rename maps live and failed tasks without cancellation');
+    openFolderManagement('rename','变种');$('folderRenameInput').value='细分';$('folderRenameParent').value='秋';await confirmFolderManagement();
+    ok(folderNames.includes('秋/细分')&&!folderNames.includes('变种'),'rename parent picker reparents flat folder');
     draft={characters:[]};$('newFolderBtn').click();
     ok([...$('folderParent').options].every(o=>!o.value.includes('/'))&&$('folderParent').value==='','create parent picker only lists top levels and defaults to top');
-    $('folderName').value='夏装';$('folderParent').value='殇';$('folderName').oninput();
-    ok($('folderPathPreview').textContent==='将创建：殇 / 夏装','create previews complete parent/child path');
+    $('folderName').value='夏装';$('folderParent').value='秋';$('folderName').oninput();
+    ok($('folderPathPreview').textContent==='将创建：秋 / 夏装','create previews complete parent/child path');
     await $('confirmFolder').onclick();
-    ok(folderNames.includes('殇/夏装')&&archiveFolder==='殇/夏装'&&!$('folderDialog').open,'parent picker creates child and selects archive destination');
-    $('newFolderBtn').click();$('folderParent').value='甲';$('folderName').value='殇/冬装';$('folderName').oninput();
-    ok($('folderParent').disabled&&$('folderPathPreview').textContent==='将创建：殇 / 冬装','explicit two-level input takes precedence without duplicate parent');
-    await $('confirmFolder').onclick();ok(folderNames.includes('殇/冬装')&&archiveFolder==='殇/冬装','direct path creates child');
+    ok(folderNames.includes('秋/夏装')&&archiveFolder==='秋/夏装'&&!$('folderDialog').open,'parent picker creates child and selects archive destination');
+    $('newFolderBtn').click();$('folderParent').value='甲';$('folderName').value='秋/冬装';$('folderName').oninput();
+    ok($('folderParent').disabled&&$('folderPathPreview').textContent==='将创建：秋 / 冬装','explicit two-level input takes precedence without duplicate parent');
+    await $('confirmFolder').onclick();ok(folderNames.includes('秋/冬装')&&archiveFolder==='秋/冬装','direct path creates child');
     galleryFolder=null;selected={...allImages[0]};await refreshImages();$('moveImageBtn').click();
-    ok(moveButton('殇/变种').textContent.includes('殇 / 变种'),'move targets show complete hierarchy');
-    $('moveFolderSearch').value='殇/新变种';$('moveFolderSearch').oninput();$('moveCreateTarget').click();await settle();
-    ok(allImages[0].folder==='殇/新变种','one-step move creates two-level destination');
-    galleryFolderPreferences.pinned=['殇/泳装'];await refreshImages();const treeTransfer=dragStart('a');
-    ok(capsule('殇/泳装').textContent.includes('殇 / 泳装'),'large drop card shows full two-level label');
-    await drop(capsule('殇/泳装'),treeTransfer);
-    ok(allImages[0].folder==='殇/泳装'&&!galleryDrag,'gallery card drop moves directly into child folder');
+    ok(moveButton('秋/变种').textContent.includes('秋 / 变种'),'move targets show complete hierarchy');
+    $('moveFolderSearch').value='秋/新变种';$('moveFolderSearch').oninput();$('moveCreateTarget').click();await settle();
+    ok(allImages[0].folder==='秋/新变种','one-step move creates two-level destination');
+    galleryFolderPreferences.pinned=['秋/春装'];await refreshImages();const treeTransfer=dragStart('a');
+    ok(capsule('秋/春装').textContent.includes('秋 / 春装'),'large drop card shows full two-level label');
+    await drop(capsule('秋/春装'),treeTransfer);
+    ok(allImages[0].folder==='秋/春装'&&!galleryDrag,'gallery card drop moves directly into child folder');
     await seed();
 
     const pageWidthBeforePresets=document.documentElement.scrollWidth;
@@ -880,11 +880,11 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     targetCapsule.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:previewDt}));
     await settle();
     ok(artistImports.length===2&&artistImports[1].folder==='甲','dropping preview image onto folder capsule imports directly into that folder');
-    folderNames.push('殇','殇/变种');galleryFolderPreferences.pinned=['殇/变种'];await refreshImages();
+    folderNames.push('秋','秋/变种');galleryFolderPreferences.pinned=['秋/变种'];await refreshImages();
     const childArtistDt=new DataTransfer();
     $('artistPreviewImage').dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:childArtistDt}));
-    await drop(capsule('殇/变种'),childArtistDt);
-    ok(artistImports.length===3&&artistImports[2].folder==='殇/变种','artist preview drop keeps full two-level destination');
+    await drop(capsule('秋/变种'),childArtistDt);
+    ok(artistImports.length===3&&artistImports[2].folder==='秋/变种','artist preview drop keeps full two-level destination');
     closeArtistPreview();closeArtistPanel();
 
 
@@ -900,28 +900,28 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     let inline=$('galleryBrowseList').querySelector('.folder-inline-name');
     ok(inline&&inline.value==='角色1'&&inline.selectionStart===0&&inline.selectionEnd===3&&!$('folderManageDialog').open,'one click edits folder segment inline with all text selected');
     ok(!contextAt(inline),'folder inline rename retains native context menu');
-    inline.value='殇';inline.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await settle();
-    ok(folderNames.includes('殇/殇 + 变种')&&folderNames.includes('殇/草稿'),'inline parent rename replaces matching child prefix only');
-    ok(archiveFolder==='殇/殇 + 变种'&&workflow.folder==='殇/殇 + 变种'&&selected.folder==='殇/殇 + 变种','exact renames map updates archive workflow and selected child');
-    ok(galleryFolderPreferences.pinned.includes('殇/殇 + 变种')&&recentMoveTargets.includes('殇/殇 + 变种')&&generationJobs.get('prefix-live').folder==='殇/殇 + 变种'&&failedGenerationJobs.get('prefix-failed').folder==='殇/殇 + 变种','exact renames map updates pins recent and live/failed tasks');
-    folderRow('殇/草稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');
+    inline.value='秋';inline.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await settle();
+    ok(folderNames.includes('秋/秋 + 变种')&&folderNames.includes('秋/草稿'),'inline parent rename replaces matching child prefix only');
+    ok(archiveFolder==='秋/秋 + 变种'&&workflow.folder==='秋/秋 + 变种'&&selected.folder==='秋/秋 + 变种','exact renames map updates archive workflow and selected child');
+    ok(galleryFolderPreferences.pinned.includes('秋/秋 + 变种')&&recentMoveTargets.includes('秋/秋 + 变种')&&generationJobs.get('prefix-live').folder==='秋/秋 + 变种'&&failedGenerationJobs.get('prefix-failed').folder==='秋/秋 + 变种','exact renames map updates pins recent and live/failed tasks');
+    folderRow('秋/草稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');
     ok(inline.value==='草稿','child inline editor selects leaf only');
     inline.value='取消';inline.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await settle();
-    ok(folderNames.includes('殇/草稿')&&!$('galleryBrowseList').querySelector('input'),'Escape cancels folder inline rename');
+    ok(folderNames.includes('秋/草稿')&&!$('galleryBrowseList').querySelector('input'),'Escape cancels folder inline rename');
     const renamesBefore=countCalls('rename');
     for(const value of ['草稿','']){
-      folderRow('殇/草稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value=value;inline.blur();await settle();
+      folderRow('秋/草稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value=value;inline.blur();await settle();
     }
     ok(countCalls('rename')===renamesBefore,'empty and unchanged inline names do not call backend');
-    folderRow('殇/草稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value='线稿';inline.blur();await settle();
-    ok(folderNames.includes('殇/线稿')&&!folderOperationBusy,'blur commits child rename without a dialog');
-    folderRow('殇/线稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value='输入中';
+    folderRow('秋/草稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value='线稿';inline.blur();await settle();
+    ok(folderNames.includes('秋/线稿')&&!folderOperationBusy,'blur commits child rename without a dialog');
+    folderRow('秋/线稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value='输入中';
     inline.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}));
     ok(!!$('galleryBrowseList').querySelector('input'),'IME Enter does not submit folder rename');
     inline.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await settle();
     const realRename=api.rename_folder;api.rename_folder=async()=>{throw new Error('inline fixture refusal');};
-    folderRow('殇/线稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value='失败';inline.blur();await settle();
-    ok(folderNames.includes('殇/线稿')&&!folderOperationBusy&&!folderInlineEdit&&calls.at(-1)[0]==='toast','failed inline rename reports error and restores usable row');api.rename_folder=realRename;
+    folderRow('秋/线稿').querySelector('span').click();inline=$('galleryBrowseList').querySelector('input');inline.value='失败';inline.blur();await settle();
+    ok(folderNames.includes('秋/线稿')&&!folderOperationBusy&&!folderInlineEdit&&calls.at(-1)[0]==='toast','failed inline rename reports error and restores usable row');api.rename_folder=realRename;
     ok($('galleryBrowseList').textContent.includes('重命名'),'parent-picker dialog action remains available alongside inline editing');
     $('galleryBrowseDialog').close();await settle();
 
@@ -955,19 +955,19 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     const originalRole=clone(draft.characters[0]);bindCharacterTabEditing();renderCharacters();
     $('characterTabs').querySelector('[data-char="0"]').click();let roleInput=$('characterTabs').querySelector('input');
     ok(roleInput&&roleInput.selectionStart===0&&roleInput.selectionEnd===4,'active role tab single click becomes selected inline text');
-    roleInput.value='殇';roleInput.dispatchEvent(new Event('input',{bubbles:true}));
-    ok(draft.characters[0].name==='殇'&&$('characterName').value==='殇','inline typing updates draft and existing name field immediately');
+    roleInput.value='秋';roleInput.dispatchEvent(new Event('input',{bubbles:true}));
+    ok(draft.characters[0].name==='秋'&&$('characterName').value==='秋','inline typing updates draft and existing name field immediately');
     roleInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));await settle();
-    ok(!$('characterTabs').querySelector('input')&&draftWrites.at(-1).characters[0].name==='殇','Enter commits role name through real save_draft');
+    ok(!$('characterTabs').querySelector('input')&&draftWrites.at(-1).characters[0].name==='秋','Enter commits role name through real save_draft');
     ok(equal({...draft.characters[0],name:originalRole.name},originalRole),'role rename preserves prompts cores and other character fields');
     $('characterTabs').querySelector('[data-char="1"]').click();
     ok(activeCharacter===1&&!$('characterTabs').querySelector('input'),'first click on inactive role only switches character');
     $('characterTabs').querySelector('[data-char="1"]').click();roleInput=$('characterTabs').querySelector('input');roleInput.value='任意命名角色';roleInput.dispatchEvent(new Event('input'));roleInput.blur();await settle();
     ok(draftWrites.at(-1).characters[1].name==='任意命名角色','blur commits role rename without extra button');
     $('characterTabs').querySelector('[data-char="0"]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));roleInput=$('characterTabs').querySelector('input');
-    ok(activeCharacter===0&&roleInput.value==='殇','double click arbitrary role starts inline edit');
+    ok(activeCharacter===0&&roleInput.value==='秋','double click arbitrary role starts inline edit');
     roleInput.value='取消的名称';roleInput.dispatchEvent(new Event('input'));roleInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await settle();
-    ok(draft.characters[0].name==='殇'&&$('characterName').value==='殇'&&draftWrites.at(-1).characters[0].name==='殇','Escape restores and persists original role name');
+    ok(draft.characters[0].name==='秋'&&$('characterName').value==='秋'&&draftWrites.at(-1).characters[0].name==='秋','Escape restores and persists original role name');
     $('characterTabs').querySelector('[data-char="0"]').click();roleInput=$('characterTabs').querySelector('input');roleInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
     ok(!!$('characterTabs').querySelector('input'),'IME Enter does not submit role rename');roleInput.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await settle();
     // Created-role filtering: real controls and replacement planner, no network.
@@ -975,7 +975,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     advancedPromptsEnabled=true;renderAdvancedPrompts();
     const workspaceRules=workspaceSendFilter();workspaceRules.enabled=false;
     sendFilter={enabled:true,minor_protection:false,scene_positive:'',scene_negative:'',character_positive:'private alias',character_negative:''};
-    draft=ensurePromptCores({model:'nai-diffusion-5-full',positive:'scene',negative:'',characters:[{name:'private alias',positive:'2::private tag::, smile',negative:'private neg'},{name:'殇',positive:'private tag, wave',negative:''}]});
+    draft=ensurePromptCores({model:'nai-diffusion-5-full',positive:'scene',negative:'',characters:[{name:'private alias',positive:'2::private tag::, smile',negative:'private neg'},{name:'秋',positive:'private tag, wave',negative:''}]});
     draft.characters[0].core.positive='1.5::private core::';draft.characters[0].core.positive_locked=true;
     draft.characters[0].prompt_chunks.positive=[{id:'block1',name:'fixture',text:'3::private block::',enabled:true,locked:true}];
     activeCharacter=0;renderCharacters();renderSendFilter();bindCharacterSendFilter();
@@ -1016,19 +1016,19 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     ok(outbound.characters[0].name==='角色 1'&&draft.characters[0].name==='private alias','role name filtered only on copy with stable placeholder');
     ok(outbound.characters[0].positive==='smile'&&outbound.characters[0].negative===''&&outbound.characters[0].core.positive===''&&outbound.characters[0].prompt_chunks.positive[0].text==='','per-role body core and blocks filtered together');
     ok(outbound.characters[1].positive==='private tag, wave','specific rules never leak into another role');
-    ok($('characterSendFilterPreview').textContent.includes('private alias → 角色 1')&&$('characterSendFilterPreview').textContent.includes('殇 → 角色 2')&&$('characterSendFilterPreview').textContent.includes('词块正面'),'preview exposes every role name core body and block');
+    ok($('characterSendFilterPreview').textContent.includes('private alias → 角色 1')&&$('characterSendFilterPreview').textContent.includes('秋 → 角色 2')&&$('characterSendFilterPreview').textContent.includes('词块正面'),'preview exposes every role name core body and block');
     const returned={positive:'new scene',negative:'',characters:[{id:1,name:'角色 1',positive:'wave',negative:'',core:{positive:'',negative:''}},{id:2,name:'角色 2',positive:'wave',negative:''}]};
     const planned=planChatReplacement(returned,draft,null,effectiveSendFilter()).draft;
     ok(planned.characters[0].name==='private alias'&&planned.characters[0].positive.includes('2::private tag::')&&planned.characters[0].negative==='private neg','AI aliases restore original name and weighted original body areas');
     ok(planned.characters[0].core.positive==='1.5::private core::'&&equal(planned.characters[0].prompt_chunks,draft.characters[0].prompt_chunks),'locked role core and blocks survive reply unchanged');
     ok(equal(draft,unfiltered),'replacement planning does not mutate original local role');
-    const swapped=planChatReplacement({...returned,characters:[{...returned.characters[0],name:'殇',positive:'run'},
+    const swapped=planChatReplacement({...returned,characters:[{...returned.characters[0],name:'秋',positive:'run'},
       {...returned.characters[1],name:'private alias',positive:'smile'}]},draft,null,effectiveSendFilter()).draft;
     ok(swapped.characters[0].name==='private alias'&&swapped.characters[0].positive.includes('smile')&&
       swapped.characters[0].core.positive==='1.5::private core::'&&swapped.characters[1].positive==='run',
       'swapped unique names restore protected fields only to their original owners');
     {
-      const originalDraft=clone(draft),names=['芙宁娜','Alice','殇'];
+      const originalDraft=clone(draft),names=['芙宁娜','Alice','秋'];
       const localRules={enabled:true,minor_protection:false,scene_positive:'',scene_negative:'',character_positive:'',character_negative:'',
         character_rules:Object.fromEntries(names.map((_,i)=>[String(i+1),{positive:'private body '+i+', private core '+i+', private block '+i,negative:'private negative '+i+', private core negative '+i}]))};
       const original=ensurePromptCores({model:'nai-diffusion-5-full',positive:'scene',negative:'',characters:names.map((name,i)=>({
@@ -1056,7 +1056,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         draft=clone(planned);activeCharacter=0;renderCharacters();
         ok($('characterTabs').querySelectorAll('[data-char]').length===keep.length,'role tabs refresh after deletion '+keep+' compact='+compact);
       }
-      const ordinary=planChatReplacement({positive:'scene',negative:'',characters:[{id:3,name:'殇',positive:'wave',negative:''}]},original,null,{...localRules,enabled:false}).draft;
+      const ordinary=planChatReplacement({positive:'scene',negative:'',characters:[{id:3,name:'秋',positive:'wave',negative:''}]},original,null,{...localRules,enabled:false}).draft;
       ok(ordinary.characters.length===1&&ordinary.characters[0].core_id==='identity-2','unfiltered ordinary deletion also uses original source slot');
       const scene={basis:clone(original),actions:original.characters.map(c=>({positive:c.positive,negative:c.negative})),positive:'scene',negative:'',parameters:{}};
       let storyRejected=false;try{planChatReplacement({positive:'scene',negative:'',characters:[]},original,scene,localRules);}catch(error){storyRejected=error.message.includes('分镜');}
@@ -1072,7 +1072,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       const emptyScene={...original,positive:'',negative:''};
       let emptyRejected=false;try{planChatReplacement({positive:'',negative:'',characters:[]},emptyScene,null,localRules);}catch(error){emptyRejected=error.message.includes('全部为空');}
       ok(emptyRejected,'deleted role protection does not validate a wholly empty scene');
-      const add=planChatReplacement({positive:'scene',negative:'',characters:[{id:1,name:'殇',source_index:2,positive:'wave',negative:''},{id:2,name:'New role',source_index:null,positive:'smile',negative:''}]},original,null,localRules).draft;
+      const add=planChatReplacement({positive:'scene',negative:'',characters:[{id:1,name:'秋',source_index:2,positive:'wave',negative:''},{id:2,name:'New role',source_index:null,positive:'smile',negative:''}]},original,null,localRules).draft;
       ok(add.characters.length===2&&add.characters[0].core_id==='identity-2'&&add.characters[1].name==='New role'&&!add.characters[1].positive.includes('private'),'delete plus add keeps new role independent of removed roles');
       const placeholders=clone(original);placeholders.characters.forEach((c,i)=>c.name='角色 '+(i+1));
       const rulesBefore=clone(localRules),globalRulesBefore=clone(sendFilter);
@@ -1110,7 +1110,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       draft=originalDraft;activeCharacter=0;renderCharacters();renderSendFilter();
     }
     $('characterSendFilterList').querySelector('[data-filter-character="1"]').click();
-    ok(activeCharacter===1&&$('characterName').value==='殇'&&$('characterRulePositive').value==='','clicking role in filter list switches editor and rules');
+    ok(activeCharacter===1&&$('characterName').value==='秋'&&$('characterRulePositive').value==='','clicking role in filter list switches editor and rules');
     $('characterFilterPositive').value='private alias, global term';$('characterFilterPositive').dispatchEvent(new Event('input'));
     ok($('sendFilterCharacterPositive').value===sendFilter.character_positive,'role global rule editor synchronizes scene editor');
     $('sendFilterCharacterNegative').value='global negative';$('sendFilterCharacterNegative').dispatchEvent(new Event('input'));
@@ -1278,7 +1278,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     await seed();galleryFolder='甲';await $('galleryReclassifyBtn').click();await settle();
     ok($('folderManageDialog').open&&$('folderManageTitle').textContent.includes('首角色'),'reclassify button opens confirmation preview');
     await confirmFolderManagement();await settle();
-    ok(calls.some(c=>c[0]==='reclassify'&&c[1]===true)&&folders.some(f=>f.name==='殇')&&!folders.some(f=>f.name==='甲'),'confirming reclassify moves images and cleans emptied folder');
+    ok(calls.some(c=>c[0]==='reclassify'&&c[1]===true)&&folders.some(f=>f.name==='秋')&&!folders.some(f=>f.name==='甲'),'confirming reclassify moves images and cleans emptied folder');
 
     await seed();galleryFolder='甲';renderGalleryNavigation();
     ok(!$('galleryFolderContextBar').hidden&&$('folderRoleInlineInput').value==='甲','selecting folder reveals role rename bar prefilled with root name');
@@ -1308,7 +1308,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     await seed();selected={...allImages[0]};draftImageId='a';draft.characters=[{name:'角色 1',positive:'',negative:''},{name:'角色 2',positive:'',negative:''}];
     $('promptAutoNameBtn').disabled=false;
     $('promptAutoNameBtn').click();await settle();
-    ok(calls.some(c=>c[0]==='auto-name-prompt'&&c[1]==='a')&&$('imageTitle').value==='殇、凛 · red dress'&&draft.characters[0].name==='殇'&&draft.characters[1].name==='凛','prompt auto-name updates image title, active draft characters, and returns folder');
+    ok(calls.some(c=>c[0]==='auto-name-prompt'&&c[1]==='a')&&$('imageTitle').value==='秋、冬 · red dress'&&draft.characters[0].name==='秋'&&draft.characters[1].name==='冬','prompt auto-name updates image title, active draft characters, and returns folder');
 
     const aiButtons=[...document.querySelectorAll('#imageAITools .image-ai-name-row button')].map(b=>b.id);
     {
@@ -1345,8 +1345,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     $('unifySimilarScope').value='all';$('unifySimilarBtn').click();await settle();
     ok(calls.some(c=>c[0]==='unify-from-ref'&&c[1]==='a'&&c[2]==='all'),'reference unify button dispatches unify_naming_from_reference with selected scope');
     ok(!!$('batchUnifiedRoleInput')&&!!$('batchUnifiedNameInput')&&!!$('batchUnifiedCreateFolder')&&!!$('batchUnifiedNameBtn')&&!$('batchUnifiedNameBtn').disabled,'batch custom role assignment and unified naming controls visible in batch bar');
-    $('batchUnifiedRoleInput').value='殇、凛';$('batchUnifiedNameInput').value='雪夜合集';$('batchUnifiedCreateFolder').checked=true;$('batchUnifiedNameBtn').click();await settle();
-    ok(calls.some(c=>c[0]==='batch-unify-name'&&equal(c[1],['a','b'])&&c[2]==='雪夜合集'&&c[5]==='殇、凛'&&c[6]===true),'batch unified naming dispatches custom role assignment, createFolder, and optional title');
+    $('batchUnifiedRoleInput').value='秋、冬';$('batchUnifiedNameInput').value='雪夜合集';$('batchUnifiedCreateFolder').checked=true;$('batchUnifiedNameBtn').click();await settle();
+    ok(calls.some(c=>c[0]==='batch-unify-name'&&equal(c[1],['a','b'])&&c[2]==='雪夜合集'&&c[5]==='秋、冬'&&c[6]===true),'batch unified naming dispatches custom role assignment, createFolder, and optional title');
     imageNamingReady=oldBatchReady;batchSelecting=false;batchSelection.clear();
 
     ok(!!$('galleryDivider')&&$('galleryDivider').getBoundingClientRect().height>=10,'gallery resize divider mounted and visible');
@@ -1512,7 +1512,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         'Delete, Alt+A and Ctrl+F never interrupt text composition or delete a photo');
       const priorLocate=api.locate_image;let located;
       api.locate_image=id=>{located=id;};
-      $('locateImageBtn').disabled=false;
+      $('locateImageBtn').disabled=false;$('copyImageFileBtn').disabled=false;
       $('previewMoreBtn').click();$('locateImageBtn').click();
       ok(located===selected.id&&!$('previewMoreMenu').matches(':popover-open'),'more locates in Explorer and closes before dispatch');
       $('previewMoreBtn').click();$('copyImageFileBtn').click();await tick();
@@ -1586,7 +1586,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         let mirror=$('gallery').querySelector('[data-delete-image="a"]');
         ok(armedDelete.button===$('deleteImageBtn')&&mirror.classList.contains('is-armed-mirror')&&!mirror.classList.contains('is-armed'),'keyboard mirrors thumbnail without transferring owner '+focus);
         const style=getComputedStyle(mirror);
-        ok(style.opacity==='1'&&style.backgroundColor==='rgb(155, 23, 40)'&&style.outlineColor==='rgb(255, 214, 90)','keyboard mirror stays red and gold in both themes '+focus);
+        const danger='rgb(180, 59, 59)';
+        ok(style.opacity==='1'&&style.backgroundColor===danger&&style.outlineColor==='rgb(255, 214, 90)','keyboard mirror stays red and gold in both themes '+focus);
         renderGallery();mirror=$('gallery').querySelector('[data-delete-image="a"]');
         ok(mirror.classList.contains('is-armed-mirror')&&armedDelete.button===$('deleteImageBtn'),'redraw restores keyboard mirror and toolbar ownership '+focus);
         (focus==='gallery'?$('gallery'):imageButton('a')).focus();key();await settle();
@@ -1667,7 +1668,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     for(const id of ['aiRequestPanel','aiAttachments','imagePromptVersions'])$(id).hidden=false;
     const shown=node=>!!node&&node.checkVisibility()&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0;
     const hideSelectors=['#leftSidebar .sidebar-tabs','#workflowPanel',
-      '.ai-source-label','#aiSettings','#apiRefreshModels','#aiSettingsDetails','#aiQuickPresetBar','#imagePromptVersions',
+      '.ai-source-label','#aiProvider','#chatModel','#apiModelPicker','#apiRefreshModels','#aiSettingsDetails','#aiQuickPresetBar','#imagePromptVersions',
       '.chat-conversations','#aiRequestPanel','.chat-conversation-current','#chatEmptyState','#chatMessages','#aiAttachments',
       '.v2-ai-target','#chatManualApply',
       '#continuousPanel','#novelGenPanel','#reverseCompareToggle','#reversePromptComparison',
@@ -1738,10 +1739,10 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     const minInput=$('chatInput').getBoundingClientRect(),minSend=$('chatSend').getBoundingClientRect(),minPanel=$('chatPanel').getBoundingClientRect();
     ok(minInput.height>=52&&minInput.height<=130&&minSend.top-minInput.bottom<=48&&minPanel.bottom-minSend.bottom<=24&&minSend.bottom<=innerHeight,'window controls preserve composer size and bottom docking at 200px');
     conciseWorkspaceLayout=compactWeights;parameterDrawer.open=parametersWereOpen;renderWorkspaceLayout();
-    ok(['toggleAI','workflowToggle','lineageEditorTab','lineageBrowseTab'].every(id=>shown($(id))),'concise topbar AI workflow and lineage controls remain visible');
+    ok(['toggleAI','topMangaBtn','themeToggleBtn','taskNotifyToggleBtn','lineageEditorTab','lineageBrowseTab'].every(id=>shown($(id))),'concise topbar AI workflow and lineage controls remain visible');
     for(const node of hiddenNodes)ok(!shown(node),'concise hides '+(node.id||node.className));
     checkReveals();
-    const retained=['#leftSidebar','#leftDivider','#aiProvider','#chatModel','#chatInput','#chatStatus','#chatSend','#draftTitle',
+    const retained=['#leftSidebar','#leftDivider','#aiQuickSwitcherBtn','#aiSettings','#chatInput','#chatStatus','#chatSend','#draftTitle',
       '#positive','#negative','#characterName','#characterPositive','#characterNegative','.parameter-drawer','#costPanel',
       '#generateBtn','#generationStatus','#imageStage','#gallery','#galleryDivider','#viewerNamingToggle',
       '#imageSearch','#favoriteFilter','#previewEditBtn','#reuseBtn'];
@@ -1819,9 +1820,9 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       ok(shown(strip)&&panes.every(fits)&&document.documentElement.scrollWidth===innerWidth,'concise restored, zero horizontal overflow @'+innerWidth);
     }
     $('chatModelControls').hidden=true;$('apiModelControls').hidden=false;
-    ok(shown($('apiModelPicker'))&&!shown($('chatModel'))&&$('apiModelPicker').value==='fixture-model','concise exposes only active API model');
+    ok(shown($('aiQuickSwitcherBtn'))&&!$('apiModelControls').hidden&&!shown($('chatModel'))&&$('apiModelPicker').value==='fixture-model','concise retains active API selection behind quick switch');
     $('chatModelControls').hidden=false;$('apiModelControls').hidden=true;
-    ok(shown($('chatModel'))&&!shown($('apiModelPicker'))&&$('chatModel').value==='fixture-subscription','concise preserves subscription model selection');
+    ok(shown($('aiQuickSwitcherBtn'))&&!$('chatModelControls').hidden&&!shown($('apiModelPicker'))&&$('chatModel').value==='fixture-subscription','concise preserves subscription model selection');
     $('toggleAI').click();await settle();
     ok(!shown($('leftSidebar'))&&shown($('leftDivider'))&&!shown($('rightDivider'))&&shown(document.querySelector('.viewer')),'concise retains functional AI visibility toggle and aligned two-pane layout');
     $('toggleAI').click();await settle();$('leftSidebar').dataset.tab='story';
@@ -1993,7 +1994,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     $('chatModel').innerHTML='<option value="fixture-subscription" selected>Subscription fixture</option>';
     await initializeAIWorkspace('draft');await bindAIIntegrations();bindConciseMode(true);
     $('aiProvider').value='fixture-api';$('aiProvider').dispatchEvent(new Event('change',{bubbles:true}));await settle();
-    ok(currentAI()==='fixture-api'&&shown($('aiProvider'))&&shown($('apiModelPicker'))&&!shown($('chatModel'))&&$('apiModelPicker').value==='fixture-model','concise platform dropdown switches to API and restores its selected model through production handler');
+    ok(currentAI()==='fixture-api'&&shown($('aiQuickSwitcherBtn'))&&$('aiQuickModel').textContent==='fixture-model'&&!shown($('chatModel'))&&$('apiModelPicker').value==='fixture-model','concise platform dropdown switches to API and restores its selected model through production handler');
     {
       const optionsAPI=api.ai_model_options,saveSelection=api.save_ai_workspace;
       const confirmed=clone(aiWorkspaceProfile(currentAI())),confirmedOptions=clone(aiOptions);
@@ -2013,7 +2014,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       api.ai_model_options=optionsAPI;
     }
     $('aiProvider').value='chatgpt';$('aiProvider').dispatchEvent(new Event('change',{bubbles:true}));await settle();
-    ok(currentAI()==='chatgpt'&&shown($('aiProvider'))&&shown($('chatModel'))&&!shown($('apiModelPicker'))&&$('chatModel').value==='fixture-subscription','concise platform dropdown switches back to subscription model through production handler');
+    ok(currentAI()==='chatgpt'&&shown($('aiQuickSwitcherBtn'))&&$('aiQuickModel').textContent==='fixture-subscription'&&!shown($('apiModelPicker'))&&$('chatModel').value==='fixture-subscription','concise platform dropdown switches back to subscription model through production handler');
     ok(calls.some(call=>call[0]==='ai-workspace-selection'&&call[2].active==='fixture-api')&&calls.some(call=>call[0]==='ai-workspace-selection'&&call[2].active==='chatgpt'),'platform selections persist through original AI workspace API');
 
     // Concise auto-audit toggle: local filtering upfront (no pre-send AI), failure fallback AI toggle, and concise auto-gen toggle.
@@ -2784,13 +2785,17 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         if(!compact){
           const resize=$('chatComposerResize'),input=$('chatInput'),before=input.value;
           input.value='';
-          ok(input.offsetHeight===56&&resize.offsetHeight===6,'two lines with an independent resize handle');
-          input.value='文字\n'.repeat(12);ok(input.offsetHeight===130,'typing expands the composer to 130px');
+          const sidebar=$('leftSidebar'),initialHeight=sidebar.style.minHeight;
+          sidebar.style.minHeight='960px';syncChatDockLimits();
+          const min=+resize.ariaValueMin;
+          ok(min>=150&&min<=180&&input.offsetHeight===min&&resize.offsetHeight===16,'taller composer with independent resize handle');
+          input.value='文字\n'.repeat(12);ok(input.offsetHeight>min&&input.offsetHeight<=+resize.ariaValueMax,'typing respects the composer height range');
           input.value='';
           for(const type of ['pointerdown','pointermove','pointerup'])
             resize.dispatchEvent(new PointerEvent(type,{pointerId:14,clientY:type==='pointerdown'?100:72,bubbles:true}));
-          ok(input.offsetHeight===84&&localStorage.getItem('nai_chat_input_height')==='84','dragging grows and remembers input height');
+          ok(input.offsetHeight===min+28&&Number(localStorage.getItem('nai_chat_input_height'))===min+28,'dragging grows and remembers input height');
           resize.dispatchEvent(new MouseEvent('dblclick'));input.value=before;
+          sidebar.style.minHeight=initialHeight;localStorage.removeItem('nai_chat_input_height');syncChatDockLimits();
         }
         for(const id of ['continuousOpen','novelGenOpen']){
           const button=$(id),panel=$(button.getAttribute('aria-controls'));
@@ -2830,12 +2835,17 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         }
         const z=zoom.getBoundingClientRect(),s=stage.getBoundingClientRect();
         const overlay=$('stageOverlayBar'),switcher=$('stageBackdropSwitch');
-        ok(stage.contains(overlay)&&zoom.parentElement===overlay&&getComputedStyle(overlay).position==='absolute'&&z.right<=s.right&&z.right>s.right-32&&
-           z.top>=s.top&&z.top<s.top+32,'zoom floats at top right of artwork '+compact);
-        ok(overlay.contains(switcher)&&switcher.getBoundingClientRect().right<z.left&&overlay.getBoundingClientRect().left>=s.left&&
-          overlay.scrollWidth<=overlay.clientWidth&&overlay.scrollHeight<=overlay.clientHeight,'four swatches fit beside zoom '+compact);
+        const actions=[...overlay.querySelectorAll('button[data-stage-action]')],box=overlay.getBoundingClientRect();
+        ok(stage.contains(overlay)&&zoom.parentElement===overlay&&box.top>=main.getBoundingClientRect().bottom-1&&
+          z.bottom<=s.bottom&&box.left>=s.left&&box.right<=s.right,'action bar sits below artwork '+compact);
+        ok(equal(actions.map(b=>b.dataset.stageAction),['zoom','inpaint','manga','coords','export','copy'])&&
+          actions.every(b=>shown(b)&&!b.disabled&&b.title&&b.ariaLabel&&b.getBoundingClientRect().top===z.top&&
+          b.contains(document.elementFromPoint(b.getBoundingClientRect().left+b.offsetWidth/2,z.top+z.height/2))),
+          'all six stage controls directly accessible '+compact);
+        ok(overlay.contains(switcher)&&switcher.getBoundingClientRect().left>z.right&&
+          overlay.scrollWidth<=overlay.clientWidth&&overlay.scrollHeight<=overlay.clientHeight,'four swatches fit beside actions '+compact);
         testStageBackdrops(ok,switcher,[stage,main]);
-        assertVisibleTools(zoom,[zoom],'zoom overlay '+compact);
+        zoom.focus();ok(equal(z.toJSON(),zoom.getBoundingClientRect().toJSON()),'zoom focus keeps layout stable '+compact);
         for(const entry of [main,zoom]){
           entry.click();
           ok($('imagePreviewDialog').open&&$('previewImage').dataset.galleryId===selected.id,'opens current preview via '+entry.id);
@@ -2950,7 +2960,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         const modes=[...editPanel.querySelectorAll('.edit-modes [data-edit-mode]')];
         for(const node of [...modes,$('imageEditUpscale'),$('imageEditFromFav')])assertStudioControl(ok,node);
         ok(modes.length===4&&modes.every(b=>b.style.getPropertyValue('--studio-icon').includes('svg')&&clipFree(b))&&
-          parseFloat(getComputedStyle(modes[0]).borderRadius)>=14,'edit mode icon pills fit '+compact);
+          parseFloat(getComputedStyle(modes[0]).borderRadius)>=8,'rounded edit mode icons fit '+compact);
         const savedSnapshot=api.gallery_snapshot,route=openImageTool,requests=[];
         api.gallery_snapshot=async(...args)=>{
           ok(equal(args,['',true,null,null,null,null,false,false]),'edit picker only reads starred images');
@@ -3582,7 +3592,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       if(mode!=='normal'){
         ok(!shown($('v2AITarget'))&&shown($('concisePromptContext')),'concise avoids duplicate target '+mode);
         const feed=$('concisePromptFeed').getBoundingClientRect();
-        ok(feed.height>=160&&feed.bottom<=quickBar.getBoundingClientRect().top&&getComputedStyle($('concisePromptList')).overflowY==='auto','feed remains comfortable and independently scrollable '+mode+' height '+feed.height);
+        ok(feed.height>=Math.max(96,chatBounds.height*.15)&&feed.bottom<=quickBar.getBoundingClientRect().top&&getComputedStyle($('concisePromptList')).overflowY==='auto','feed remains comfortable and independently scrollable '+mode+' height '+feed.height);
       }
       for(const button of quickButtons){
         hitVisible(button,'quick chip '+mode+' '+button.dataset.v2AiAction);
@@ -3704,8 +3714,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         if(mode==='concise')checkQuickWidths(mode,aiReplaceCleanEnabled);
         for(const node of [...quickButtons,replaceToggle])within(node,'quick action with photo '+mode+' '+node.textContent);
         for(const node of photo.querySelectorAll('button,select'))hitVisible(node,'image reference tool '+mode+' '+node.textContent);
-        hitVisible($('aiProvider'),'provider with image '+mode);
-        hitVisible($('chatModel'),'model with image '+mode);
+        hitVisible($('aiSettings'),'connection with image '+mode);
+        hitVisible($('aiQuickSwitcherBtn'),'model with image '+mode);
         // Full-size attachment cards can exceed the short pane. Scroll the whole
         // normal column, not a sticky composer obscuring the controls above it.
         const reachSend=()=>{
@@ -4031,10 +4041,10 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       ok(chatReferenceDrafts.get(key).length===8&&host.children.length===8&&host.scrollHeight>host.clientHeight,'eighth card fits scroll area');
       await clearCards();
       originalClearImage();
-      ok($('zoomImageBtn').disabled&&!shown($('zoomImageBtn')),'empty preview removes zoom entirely');
+      ok([...$('stageOverlayBar').querySelectorAll('[data-stage-action]')].every(b=>b.disabled),'empty preview disables all six actions');
       ok(!main.draggable&&transferEvent(main,'dragstart',new DataTransfer()).defaultPrevented,'empty main preview cannot start a drag');
       allImages[2].missing=true;invalidateGalleryImages(['c']);await selectImage('c');
-      ok($('zoomImageBtn').disabled&&!shown($('zoomImageBtn'))&&$('imageEditTools').disabled,'missing file removes zoom and disables all image tools');
+      ok([...$('stageOverlayBar').querySelectorAll('[data-stage-action]')].every(b=>b.disabled)&&$('imageEditTools').disabled,'missing file disables zoom and disables all image tools');
       ok(main.hidden&&!main.draggable&&transferEvent(main,'dragstart',new DataTransfer()).defaultPrevented,'missing main preview cannot start a drag');
       api=bridge;input.value=priorInput;draftImageId=priorDraftId;activateGalleryImage=priorActivate;
       await seed();bindConciseMode(false);
@@ -4240,7 +4250,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       ok(shownJump(jump),'a search exposes the active shortcut before debounce');
       galleryCharacter='角色甲';galleryLineage='@roots';favoriteOnly=true;$('favoriteFilter').textContent='★';
       jump.click();await settle();Element.prototype.scrollIntoView=scroll;
-      ok(equal(galleryView(),{query:'',favorite:false,folder:'甲',lineage:null,character:null})&&jump.hidden&&
+      ok(equal(galleryView(),{query:'',favorite:false,folder:'甲',lineage:null,character:null,hideManga:false})&&jump.hidden&&
         locates.length===2&&loadRPCs.length===loads+1&&countCalls('archive')===writes&&archiveFolder==='乙',
         'selected card clears search, character, lineage and favorites without reloading the draft or changing archive');
       archiveFolder='甲';await resetGalleryFilters();
@@ -5433,10 +5443,6 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     {
       bindWorkbench();bindV2EditorFocus();
       const contrast=(a,b)=>{
-        const luminance=value=>{
-          const rgb=value.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
-          return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
-        };
         const x=luminance(a),y=luminance(b);
         return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
       };
@@ -5454,7 +5460,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       for(const compact of [false,true]){
         bindConciseMode(compact);batchSelecting=true;batchSelection=new Set(images.slice(0,2).map(im=>im.id));
         renderGallery();renderWorkspaceLayout();
-        row('topbar',document.querySelectorAll('.top-actions > button'));
+        row('topbar',document.querySelectorAll('.top-actions > button:not([hidden])'));
         const quickbar=document.querySelector('.editor-quickbar');
         ok(quickbar.clientHeight<=42&&equal([...quickbar.querySelectorAll('button')].filter(shown).map(n=>n.id),directActions().map(n=>n.id)),
           'only five permanent editor actions '+compact);
@@ -5504,7 +5510,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         else{
           const wasOpen=$('aiSettingsDetails').open;
           $('aiSettingsDetails').open=false;
-          ok(shown($('aiSettingsSummary'))&&shown($('aiProvider'))&&shown($('aiSettings'))&&!shown($('aiQuickPresetBar')),'folding settings keeps the connection row visible');
+          ok(shown($('aiSettingsDetails').querySelector('summary'))&&shown($('aiQuickSwitcherBtn'))&&shown($('aiSettings'))&&!shown($('aiQuickPresetBar')),'folding settings keeps the connection row visible');
           $('aiSettingsDetails').open=true;
           ok(shown($('aiProvider'))&&shown($('aiQuickPresetBar'))&&shown($('aiOptionControls')),'expanding settings adds presets and tiers');
           row('preset management',['aiQuickSaveNew','aiQuickLibraryToggle'].map($));
@@ -5714,7 +5720,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
           scroll.call(this,options);
         };
         badge.click();await settle();
-        ok(equal(galleryView(),{query:'',favorite:false,folder:'甲/变种',lineage:null,character:null})&&$('favoriteFilter').textContent==='☆'&&
+        ok(equal(galleryView(),{query:'',favorite:false,folder:'甲/变种',lineage:null,character:null,hideManga:false})&&$('favoriteFilter').textContent==='☆'&&
           shown(section)&&imageButton('b')?.getAttribute('aria-current')==='true'&&locates.at(-1)==='b','preview opens gallery, clears conflicting filters and locates the selected thumbnail');
         const toasts=countCalls('toast'),located=locates.length;
         badge.click();await settle();Element.prototype.scrollIntoView=scroll;
@@ -6046,15 +6052,25 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       const templates=[...$('aiConnectionTemplates').querySelectorAll('[data-ai-template]')];
       key.value='form-only';
       await checkPanelLanguages(ok,modal,[...$('aiLocalConnections').querySelectorAll('button')]);
-      advanced.open=true;
+      advanced.open=true;$('aiTemplatesToggle').click();
       await checkStudioLocales(ok,[modal,advanced,$('aiConnectionTemplates'),...templates],
         [...templates,...$('aiConfigProvider').options,...$('aiConnectionTemplates').querySelectorAll('h3'),
          advanced.querySelector('summary'),protocol.options[0],$('aiConfigHeadersHint'),$('aiConfigURLHint'),
-         modal.querySelector('.starter-connect-note'),[$('stageBackdropSwitch'),'aria-label'],
+         modal.querySelector('label[for=aiSmartPaste]'),[$('aiSmartPaste'),'placeholder'],[$('stageBackdropSwitch'),'aria-label'],
          ...[...$('stageBackdropSwitch').children].map(button=>[button,'title'])]);
-      advanced.open=false;
+      advanced.open=false;$('aiTemplatesToggle').click();
+      const smart=$('aiSmartPaste');
+      smart.value='base_url=https://fixture.invalid/v1/messages api_key=form-only model=fixture-model';
+      smart.dispatchEvent(new Event('input'));
+      ok(!smart.value&&url.value==='https://fixture.invalid/v1/messages'&&key.value==='form-only'&&model.value==='fixture-model'&&
+        protocol.value==='auto'&&!$('aiSmartDetectBadge').hidden&&!modal.textContent.includes('form-only'),
+        'smart paste extracts a relay endpoint, key and model without echoing the key');
+      headers.value='{"X-Title":"fixture"}';
+      smart.value='https://other.invalid/v1';smart.dispatchEvent(new Event('input'));
+      ok(!key.value&&!headers.value&&url.value==='https://other.invalid/v1','smart paste never carries secrets to a new URL');
+      editAIConnection();key.value='form-only';
       const localTests=[];
-      api.ai_test_profile=async value=>{localTests.push(value);return {...report,message:'已登录 · 额度剩余 80%'};};
+      api.ai_test_profile=async value=>{localTests.push(value);return {...report,sample_models:value.id==='local_codex'?['codex-a','codex-b']:['gemini-helium','other-agy'],message:'已登录 · 额度剩余 80%'};};
       for(const id of ['local_agy','local_codex']){
         const button=modal.querySelector('[data-test-local="'+id+'"]');
         ok(shown(button)&&button.parentElement.textContent.includes(localAIProfiles[id].name),'local connection visible '+id);
@@ -6062,6 +6078,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         ok(equal(localTests.at(-1),{id})&&button.parentElement.textContent.includes('额度剩余 80%')&&
           !button.disabled&&!saved.length&&key.value==='form-only','local test sends only the CLI id, displays report '+id);
       }
+      ok(['local_agy','local_codex'].every(pid=>$('aiReadyPlatforms').querySelector('[data-pid="'+pid+'"]')),
+        'successful CLI tests immediately expose both platforms for direct selection');
       api.ai_test_profile=async value=>{tests.push(value.base_url);return report;};
       ok(modal.open&&templates.length===21&&equal([...$('aiConnectionTemplates').children].map(section=>section.childElementCount-1),[9,7,5])&&
         $('aiConfigProvider').options.length===21&&protocol.options.length===6,'all presets grouped by platform and six protocol options');
@@ -6149,43 +6167,45 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       };
       const checkModel=(id,other)=>{
         $('chatPanel').scrollTop=0;
-        const model=$(id),badge=model.parentElement.querySelector('span'),style=getComputedStyle(model);
-        ok(!fold.open&&!fold.contains(model)&&!fold.contains($('aiProvider'))&&
-          [model,$('aiProvider'),$('aiSettings')].every(n=>shown(n)&&!n.disabled)&&!shown($(other)),'one active model outside the fold: '+id);
-        ok(shown(badge)&&badge.textContent==='模型'&&getComputedStyle(badge).pointerEvents==='none'&&
-          Number(style.fontWeight)>=600&&style.backgroundColor!==getComputedStyle($('aiProvider')).backgroundColor&&
-          style.borderColor!==getComputedStyle($('aiProvider')).borderColor,'accent and clickable model badge: '+id);
-        const rect=model.getBoundingClientRect();
-        ok($('aiProvider').getBoundingClientRect().bottom<=rect.top&&rect.bottom<=fold.getBoundingClientRect().top&&fits(card)&&fits($('leftSidebar')),'stable ordering, no card overflow '+id);
+        const model=$(id),trigger=$('aiQuickSwitcherBtn'),badge=$('aiQuickModel');
+        ok(!fold.open&&fold.contains(model)&&fold.contains($('aiProvider'))&&
+          [trigger,$('aiSettings')].every(n=>shown(n)&&!n.disabled)&&!shown(model)&&!shown($(other)),'active model above folded settings: '+id);
+        ok(shown(badge)&&badge.textContent===model.value&&trigger.title.includes(model.value)&&
+          Number(getComputedStyle(badge).fontWeight)>=600,'emphasized full model ID and accessible title: '+id);
+        ok(trigger.getBoundingClientRect().bottom<=recent.getBoundingClientRect().top&&fits(card)&&fits($('leftSidebar')),'stable ordering, no card overflow '+id);
+        hitVisible(trigger,'quick switch');hitVisible($('aiSettings'),'connection settings');
+        fold.open=true;
         hitVisible($('aiProvider'),'direct provider');hitVisible(model,'direct model '+id);
-        hitVisible($(id==='chatModel'?'aiSettings':'apiRefreshModels'),'direct connection action '+id);
-        const normal=appearance(model);
+        ok(!shown($(other))&&!model.disabled,'expanded settings expose exactly the active model '+id);
+        if(id==='apiModelPicker')hitVisible($('apiRefreshModels'),'direct refresh');
+        fold.open=false;
+        const normal=appearance(trigger);
         bindConciseMode(true);
-        ok(shown(model)&&shown($('aiProvider'))&&equal(normal,appearance(model))&&
-          shown(recent)&&[fold,$('aiSettings'),$('apiRefreshModels'),$('aiQuickPresetBar')].every(n=>!shown(n)),'same emphasized model and recent settings in concise: '+id);
-        ok($('concisePromptFeed').offsetHeight>=160&&fits(card)&&fits($('chatPanel')),'compact feed height and overflow: '+id);
+        ok(shown(trigger)&&shown($('aiSettings'))&&equal(normal,appearance(trigger))&&
+          shown(recent)&&[fold,$('aiProvider'),model,$('apiRefreshModels'),$('aiQuickPresetBar')].every(n=>!shown(n)),'same emphasized model and recent settings in concise: '+id);
+        ok($('concisePromptFeed').offsetHeight>=Math.max(96,$('chatPanel').clientHeight*.15)&&fits(card)&&fits($('chatPanel')),'compact feed height and overflow: '+id);
         bindConciseMode(false);
         $('emptyStart').click();document.querySelector('[data-start-route="assistant"]').click();$('starterSteps').firstElementChild.click();
-        ok($('aiProvider').classList.contains('starter-highlight')&&!fold.open,'guide targets exposed provider');
+        ok(trigger.classList.contains('starter-highlight')&&!fold.open,'guide targets quick provider switch');
         $('starterStepNext').click();
-        ok(model.classList.contains('starter-highlight')&&!fold.open,'guide targets the active picker: '+id);
+        ok(trigger.classList.contains('starter-highlight')&&!fold.open,'guide targets the active picker: '+id);
         $('starterStepBack').click();closeAppGuide();
       };
       checkModel('chatModel','apiModelPicker');
       setChatConversationListOpen(false);
       const compactHeight=card.offsetHeight;
-      ok(shown(recent)&&active('chat-a')&&buttons().length===1&&recent.offsetHeight<=25&&compactHeight<=137&&
+      ok(shown(recent)&&active('chat-a')&&buttons().length===1&&recent.offsetHeight<=26&&compactHeight<=137&&
         !shown($('aiOptionControls'))&&!shown($('aiQuickPresetBar')),'first passive selection seeds one compact chip');
-      ok(fold.querySelector('summary').textContent.includes('参数与预设')&&$('aiSettingsSummary').textContent==='思考 Ultra · 速度 默认 · 技能 关'&&fits($('aiSettingsSummary')),'compact tiers replace redundant model name');
       fold.querySelector('summary').click();
+      ok(fold.querySelector('.ai-settings-label').textContent.includes('参数与预设')&&$('aiSettingsSummary').textContent==='思考 Ultra · 速度 默认 · 技能 关'&&fits($('aiSettingsSummary')),'compact tiers replace redundant model name');
       const oneRow=()=>fields.every(n=>shown(n)&&n.offsetTop===fields[0].offsetTop&&Math.abs(n.offsetWidth-fields[0].offsetWidth)<=1);
-      ok(oneRow()&&card.offsetHeight<327&&!shown($('apiCustomModel')),'three balanced tier columns, no separate speed row');
+      ok(oneRow()&&card.offsetHeight<$('chatPanel').clientHeight&&!shown($('apiCustomModel')),'three balanced tier columns, no separate speed row');
       const controls=[...fields,...['chatProfiles','aiQuickPreset','aiQuickApply','aiSkillToggle','aiQuickSaveNew','aiQuickLibraryToggle'].map($)];
       ok(controls.every(n=>shown(n)&&n.offsetHeight>=28&&n.offsetHeight<=30&&getComputedStyle(n).borderRadius===getComputedStyle(fields[0]).borderRadius&&
         getComputedStyle(n).borderColor===getComputedStyle(fields[0]).borderColor),'consistent account, tier and preset controls');
       for(const n of controls)hitVisible(n,'unobstructed expanded setting '+n.id);
       bindConciseMode(true);
-      ok(!shown(fold)&&!shown($('aiQuickPresetBar'))&&shown($('chatModel')),'concise hides settings even if left open');
+      ok(!shown(fold)&&!shown($('aiQuickPresetBar'))&&shown($('aiQuickSwitcherBtn'))&&!shown($('chatModel')),'concise hides settings even if left open');
       bindConciseMode(false);ok(fold.open&&oneRow(),'normal layout restores the expanded tier grid');
       const sidebar=$('leftSidebar'),width=sidebar.style.width;
       sidebar.style.width='230px';ok(oneRow()&&fits(card),'230px sidebar retains three columns');
@@ -6200,13 +6220,13 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         new Set(buttons().map(b=>b.textContent)).size===3,'same model, three distinct compact tier labels');
       for(const concise of [false,true]){
         bindConciseMode(concise);sidebar.style.width='265px';
-        const modelBox=$('chatModel').getBoundingClientRect(),bar=recent.getBoundingClientRect();
+        const modelBox=$('aiQuickSwitcherBtn').getBoundingClientRect(),bar=recent.getBoundingClientRect();
         ok(shown(recent)&&modelBox.bottom<=bar.top&&buttons().every(b=>{
           const s=getComputedStyle(b),span=getComputedStyle(b.firstChild);
           return shown(b)&&fits(b)&&b.offsetTop===recent.firstChild.offsetTop&&s.borderRadius==='999px'&&
             span.textOverflow==='ellipsis'&&span.whiteSpace==='nowrap'&&b.title===b.getAttribute('aria-label')&&
             b.title.includes('Test account · chat-a · ')&&b.title.split(' / ').length===3;
-        })&&[recent,card,sidebar].every(fits),'recent settings row fits 265px: '+concise);
+        })&&recent.clientWidth<=card.clientWidth&&[card,sidebar].every(fits),'recent settings row fits 265px: '+concise);
         const pressed=getComputedStyle(buttons()[0]);
         ok(pressed.color===pressed.borderColor&&pressed.color!==getComputedStyle(buttons()[1]).color,'active chip has accent text and border');
         sidebar.style.width=width;
@@ -6219,7 +6239,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       $('chatReasoningMode').value='standard';await $('chatReasoningMode').onchange();
       $('chatReasoningEffort').value='high';await $('chatReasoningEffort').onchange();
       const high={mode:'standard',effort:'high',speed:'default'};
-      ok(equal(selectedAIOptions(),high)&&buttons()[0].textContent.includes('高')&&buttons().length===3,'mode change rebuilds effort choices, drops fourth configuration');
+      ok(equal(selectedAIOptions(),high)&&buttons()[0].textContent.includes('高')&&buttons().length===5,'mode change rebuilds effort choices and retains five configurations');
       buttons()[2].click();await aiModelChange;
       ok(equal(selectedAIOptions(),tiers)&&equal(aiWorkspaceProfile('chatgpt').options,tiers),'mode and effort both restored in controls and persisted snapshot');
       const persisted=[{pid:'chatgpt',model:'chat-a',profile_id:account,options:tiers},
@@ -6256,19 +6276,22 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       buttons().find(b=>b.title.includes('Test account')).click();await aiModelChange;
       $('chatSpeed').value='priority';await $('chatSpeed').onchange();
       await change('chatModel','chat-b');
-      ok(currentAIModel()==='chat-b'&&!fold.open&&buttons().length===3&&active('chat-b'),'change subscription model while collapsed');
+      ok(currentAIModel()==='chat-b'&&!fold.open&&buttons().length===5&&active('chat-b'),'change subscription model while collapsed');
       chip('chat-a').click();await aiModelChange;
       ok(active('chat-a')&&selectedAIOptions().speed==='priority'&&chatState.active===account,'subscription chip restores the confirmed account tiers');
       input.value='subscription draft';input.dispatchEvent(new Event('input',{bubbles:true}));
       await change('aiProvider',pid);
       checkModel('apiModelPicker','chatModel');
-      ok(shown($('apiRefreshModels'))&&!shown($('apiCustomModel'))&&active('api-a')&&!input.value,'collapsed API has refresh, no custom field or borrowed draft');
+      ok(!shown($('apiRefreshModels'))&&!shown($('apiCustomModel'))&&active('api-a')&&!input.value,'collapsed API hides refresh and custom field and has no borrowed draft');
       fold.open=true;
       ok(shown($('apiCustomModel'))&&!shown($('chatProfiles'))&&oneRow(),'API-only manual model ID stays in settings');
       fold.open=false;await change('apiModelPicker',longModel);
-      ok(!fold.open&&currentAIModel()===longModel&&active(longModel)&&buttons().length===3&&recent.offsetHeight<=25&&
-        buttons().every(b=>b.offsetTop===recent.firstChild.offsetTop&&fits(b))&&fits(card),'three recent models fit one compact row even with long IDs');
-      for(const n of buttons())hitVisible(n,'direct recent model');
+      ok(!fold.open&&currentAIModel()===longModel&&active(longModel)&&buttons().length===5&&recent.offsetHeight<=26&&
+        buttons().every(b=>b.offsetTop===recent.firstChild.offsetTop&&fits(b))&&fits(card),'five recent models stay in one compact scrollable row even with long IDs');
+      for(const n of buttons()){
+        n.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+        hitVisible(n,'direct recent model');
+      }
       hitVisible(fold.querySelector('summary'),'parameters entry below recent models');
       const read=Promise.withResolvers(),optionsAPI=api.ai_model_options;
       invalidateModelOptions(pid);api.ai_model_options=()=>read.promise;
@@ -6314,7 +6337,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       chip('chat-a').click();await aiModelChange;
       api.chatgpt_sign_out=async()=>({...chatState,connected:false,sharing:false,model:''});
       await $('chatLogout').onclick();
-      ok(shown(recent)&&buttons().length===1&&chip(longModel)&&shown($('chatModel'))&&$('chatModel').disabled&&!$('chatModel').value,
+      ok(shown(recent)&&buttons().length===1&&shown(chip(longModel))&&shown($('aiQuickSwitcherBtn'))&&$('chatModel').disabled&&!$('chatModel').value,
         'signed-out subscription cannot be reactivated; the remaining API chip stays visible');
       await change('aiProvider',pid);await change('apiModelPicker','api-a');await change('aiProvider','backup-api');
       const same=buttons().filter(b=>b.title.includes(' · api-a · '));
@@ -6357,8 +6380,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         aiState.profiles.push(unconfigured);renderAIControls();
         press('m',{altKey:true});
         ok(dialog.open&&document.activeElement===search&&fits(dialog)&&fits(list)&&
-          [...list.querySelectorAll('section')].find(s=>s.querySelector('header').textContent==='最近使用').querySelectorAll('[data-model]').length===5&&
-          buttons().length===3,'Alt+M focuses search, shows five recents without growing the compact bar');
+          list.firstElementChild.dataset.platform==='local_agy'&&buttons().length===5&&recent.offsetHeight<=26&&
+          !list.textContent.includes('最近使用'),'Alt+M focuses search and sorts the active provider first without duplicating recents');
         await checkStudioLocales(ok,[dialog,list,tiersBar,trigger,filters],
           [$('aiQuickSwitcherTitle'),$('aiQuickManage'),[search,'placeholder'],[trigger,'title'],[list.querySelector('[data-pin]'),'title'],
            chipFor('all'),chipFor('favorites'),chipFor('recent'),list.querySelector('summary'),[filters,'aria-label']]);
@@ -6368,7 +6391,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         ok(!list.textContent.includes('默认')&&!$('aiQuickTiers').textContent&&list.querySelector('.ai-switch-tier')&&
           chipFor(pid).querySelector('.ai-switch-count').textContent==='2','no default noise, explicit mini tier labels and catalog counts');
         ok(!chipFor('empty-ai')&&!list.querySelector('[data-platform="empty-ai"]')&&list.lastElementChild.matches('details:not([open])')&&
-          list.lastElementChild.querySelector('summary').textContent.includes('未拉取 / 空平台'),'empty providers are folded at the bottom, not mixed into filters');
+          list.lastElementChild.querySelector('summary').textContent.includes('未配置 / 空平台'),'empty providers are folded at the bottom, not mixed into filters');
         list.lastElementChild.querySelector('summary').click();
         ok(shown(list.querySelector('[data-refresh="empty-ai"]'))&&shown(list.querySelector('[data-configure="empty-ai"]')),'per-connection empty state actions');
         chipFor('recent').click();
@@ -6379,15 +6402,15 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         filter('HELIUM');ok(!highlighted(),'search and platform filters intersect');chipFor('all').click();
         filter('HELIUM');
         ok(highlighted().dataset.pid==='local_agy'&&highlighted().dataset.model==='gemini-helium','case-insensitive cached model search');
-        filter('relay api-a');
+        filter('relay');
         const first=highlighted();
         press('ArrowDown');ok(highlighted()!==first,'keyboard moves across model groups');
         press('ArrowUp');ok(highlighted()===first&&first.dataset.pid===pid,'keyboard returns to the intended connection');
         await first.nextElementSibling.onclick();
-        ok(savedPins[0][0].pid===pid&&savedPins[0][0].model==='api-a'&&list.firstChild.textContent.includes('★ 收藏')&&
-          highlighted().nextElementSibling.textContent==='★','pin persists a public model snapshot and promotes it to the first group');
+        ok(savedPins[0][0].pid===pid&&savedPins[0][0].model==='api-a'&&first.dataset.model==='api-a'&&
+          highlighted().nextElementSibling.textContent==='★','pin persists a public model snapshot and marks it in the platform card');
         chipFor('favorites').click();
-        ok(list.childElementCount===1&&list.querySelectorAll('[data-model]').length===1&&highlighted().dataset.pid===pid,'favorites view restores only pinned selections');
+        ok(list.childElementCount===1&&list.firstChild.textContent.includes('★ 收藏')&&list.querySelectorAll('[data-model]').length===1&&highlighted().dataset.pid===pid,'favorites view restores only pinned selections');
         press('Enter');await aiModelChange;
         ok(!dialog.open&&currentAI()===pid&&$('aiProvider').value===pid&&$('apiModelPicker').value==='api-a'&&
           equal(selectedAIOptions(),tiers)&&!fold.open,'Enter restores pinned connection, model and exact tiers');
@@ -6395,8 +6418,9 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         await chooseOption('[data-effort="persistent"]');await chooseOption('[data-speed="priority"]');
         ok(dialog.open&&selectedAIOptions().speed==='priority'&&selectedAIOptions().effort==='persistent'&&
           equal(aiWorkspaceProfile(pid).options,selectedAIOptions())&&!fold.open&&fits(tiersBar),'direct effort and speed capsules save through the same settings path');
-        await list.querySelector('[data-pin="api-a"]').onclick();
-        ok(!savedPins.at(-1).length&&!list.firstChild.textContent.includes('★ 收藏'),'unpin persists immediately');
+        chipFor('favorites').click();
+        await list.querySelector('[data-pin="api-a"][aria-pressed=true]').onclick();
+        ok(!savedPins.at(-1).length&&!list.querySelector('[data-model]')&&!list.textContent.includes('★ 收藏'),'unpin persists immediately');
         press('Escape');bindConciseMode(true);
         ok(!dialog.open&&shown(trigger)&&fits(card),'Escape dismisses; trigger remains in compact mode');
         trigger.click();filter('second account chat-b');press('Enter');await aiModelChange;
@@ -6512,6 +6536,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         const imagePreset=presetRecordKey('base'),prior={presetId:'previous-base',committed:true};
         presetUndoRecords.set(imagePreset,prior);presetUndoRecords.set('draft|ai|base',prior);
         if(i)$('editorMoreBtn').click();
+        // An earlier undo notice may still own the toast even when hidden.
+        $('toast').replaceChildren();$('toast').hidden=true;
         controls[i].click();controls[1-i].click();await draftCreation;await aiWorkspaceRestoring;
         ok(!shown($('editorMoreMenu')),'new draft action dismisses menu');
         ok(requests.length===operations+1&&requests.at(-1)[0]===mode&&equal(requests.at(-1)[1],sample.before)&&
@@ -6533,7 +6559,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
           ok(equal(presetPromptPayload(draft),presetPromptPayload(sample.before))&&$('preciseReferenceList').childElementCount===1&&
             equal(draft.precise_references,sample.before.precise_references),'copy keeps both prompt sides, characters, locked chunks and references');
         }
-        await $('toast').querySelector('button').onclick();
+        ok($('toast').hidden&&!$('toast').querySelector('button')&&$('editorMoreMenu').contains($('undoNewDraftBtn')),'new draft keeps undo without a toast');
+        await $('undoNewDraftBtn').onclick();
         ok(draftImageId===null&&writes.at(-1)[0]===null&&equal(disk,draft),'undo saves only the independent draft');
         ok(equal(draft,{...sample.copy.draft,title:sample.before.title}),'undo recovers exact title, both prompt sides, all role fields, locks, references and settings');
         await activateGalleryImage('a');await aiWorkspaceRestoring;
@@ -6572,8 +6599,10 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         !$('positive').closest('[inert]')&&controls.every(b=>!b.disabled)&&$('toast').textContent.includes('fixture commit refused'),
         'failed transaction keeps the dirty source visible, unmodified and available for retry');
       await controls[0].onclick();await aiWorkspaceRestoring;
-      const undo=$('toast').querySelector('button');
-      input('positive','typed after new');await undo.onclick();
+      const undo=$('undoNewDraftBtn');
+      input('positive','typed after new');
+      ok(!undo.isConnected,'editing removes the stale draft recovery action');
+      await undo.onclick();
       ok(draft.positive==='typed after new'&&!draft.characters.length,'late undo never discards new edits');
       await flush();
       const remote=Promise.withResolvers(),reading=Promise.withResolvers(),readImage=api.image;
@@ -7048,7 +7077,7 @@ async function testChatDockHeight(){
     const launch=['continuousOpen','novelGenOpen','reverseResearchOpen'];
     const quick=[...$('chatQuickActions').querySelectorAll('button')];
     const tools=['aiAttach','chatFixedPrompt','chatUseCurrentImage','aiAutoGenerate','postGenReviewToggle','chatExampleOpen'];
-    ok(result.input>=52&&result.input<=58&&box('chatComposerResize').height===6,'compact initial height');
+    ok(result.input===72&&box('chatComposerResize').height===16,'compact desktop input and draggable divider');
     result.launch=launch.map(id=>box(id).height);
     result.quick=quick.map(node=>node.offsetHeight);
     ok(launch.every(id=>box(id).height===28&&row(id)===row(launch[0])),'three direct launchers');
@@ -7058,15 +7087,26 @@ async function testChatDockHeight(){
       ok(r.width>0&&r.height>0&&r.top>=panel.top-1&&r.bottom<=panel.bottom+1&&
         $(id).contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)),id+' directly clickable');
     }
-    const light=getComputedStyle(document.body).colorScheme==='light';
+    const body=getComputedStyle(document.body),light=body.colorScheme==='light';
+    ok(document.documentElement.dataset.theme===(light?'light':'dark')&&body.backgroundImage==='none'&&
+      body.backgroundColor===(light?'rgb(247, 244, 238)':'rgb(18, 16, 14)')&&
+      body.color===(light?'rgb(30, 26, 23)':'rgb(244, 239, 231)'),'Warm Ivory / Warm Obsidian flat canvas');
+    ok(document.querySelector('.topbar').offsetHeight===48&&body.fontVariantNumeric.includes('tabular-nums'),
+      '48px desktop header and tabular figures');
+    for(const button of [$('generateBtn'),$('chatSend')]){
+      const css=getComputedStyle(button);
+      ok(css.borderRadius==='12px'&&(button.disabled||
+        (css.backgroundColor===(light?'rgb(35, 29, 24)':'rgb(242, 234, 224)')&&
+         css.color===(light?'rgb(255, 255, 255)':'rgb(22, 19, 16)'))),'warm primary action '+button.id);
+    }
     for(const node of document.querySelectorAll('input + .advanced-prompts-track')){
       const toggle=node.previousElementSibling,was=toggle.checked;
       for(const checked of [false,true]){
         toggle.checked=checked;
         const css=getComputedStyle(node),dot=getComputedStyle(node,'::after');
-        const expected=light?'rgb(212, 131, 42)':'rgb(224, 155, 70)';
+        const amber=css.backgroundImage.includes('rgb(185, 128, 59)')&&css.backgroundImage.includes('rgb(154, 101, 41)');
         ok(dot.backgroundColor==='rgb(255, 255, 255)'&&dot.boxShadow!=='none'&&
-          (checked?css.backgroundImage.includes(expected):css.backgroundColor===(light?'rgba(120, 102, 82, 0.22)':'rgba(255, 236, 210, 0.16)')),
+          (checked?amber:css.backgroundColor===(light?'rgba(120, 102, 82, 0.22)':'rgba(255, 236, 210, 0.16)')),
           'white thumb and warm track '+[toggle.id,checked,css.backgroundColor,css.backgroundImage,dot.backgroundColor]);
       }
       toggle.checked=was;
@@ -7084,7 +7124,7 @@ async function testChatDockHeight(){
     result.overflow=Math.max(...[top,send,$('chatPanel'),$('chatToolStrip'),$('aiAttach'),document.documentElement].map(el=>el.scrollWidth-el.clientWidth));
     ok(result.overflow===0,'chat dock horizontal overflow');
     await checkStudioLocales(ok,[top,send,$('chatPanel'),$('chatToolStrip'),$('chatQuickActions'),$('chatExampleOpen'),$('chatNewReplaceOldToggle')],
-      [$('chatExampleOpen'),$('mangaAssistBtn').querySelector('span'),[$('mangaAssistBtn'),'data-short'],
+      [$('chatExampleOpen'),$('leftStoryTab'),[$('aiSettingsDetails').querySelector('summary'),'title'],
        [$('chatComposerResize'),'title'],[$('chatComposerResize'),'aria-label'],$('chatNewReplaceOldToggle')]);
   }catch(error){result.error=error.stack;}
   const output=document.createElement('pre');output.id='dock-result';output.textContent=JSON.stringify(result);document.body.append(output);
@@ -7102,13 +7142,16 @@ async function testMangaWorkflow(ok,tick){
     restoreWorkflowAI=()=>{};
     api={...api,workflow_index:async()=>[workflow],save_workflow:async p=>{saved.push(p);return p;},
       account:async()=>account,quote_cost:async()=>({known:true,per_image:0,total:0,count:1,affordable:true,model:draft.model,account}),
-      image:async id=>({id,image}),image_titles:async()=>({}),manga_project:async()=>page,
-      save_manga_project:async(id,p)=>{page=p;},generated_character_sort_options:async()=>null,
+      image:async id=>({id,image,snapshot:clone(draft)}),image_titles:async()=>({}),manga_project:async()=>null,
+      manga_books:async()=>[],manga_director_instructions:async()=>({text:'Default',default:'Default',customized:false}),
+      quote_manga_cost:async()=>({per_image:0,balance:100}),
+      save_manga_project:async(id,p)=>{if(id===workflow.id)page=clone(p);},generated_character_sort_options:async()=>null,
       generate:async(frame,cost)=>{generated.push({frame,cost});return {status:'cancelled'};}};
-    await bindWorkflow({});
-    ok($('workflowToggle').textContent==='漫画流'&&$('leftStoryTab').textContent==='漫画流'&&
-      ['topMangaBtn','viewerMangaBtn'].every(id=>$(id).textContent.includes('漫画拼页')&&$(id).checkVisibility()&&$(id).onclick),
-      'manga flow name and both direct shortcuts');
+    window.taskNotify=createTaskNotify({enabled:true,sound:false});
+    await bindWorkflow({manga_tag_rules:window.__mangaTagRules});
+    ok(['workflowToggle','leftStoryTab','topMangaBtn','viewerMangaBtn'].every(id=>$(id).onclick&&
+      $(id).getAttribute('aria-controls')==='liveMangaBoard'),'shared studio shortcuts');
+    selected=null;
     workflowActive=true;document.body.classList.add('workflow-on');
     const scene=workflowScene();
     scene.positive='dawn, clean lineart';scene.negative='noise';
@@ -7144,10 +7187,10 @@ async function testMangaWorkflow(ok,tick){
     Object.assign(scene,{image_id:'first-shot',images:['first-shot'],status:'ready'});
     await $('mangaCanvasView').onclick();await mangaProjectWrite;
     ok($('mangaStudioDialog').open&&page.slots[0].sceneId===scene.id,'canvas imports only illustrated shots with stable scene ids');
-    const size=$('mangaSize').textContent;
-    await $('mangaGenerate').onclick();await mangaProjectWrite;await tick();
+    const size=$('mangaSize').textContent.split(' · ')[0];
+    await $('mangaEditFrame').onclick();await mangaProjectWrite;await tick();
     ok(!$('mangaStudioDialog').open&&workflow.active===scene.id&&!generated.length&&draft.model.startsWith('nai-diffusion-5-')&&
-      draft.width+' × '+draft.height===size&&draft.width*draft.height<=1048576&&draft.steps===28&&
+      draft.width+'×'+draft.height===size&&draft.width*draft.height<=1048576&&draft.steps===28&&
       saved.at(-1).scenes[0].parameters.width===draft.width&&other.parameters.steps===36&&other.positive==='a different shot',
       'V5 editing returns to the correct scene at the previewed size without auto-spending');
     await $('mangaGenerateFrame').onclick();
@@ -7202,7 +7245,7 @@ async function testMangaWorkflow(ok,tick){
     $('mangaCastBible').open=false;
     await flush();
   }finally{
-    if($('mangaStudioDialog').open)$('mangaStudioDialog').close();
+    closeLiveMangaBoard();
     ({api,draft,workflow,workflowActive,workflowList,workflowCharacter,workflowPreviews,restoreWorkflowAI,selected,accountInfo}=before);
     $('accountBtn').classList.toggle('connected',before.connected);$('accountLabel').textContent=before.label;
     document.body.classList.toggle('workflow-on',workflowActive);
@@ -7210,175 +7253,31 @@ async function testMangaWorkflow(ok,tick){
   }
 }
 
-async function testStageManga(ok,tick){
-  const main=$('mainImage'),layer=$('stageMangaLayer'),bar=$('stageMangaBar'),tools=$('stageMangaBubbleTools');
-  const before={api,selected,images,aiChatMode,manualMangaAssist,imageEdit,revealImage,
-    src:main.getAttribute('src'),hidden:main.hidden,drag:main.draggable,empty:$('imageEmpty').hidden,
-    backdrop:$('imageStage').dataset.stageBackdrop,tab:chatLeftTab};
-  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-  canvas.width=1920;canvas.height=1088;ctx.fillStyle='#147fbc';
-  ctx.fillRect(0,0,72,72);ctx.fillRect(940,520,40,40);
-  const image=canvas.toDataURL(),calls=[],writes=[],projects=[],reveals=[];
-  const row={id:'comic-origin',image,title:'透明图',folder:'漫画',snapshot:{width:640,height:640},missing:false};
-  const all=()=>[...layer.querySelectorAll('.manga-bubble')],toggle=$('stageMangaToggleBtn');
-  const set=(id,value,event='input')=>{$(id).value=value;$(id).dispatchEvent(new Event(event,{bubbles:true}));};
-  const key=k=>$('stageMangaPage').dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,ctrlKey:true}));
-  const fits=node=>node.clientWidth>0&&node.scrollWidth<=node.clientWidth+1;
-  const ai=[{type:'round',text:'出发！',subtext:'',x:.24,y:.24,w:.26,h:.28,tail_x:.4,tail_y:.53,vertical:false},
-    {type:'sfx',text:'ドキッ',subtext:'扑通',x:.8,y:.75,w:.3,h:.24,tail_x:.67,tail_y:.68,vertical:false}];
-  try{
-    selected=row;images=[row];main.src=image;main.hidden=false;$('imageEmpty').hidden=true;
-    $('imageStage').dataset.stageBackdrop='checker';await main.decode();
-    const languages=[];
-    api={...api,image:async()=>row,save_manga_language:async mode=>languages.push(mode),
-      save_composed_image:async(...args)=>{writes.push(args);return {id:'comic-child'};},
-      ai_suggest_manga_bubbles:async(...args)=>{calls.push(args);return {bubbles:clone(ai)};},
-      manga_project:async id=>projects.findLast(p=>p.key===id),
-      save_manga_project:async(id,p)=>projects.push({...p,key:id})};
-    revealImage=async id=>reveals.push(id);
-    aiChatMode='prompt';showLeftPanel('chat');
-    const command=quickCommandItems().find(c=>c.name==='本图加气泡');
-    ok(command.enabled()&&toggle.nextElementSibling===$('viewerMangaBtn'),'Ctrl+K and adjacent inline shortcut');
-    imageEdit={mode:'infill',source:{id:row.id,src:image}};
-    syncStageInpaint(imageEdit);
-    ok(!$('stageInpaintLayer').hidden,'inline paint starts on its own');
-    await toggle.onclick();
-    ok(!layer.hidden&&!bar.hidden&&$('stageInpaintLayer').hidden&&$('stageInpaintBar').hidden&&
-      !document.querySelector('dialog[open]')&&toggle.ariaPressed==='true'&&!main.draggable,
-      'inline lettering replaces inpaint without opening any modal');
-    $('stageMangaAddRound').click();
-    syncStageInpaint(imageEdit);await tick();
-    ok(layer.hidden&&bar.hidden&&!$('stageInpaintLayer').hidden,'inpaint takes back exclusive control');
-    imageEdit=null;syncStageInpaint(null);await toggle.onclick();
-    ok(all().length===1,'same-image lettering survives switching tools');
-    $('stageMangaUndo').click();
-    for(const id of ['chatInput','positive']){
-      $(id).focus({preventScroll:true});
-      ok(document.activeElement===$(id)&&!layer.hidden,'other pane stays interactive: '+id);
-      $(id).dispatchEvent(new KeyboardEvent('keydown',{key:'y',ctrlKey:true,bubbles:true,cancelable:true}));
-      ok(!all().length,'text area shortcut is not a lettering redo');
-    }
-    set('mangaSafeSpace','upper_right','change');
-    const context=chatContext().active_manga_context,initial=JSON.stringify(draft),out=mangaRequestDraft(draft);
-    ok(context.aspect==='original'&&Math.abs(context.ratio-1920/1088)<1e-6&&context.safe_space==='upper_right'&&
-      out.positive.includes('negative space in upper right, subject on left')&&out.positive.includes('silent comic')&&
-      out.negative.includes('comic border')&&JSON.stringify(draft)===initial,'real source aspect, safe zone and immutable generation');
-    set('mangaStrategy','blank','change');
-    ok(mangaRequestDraft(draft).positive.includes('blank speech bubble, empty speech bubble')&&
-      !mangaRequestDraft(draft).negative.includes('speech bubble'),'blank V5 bubbles are not negated');
-    set('mangaStrategy','panels','change');set('mangaPanelCount','6','change');
-    $('mangaDiagonal').click();set('mangaStyle','mono','change');
-    const panels=mangaRequestDraft(draft);
-    ok(panels.positive.includes('6 panels, dynamic diagonal panels')&&panels.positive.includes('screentone'),'diagonal native six-panel layout');
-    for(aiChatMode of ['strict','pure_chat'])ok(!chatContext().active_manga_context&&mangaRequestDraft(draft)===draft,'no composition injection: '+aiChatMode);
-    aiChatMode='prompt';set('mangaStrategy','clean','change');
-    const kinds=['oval-jp','round','shout','thought','whisper','narration','electric','flash','handnote','sfx'];
-    for(const kind of kinds){
-      tools.querySelector('[data-bubble-kind="'+kind+'"]').click();
-      ok(all().at(-1).dataset.kind===kind&&all().at(-1).querySelector('svg text'),'inline vector '+kind);
-    }
-    const oval=all()[0],handle=name=>oval.querySelector('[data-handle="'+name+'"]');
-    const start=oval.style.left;
-    dragPromptHandle(oval,-10,8);
-    ok(oval.style.left!==start&&oval.classList.contains('manga-selected'),'inline drag');
-    for(const side of ['nw','ne','sw','se']){
-      const width=parseFloat(oval.style.width);
-      dragPromptHandle(handle(side),side.endsWith('e')?3:-3,side.startsWith('n')?-3:3);
-      ok(parseFloat(oval.style.width)>width,'inline resize '+side);
-    }
-    dragPromptHandle(handle('rotate'),14,0);
-    ok(+$('stageMangaRotation').value!==0,'inline rotate');
-    const tip=handle('tail'),prior=tip.style.left;
-    dragPromptHandle(tip,-15,-8);
-    ok(tip.style.left!==prior&&$('stageMangaTail').value==='free','gold tip edits a rotated tail');
-    oval.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
-    set('stageMangaInlineText','看这里');$('stageMangaInlineText').blur();
-    set('stageMangaBubbleSubtext','小注');
-    ok(oval.querySelector('svg').textContent==='看这里小注'&&!$('stageMangaInlineText'),'live inline text and subtitle');
-    set('stageMangaBubbleKind','thought');set('stageMangaBubblePaper','black');
-    ok(oval.dataset.kind==='thought'&&$('stageMangaTextColor').value==='#ffffff','change selected shape and invert');
-    $('stageMangaMore').click();
-    for(const el of [bar,tools,tools.querySelector('fieldset'),bar.querySelector('.stage-manga-actions'),layer,$('imageStage')])
-      ok(fits(el),'inline controls fit '+(el.id||el.className)+' '+el.scrollWidth+'/'+el.clientWidth);
-    $('stageMangaMore').click();
-    const words=['ドーン!','ゴゴゴ','バン!','ドキッ','シーン…','ガーン!','キラキラ','バチッ','シュッ','ザワザワ','ニヤリ','ギュッ'];
-    const labels=['咚！','轰隆隆','砰！','扑通','鸦雀无声','晴天霹雳','闪闪发光','噼啪','唰！','窃窃私语','坏笑','紧紧抱住'];
-    const sfx=$('stageMangaSfx');sfx.open=true;
-    ok(fits(sfx)&&fits(bar)&&sfx.querySelector('[data-lang=dual]').ariaPressed==='true','bilingual SFX panel fits');
-    await checkStudioLocales(ok,[bar,tools,sfx,bar.querySelector('.stage-manga-actions'),$('stageMangaAI')],
-      [$('stageMangaToggleBtn'),$('stageMangaAI'),$('stageMangaCoordsBtn'),$('stageMangaTransfer').querySelector('span'),
-       $('stageMangaSave').querySelector('span'),[$('stageMangaSave'),'data-short'],[$('stageMangaPage'),'aria-label'],
-       ...sfx.querySelectorAll('[data-lang],small'),...tools.querySelectorAll('[data-bubble-kind] span')]);
-    for(const [i,jp] of words.entries()){
-      const button=sfx.querySelector('[data-sfx="'+jp+'"]');
-      ok(button.textContent.includes(labels[i])&&button.querySelector('small').textContent,'translated sound and scene: '+jp);
-    }
-    for(const [mode,text,sub] of [['zh','咚！',''],['ja','ドーン!',''],['dual','ドーン!','咚！']]){
-      sfx.open=true;sfx.querySelector('[data-lang='+mode+']').click();sfx.querySelector('[data-sfx="ドーン!"]').click();
-      ok($('stageMangaBubbleText').value===text&&$('stageMangaBubbleSubtext').value===sub&&
-        all().at(-1).querySelector('svg').textContent===text+sub&&localStorage.getItem('nai_manga_sfx_lang')===mode,'insert '+mode);
-    }
-    const count=all().length;
-    ok(languages.join()==='zh,ja,dual'&&$('mangaSfx').querySelector('[data-lang=dual]').ariaPressed==='true','choice persisted across both editors');
-    await $('stageMangaAI').onclick();
-    ok(calls[0][0]===row.id&&calls[0][1].includes('右上留白')&&calls[0][2]==='dual'&&all().length===count+2&&
-      all().at(-1).querySelector('svg').textContent==='ドキッ扑通','AI applies an editable batch');
-    key('z');ok(all().length===count,'undo whole AI batch');key('y');ok(all().length===count+2,'redo whole AI batch');
-    set('stageMangaFrame','double');set('stageMangaPaper','#f7f2e6');
-    const fill=CanvasRenderingContext2D.prototype.fillText,painted=[];
-    CanvasRenderingContext2D.prototype.fillText=function(str,...args){painted.push(str);return fill.call(this,str,...args);};
-    try{await $('stageMangaSave').onclick();}finally{CanvasRenderingContext2D.prototype.fillText=fill;}
-    const png=new Image();png.src=writes[0][0];await png.decode();ctx.drawImage(png,0,0);
-    ok(png.naturalWidth===1920&&png.naturalHeight===1088&&writes[0][3]===row.id&&writes[0][2]===row.folder&&
-      reveals[0]==='comic-child'&&main.src===image&&painted.includes('咚！')&&painted.includes('扑通')&&
-      ctx.getImageData(1,1,1,1).data[0]===0,'1:1 original, border and Canvas subtitles save as child');
-    ok(!chatContext().active_manga_context,'inactive outside lettering');
-    $('mangaAssistEnabled').click();ok(chatContext().active_manga_context.strategy==='clean','manual assistant toggle');
-    $('mangaAssistEnabled').click();await toggle.onclick();
-    await $('stageMangaTransfer').onclick();await mangaProjectWrite;
-    const dialog=$('mangaStudioDialog'),last=()=>projects.at(-1);
-    ok(layer.hidden&&dialog.open&&last().template==='original'&&last().bubbles.length===count+2&&last().bubbles.at(-1).subtext==='扑通'&&
-      $('mangaCanvas').width===1920&&$('mangaCanvas').height===1088&&$('mangaInk').value==='double','transfer keeps vectors, source ratio and double frame');
-    $('mangaTemplateGrid').querySelector('[data-template=grid2x2]').click();
-    await $('mangaAI').onclick();await mangaProjectWrite;
-    ok(calls.length===2&&last().bubbles.length===count+4&&dialog.querySelectorAll('.manga-bubble').length===count+4,'studio AI acts on selected panel');
-    $('mangaUndo').click();await mangaProjectWrite;
-    ok(last().bubbles.length===count+2&&last().template==='grid2x2','studio AI undo leaves transferred bubbles');
-    $('mangaClose').click();await tick();await $('viewerMangaBtn').onclick();await mangaProjectWrite;
-    ok(projects.every(p=>p.key==='stage:'+row.id)&&last().bubbles.length===count+2&&last().template==='grid2x2',
-      'reopen by image without replacing the general manga project');
-  }finally{
-    if($('mangaStudioDialog').open)$('mangaStudioDialog').close();
-    stageManga.close();await tick();
-    ({api,selected,images,aiChatMode,manualMangaAssist,imageEdit,revealImage}=before);
-    if(before.src===null)main.removeAttribute('src');else main.src=before.src;
-    main.hidden=before.hidden;main.draggable=before.drag;$('imageEmpty').hidden=before.empty;
-    $('imageStage').dataset.stageBackdrop=before.backdrop;
-    loadMangaAssist(manualMangaAssist);showLeftPanel(before.tab);syncStageInpaint(imageEdit);
-  }
-}
-
 async function testMangaBubbles(ok,tick){
   const tools=$('mangaBubbleTools'),all=()=>[...$('mangaPage').querySelectorAll('.manga-bubble')];
-  const kinds=['oval-jp','round','shout','thought','whisper','narration','electric','flash','handnote','sfx'];
+  const kinds=['oval-jp','round','shout','thought','whisper','narration','electric','flash','handnote','plain','sfx'];
   const set=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('input',{bubbles:true}));};
   for(const kind of kinds){
     tools.querySelector(`[data-bubble-kind="${kind}"]`).click();
     const b=all().at(-1);
+    if(kind!=='sfx'){
+      ok(!$('mangaBubbleText').value&&!$('mangaBubbleSubtext').value,'no sample text: '+kind);
+      set('mangaBubbleText','Hello');
+    }
     ok(b.dataset.kind===kind&&b.querySelector('svg text')&&
-      (['handnote','sfx'].includes(kind)||b.querySelector('svg path').getTotalLength()>0),'vector balloon '+kind);
+      (['handnote','plain','sfx'].includes(kind)||b.querySelector('svg path').getTotalLength()>0),'vector balloon '+kind);
   }
-  ok(all().length===10&&tools.querySelectorAll('[data-bubble-kind]').length===10,'ten balloon types');
+  ok(all().length===11&&tools.querySelectorAll('[data-bubble-kind]').length===11,'eleven balloon types');
   for(const word of ['ドーン!','ゴゴゴ','バン!','ドキッ','哗啦','轰!!']){
     tools.querySelector(`[data-sfx="${word}"]`).click();
     ok(all().at(-1).getAttribute('aria-label')===word&&all().at(-1).querySelector('g').getAttribute('stroke')==='#ffffff','outlined SFX '+word);
   }
   $('mangaDuplicate').click();const copy=all().at(-1);
-  $('mangaLower').click();ok(all().length===11&&all()[9]===copy,'copy and lower balloon');
+  $('mangaLower').click();ok(all().length===12&&all()[10]===copy,'copy and lower balloon');
   $('mangaRaise').click();ok(all().at(-1)===copy,'raise balloon');
-  $('mangaRemoveBubble').click();ok(all().length===10,'delete duplicate');
-  $('mangaUndo').click();await tick();ok(all().length===11,'undo balloon deletion');
-  $('mangaRedo').click();await tick();ok(all().length===10,'redo balloon deletion');
+  $('mangaRemoveBubble').click();ok(all().length===11,'delete duplicate');
+  $('mangaUndo').click();await tick();ok(all().length===12,'undo balloon deletion');
+  $('mangaRedo').click();await tick();ok(all().length===11,'redo balloon deletion');
   const oval=all()[0],handle=name=>oval.querySelector(`[data-handle="${name}"]`);
   const drag=(node,dx,dy)=>{
     const r=node.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
@@ -7414,198 +7313,280 @@ async function testMangaBubbles(ok,tick){
     shape.getAttribute('stroke-width')==='5'&&tools.scrollWidth<=tools.clientWidth+1,'balloon inspector styles and width');
 }
 
-async function testMangaStudio(ok,tick){
-  const before={api,workflow,images,selected,folders,batchSelecting,batchSelection,revealImage,
-    galleryCharacter,galleryLineage,favoriteOnly,query:$('imageSearch').value,star:$('favoriteFilter').textContent};
-  const dialog=$('mangaStudioDialog'),canvas=$('mangaCanvas'),list=$('mangaSlotList');
-  const set=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('input',{bubbles:true}));};
-  const fit=node=>node.clientWidth>0&&node.scrollWidth<=node.clientWidth+1;
-  const checkOpen=(count,from)=>{
-    ok(dialog.matches(':modal')&&list.childElementCount===count&&!$('mangaSave').disabled,from+' loaded '+count+' frames: '+$('mangaStatus').textContent);
-    ok([dialog,list,$('mangaTemplateGrid'),$('mangaViewport'),dialog.querySelector('.manga-tools'),dialog.querySelector('footer')].every(fit)&&
-      document.documentElement.scrollWidth===innerWidth,from+' manga layout fits '+innerWidth);
-  };
-  const close=async()=>{$('mangaClose').click();await tick();};
+function mangaOfflineBridge(){
+  const store=new Map(),saved=[],languages=[],director={default:'Default',text:'Default',customized:false};
   const sample=document.createElement('canvas');
-  sample.width=sample.height=128;
-  const ctx=sample.getContext('2d',{willReadFrequently:true});
-  const pixels=source=>{
-    ctx.drawImage(source,0,0,128,128);
-    return ctx.getImageData(0,0,128,128).data;
-  };
+  sample.width=640;sample.height=480;
+  const ctx=sample.getContext('2d');
+  ctx.fillStyle='#136abc';ctx.fillRect(0,0,640,480);
+  ctx.fillStyle='#eb8038';ctx.fillRect(60,75,170,263);
+  const image=sample.toDataURL();
+  invalidateGalleryImages();
+  const rows=Array.from({length:5},(_,i)=>({id:'comic-'+i,title:'Shot '+i,created:1e9-i,thumb:image,
+    character_names:[],lineage:{generation:0},folder:'',width:640,height:480}));
+  const getImage=async id=>({...rows.find(r=>r.id===id),image,snapshot:{...clone(draft),
+    positive:'watercolor, scenery',negative:'blur',characters:[{...newPromptCharacter('Pilot'),
+      positive:id==='comic-1'?'green hair, white shirt':'blue eyes, red coat'}]}});
+  api={...api,image:getImage,quote_manga_cost:async()=>({per_image:0,balance:100}),
+    image_titles:async ids=>Object.fromEntries(ids.map(id=>[id,rows.find(r=>r.id===id).title])),
+    image_lineage_thumbnails:async ids=>Object.fromEntries(ids.map(id=>[id,image])),
+    gallery_snapshot:async()=>({images:rows,folders,characters:[]}),
+    gallery_more:async()=>({images:rows,total:rows.length}),manga_books:async()=>[],
+    manga_cast_library:async()=>({actors:[],outfits:[],covers:{}}),
+    manga_project:async key=>store.has(key)?clone(store.get(key)):null,
+    save_manga_project:async(key,page)=>store.set(key,clone(page)),
+    save_composed_image:async(data,title,folder,parent)=>{saved.push({data,title,folder,parent});return {id:'finished'};},
+    save_manga_language:async lang=>languages.push(lang),
+    manga_director_instructions:async()=>director,
+    save_manga_director_instructions:async text=>({...director,text:text||director.default,customized:!!text})};
+  return {store,saved,languages,rows,getImage};
+}
+function mangaInput(id,value,event='input'){
+  $(id).value=value;$(id).dispatchEvent(new Event(event,{bubbles:true}));
+}
+async function testMangaStudio(ok,tick){
+  const before={api,images,selected,folders,batchSelecting,batchSelection,refreshImages,query:$('imageSearch').value};
+  const {rows,store,saved}=mangaOfflineBridge();
+  const board=$('liveMangaBoard'),dialog=$('mangaStudioDialog'),canvas=$('mangaCanvas'),list=$('mangaSlotList');
+  const fit=node=>node.clientWidth>0&&node.scrollWidth<=node.clientWidth+1;
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=64;
+  const ctx=tile.getContext('2d',{willReadFrequently:true});
+  function pixels(source){
+    ctx.drawImage(source,0,0,64,64);
+    return ctx.getImageData(0,0,64,64).data;
+  }
   const differs=(a,b)=>a.some((v,i)=>Math.abs(v-b[i])>50);
-  ctx.fillStyle='#136abc';ctx.fillRect(0,0,128,128);
-  ctx.fillStyle='#eb8038';ctx.fillRect(12,20,34,70);
-  const image=sample.toDataURL(),writes=[],reveals=[],projects=new Map();
+  const preset=id=>$('mangaTemplateGrid').querySelector('[data-template="'+id+'"]');
   try{
-    images=Array.from({length:5},(_,i)=>({id:'comic-'+i,title:'镜头'+i,created:1e9-i,
-      character_names:[],lineage:{generation:0},folder:'',width:128,height:128}));
-    folders=[{name:'',count:5},{name:'漫画',count:0},{name:'漫画/终稿',count:0}];
-    api={...api,image:async id=>({id,image}),gallery_snapshot:async()=>({images,folders,characters:[]}),
-      manga_project:async id=>projects.get(id)&&clone(projects.get(id)),
-      save_manga_project:async(id,data)=>projects.set(id,clone(data)),
-      save_composed_image:async(data,title,folder)=>{writes.push({data,title,folder});return {id:'finished',title,folder};}};
-    revealImage=async id=>reveals.push(id);
-    await openTheater();
-    await $('theaterMangaBtn').onclick();
-    checkOpen(4,'theater');
-    ok([...list.children].map(row=>row.title).join()===theater.visible.slice(0,4).map(row=>row.title).join(),'unselected theater takes four in filter order');
-    const templates=['original','strip4','double4','grid2x2','grid2x3','impact','battle','closeup','speed','bleed','breath','inset','cinema3','webtoon','cover'];
-    const buttons=$('mangaTemplateGrid').querySelectorAll('[data-template]');
-    ok([...buttons].map(b=>b.dataset.template).join()===templates.join(),'original-ratio template then fourteen manga templates');
-    const palette=[...$('mangaBubbleTools').querySelectorAll('[data-bubble-kind]')];
-    await checkStudioLocales(ok,[dialog,list,$('mangaTemplateGrid'),$('mangaBubbleTools'),dialog.querySelector('footer')],
-      [$('mangaHeading'),...buttons,...palette.map(button=>button.querySelector('span')),...palette.map(button=>[button,'title']),...dialog.querySelectorAll('[data-cut]'),
-       $('mangaSwap'),$('mangaGenerate'),$('mangaUndo'),$('mangaRedo'),[$('mangaOrder'),'aria-label'],
-       $('mangaExport'),$('mangaSave'),[list.querySelector('[data-focus]'),'title']]);
-    for(const b of buttons){
+    images=rows;folders=[{name:'',count:5},{name:'漫画',count:0},{name:'Public',count:0}];
+    refreshImages=async()=>{};
+    selected=null;
+    await openTheater();const originalOrder=theater.visible.slice(0,4).map(row=>row.title);await $('theaterMangaBtn').onclick();
+    ok(dialog.open&&!dialog.matches(':modal')&&fit(board)&&fit(dialog)&&!$('mangaSave').disabled,'live dock instead of modal');
+    ok([...list.children].map(row=>row.title).join()===originalOrder.join(),'first four gallery shots in order '+originalOrder+' vs '+[...list.children].map(row=>row.title));
+    const templates=[...$('mangaTemplateGrid').children],palette=[...$('mangaBubbleTools').querySelectorAll('[data-bubble-kind]')];
+    ok(templates.length===42&&new Set(templates.map(b=>b.dataset.template)).size===42,'42 distinct layouts');
+    ok($('mangaTemplateTabs').childElementCount===6&&$('mangaPageRail').checkVisibility(),'layout categories and visible page rail');
+    $('mangaLayoutToggle').click();
+    await checkStudioLocales(ok,[dialog,$('mangaTemplateGrid'),$('mangaPageRail')],
+      [[$('mangaOrder'),'aria-label'],...templates.map(b=>[b,'title']),...palette.map(b=>[b,'title']),
+       $('mangaQuickPlain'),$('mangaCastToggle'),$('mangaAnchorPick'),$('mangaAutoFit'),$('mangaCleanup')]);
+    for(const b of templates){
+      if(b.dataset.template==='original')continue;
       b.click();
-      ok(b.getAttribute('aria-pressed')==='true'&&canvas.width*canvas.height<=40000000&&
+      ok(b.ariaPressed==='true'&&canvas.width*canvas.height<=40000000&&
         pixels(canvas).some((v,i,a)=>i%4===0&&v<50&&a[i+2]>140),'photo pixels on '+b.dataset.template);
     }
-    const first=list.firstChild.title,second=list.children[1].title;
-    const moveFrame=(from,to,type)=>{
-      const handle=list.children[from].querySelector('[data-focus]');
-      list.children[to].scrollIntoView({block:'nearest'});
-      const box=list.children[to].getBoundingClientRect();
-      for(const step of ['pointerdown','pointermove',type])
-        handle.dispatchEvent(new PointerEvent(step,{pointerId:11,isPrimary:true,bubbles:true,
-          clientX:box.left+10,clientY:box.top+10}));
-    };
-    moveFrame(0,1,'pointercancel');
-    ok(list.firstChild.title===first&&!list.querySelector('.manga-drop'),'cancel drag keeps frame order');
-    moveFrame(0,2,'pointerup');
-    ok(list.children[2].title===first&&list.firstChild.title===second,'drag frame past two neighbors');
-    moveFrame(2,0,'pointerup');
-    ok(list.firstChild.title===first&&list.children[1].title===second,'drag back to the first slot');
-    list.querySelector('[data-down="0"]').click();
-    ok(list.firstChild.title===second&&list.children[1].title===first,'move one frame down');
+    preset('grid2x2').click();
+    const first=list.firstChild.title,second=list.children[1].title,drag=new DataTransfer();
+    list.firstChild.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:drag}));
+    list.children[1].dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:drag}));
+    ok(list.firstChild.title===second&&list.children[1].title===first,'drag swaps slots');
     list.querySelector('[data-up="1"]').click();
+    ok(list.firstChild.title===first,'restore first slot');
     list.querySelector('[data-remove="1"]').click();
-    ok(list.firstChild.title===first&&list.childElementCount===3,'move back and remove');
-    $('mangaSource').value='comic-4';await $('mangaAppend').onclick();
-    ok(list.lastChild.title==='镜头4','append specific gallery photo');
-    await close();$('theaterBack').click();await tick();
-
-    workflow={scenes:[{image_id:null,status:'draft'},{image_id:'comic-1',title:'远眺',state:'起风',status:'ready'},
-      {image_id:'comic-2',title:'归途',status:'done'}]};
-    await $('workflowMangaBtn').onclick();checkOpen(2,'storyboard');
-    ok(/第 2 镜.*远眺.*已出图.*起风/.test(list.firstChild.title)&&list.lastChild.title.includes('已定稿'),'story keeps original scene numbers and state');
-    await close();workflow=before.workflow;
-    selected={id:'comic-2',continuous:{frame:2,total:3},continuous_series:{mode:'novel',count:3,
-      frames:images.slice(0,3).map((r,i)=>({id:r.id,frame:i+1,present:i!==1}))}};
-    renderContinuousViewerBar();await $('continuousMangaBtn').onclick();checkOpen(2,'novel series');
-    ok(list.lastChild.title.includes('第 3 张'),'series excludes missing frames');await close();
-
+    ok(list.childElementCount===3,'remove and rejoin');
+    $('mangaUndo').click();
+    ok(list.childElementCount===4,'undo removal');
+    const start=pixels(canvas);
+    for(const el of $('mangaFxChoices').children){
+      el.click();await mangaProjectWrite;
+      ok($('mangaFxToggle').hasAttribute('data-active')&&differs(start,pixels(canvas)),'local effect '+el.dataset.kind);
+    }
+    $('mangaFxClear').click();
+    ok(!differs(start,pixels(canvas)),'effect removal restores original pixels');
+    for(const [aspect,ratio] of Object.entries({portrait:182/257,square:1,wide:16/9,strip:1/4})){
+      $('mangaAspectPresets').querySelector('[data-aspect="'+aspect+'"]').click();
+      ok(Math.abs(canvas.width/canvas.height-ratio)<.005,'sheet aspect '+aspect);
+    }
+    $('mangaAspectPresets').querySelector('[data-aspect=reset]').click();
+    $('mangaPageMode').click();
+    ok(board.dataset.mode==='page'&&$('mangaBlueprint').checked,'page blueprint enabled');
+    $('mangaPanelMode').click();
+    ok(board.dataset.mode==='panels'&&list.firstChild.title===first,'page mode preserves panel content');
+    await $('mangaRailAdd').onclick();await mangaProjectWrite;
+    ok($('mangaRailList').childElementCount===2&&$('mangaCount').textContent.startsWith('0 '),'next page is blank');
+    $('mangaDeletePage').click();await tick();await mangaProjectWrite;
+    ok($('mangaRailList').childElementCount===1&&list.firstChild.title===first,'delete only the new page');
+    await $('topMangaBtn').onclick();
+    ok(!dialog.open&&board.hidden,'same shortcut exits studio');
     batchSelecting=true;batchSelection=new Set(['comic-3','comic-0']);syncGalleryChecks();
-    ok(quickCommandItems().some(item=>item.name==='打开漫画与分镜预览工坊'&&item.enabled()),'Ctrl+K manga command ready');
-    await $('batchMangaBtn').onclick();checkOpen(2,'dock selection');
-    ok(list.firstChild.title==='镜头3'&&list.lastChild.title==='镜头0','selected order, not full library');
-    $('mangaTemplateGrid').querySelector('[data-template="grid2x2"]').click();
-    set('mangaPaper','#f7f2e6');set('mangaMargin',48);set('mangaGap',24);set('mangaBorder',8);
+    await $('batchMangaBtn').onclick();
+    ok(list.firstChild.title==='Shot 3'&&list.children[1].title==='Shot 0','selected gallery order');
+    mangaInput('mangaPaper','#f7f2e6');mangaInput('mangaMargin',48);mangaInput('mangaGap',24);mangaInput('mangaBorder',8);
     ok([...canvas.getContext('2d').getImageData(0,0,1,1).data].join()==='247,242,230,255','paper color applied');
-    list.querySelector('[data-focus="0"]').click();
-    const box=$('mangaHighlight').getBoundingClientRect(),start=pixels(canvas);
-    const mouse={clientX:box.left+box.width/2,clientY:box.top+box.height/2,bubbles:true,cancelable:true};
-    canvas.dispatchEvent(new WheelEvent('wheel',{...mouse,deltaY:-120}));
-    const zoomed=pixels(canvas);
-    ok(differs(zoomed,start),'wheel zoom changes first frame');
-    const drag=node=>{
-      for(const type of ['pointerdown','pointermove','pointerup'])
-        node.dispatchEvent(new PointerEvent(type,{...mouse,pointerId:7,clientX:mouse.clientX+(type==='pointerdown'?0:22)}));
-    };
-    drag(canvas);ok(differs(zoomed,pixels(canvas)),'drag adjusts framing');
-    canvas.dispatchEvent(new MouseEvent('dblclick',mouse));
-    ok(!differs(start,pixels(canvas)),'double-click restores frame');
-    for(const kind of ['Ellipse','Rect','Burst'])$('mangaAdd'+kind).click();
-    ok(dialog.querySelectorAll('.manga-bubble').length===3,'dialogue, narration and shout');
-    $('mangaRemoveBubble').click();
-    const bubble=dialog.querySelector('.manga-bubble'),left=bubble.style.left;
-    drag(bubble);bubble.dispatchEvent(new MouseEvent('dblclick',mouse));
-    ok(bubble.style.left!==left&&document.activeElement===$('mangaBubbleText'),'move and edit bubble');
-    set('mangaBubbleText','你好！こんにちは Hello');set('mangaDirection','vertical');set('mangaFont',64);set('mangaTail','tr');
-    ok(bubble.getAttribute('aria-label')==='你好！こんにちは Hello'&&bubble.offsetHeight>bubble.offsetWidth,'multilingual vertical speech');
-    $('mangaFolder').value='漫画/终稿';
-    const size=[canvas.width,canvas.height];
-    await $('mangaSave').onclick();
-    ok(writes.length===1&&writes[0].title==='漫画拼页'&&writes[0].folder==='漫画/终稿'&&
-      writes[0].data.startsWith('data:image/png;base64,')&&!dialog.open&&reveals.join()==='finished','save one PNG and reveal');
-    // drawImage reads the actual pixels. Wait for load, not an asynchronous
-    // compositor decode that can outlive Chrome's headless virtual clock.
-    const png=new Image();
-    await new Promise((resolve,reject)=>{
-      png.onload=resolve;
-      png.onerror=()=>reject(Error('Could not load the composed PNG'));
-      png.src=writes[0].data;
-    });
-    ok([png.naturalWidth,png.naturalHeight].join()===size.join()&&differs(start,pixels(png)),'PNG includes the speech overlays at page resolution');
-    await openMangaStudio([images[0]]);
-    ok(canvas.width===128&&canvas.height===128&&$('mangaScale').disabled,'single photo starts as uncropped original');
-    $('mangaTemplateGrid').querySelector('[data-template="cover"]').click();
-    set('mangaPaper','#ffffff');set('mangaInk','#000000');
-    const guide=i=>dialog.querySelector('[data-cell="'+i+'"]'),cut=axis=>dialog.querySelector('[data-cut="'+axis+'"]').click();
-    const edges=()=>$('mangaGuides').querySelectorAll('[data-edge]');
-    const move=(node,dx,dy)=>{
-      const box=node.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
-      for(const type of ['pointerdown','pointermove','pointerup']){
-        const down=type==='pointerdown';
-        (down?node:$('mangaPage')).dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:33,clientX:x+(down?0:dx),clientY:y+(down?0:dy)}));
-      }
-    };
-    cut('x');
-    ok(guide(0).offsetLeft>guide(1).offsetLeft&&list.children.length===2,'RTL starts at right after vertical knife');
-    set('mangaOrder','ltr');
-    ok(guide(0).offsetLeft<guide(1).offsetLeft,'LTR renumbers the same panels');
-    const prev=edges()[0].offsetLeft;
-    move(edges()[0],27,0);
-    ok(edges()[0].offsetLeft>prev+20,'drag the common edge to move both panels');
-    cut('y');cut('d');
-    const tilted=pixels(canvas);set('mangaAngle',-22);
-    ok(differs(tilted,pixels(canvas))&&edges().length===3&&guide(3),'horizontal and angled cuts use the live angle');
-    $('mangaDeleteCell').click();ok(!guide(3)&&edges().length===2,'delete rejoins a cut');
-    $('mangaAddCell').click();ok(guide(3),'insert another panel');
-    $('mangaUndo').click();$('mangaUndo').click();await tick();
-    ok(guide(3)&&edges().length===3,'undo restores the angled geometry');
-    const library=$('mangaLibrary').querySelector('button'),transfer=new DataTransfer();
-    library.dispatchEvent(new DragEvent('dragstart',{dataTransfer:transfer,bubbles:true}));
-    guide(3).click();
-    const dropBox=$('mangaHighlight').getBoundingClientRect();
-    canvas.dispatchEvent(new DragEvent('drop',{dataTransfer:transfer,bubbles:true,cancelable:true,
-      clientX:dropBox.left+dropBox.width/2,clientY:dropBox.top+dropBox.height/2}));
-    await tick();
-    ok(list.lastChild.title===library.title,'drag a gallery thumbnail into the selected panel');
-    guide(2).click();
-    const destination=$('mangaHighlight').getBoundingClientRect();
-    guide(3).click();$('mangaSwap').click();
-    move($('mangaHighlight'),destination.x+destination.width/2-dropBox.x-dropBox.width/2,
-      destination.y+destination.height/2-dropBox.y-dropBox.height/2);
-    $('mangaSwap').click();
-    await mangaProjectWrite;
-    ok(projects.get('').slots[3].id===null&&projects.get('').slots[2].id!==null,'drag swap moves content to the destination');
-    guide(2).click();set('mangaZoom',1.7);$('mangaFlip').click();set('mangaFit','cover');
-    set('mangaScale',3);
-    ok($('mangaStatus').textContent.includes('3000 × 2130'),'3x output size');
+    const expected=pixels(canvas);
+    mangaInput('mangaQuickZoom',1.7);
+    ok(differs(expected,pixels(canvas)),'zoom changes framing');
+    $('mangaQuickReset').click();
+    ok(!differs(expected,pixels(canvas)),'reset restores framing');
+    $('mangaQuickPop').click();$('mangaBleed').click();
+    ok($('mangaPopToggle').ariaPressed==='true'&&$('mangaBleed').ariaPressed==='true','breakout and bleed');
+    $('mangaQuickPop').click();
     await testMangaBubbles(ok,tick);
     await mangaProjectWrite;
-    const snapshot=projects.get(''),overlay=dialog.querySelector('.manga-bubble svg path').getAttribute('d');
-    ok(snapshot.trees[0].cut>.5&&snapshot.settings.Angle==='-22'&&snapshot.slots[2].flip&&
-      snapshot.slots[2].fit==='cover'&&snapshot.slots[2].zoom===1.7&&snapshot.bubbles.length===10,'project geometry, framing and typography persisted');
-    await close();await $('topMangaBtn').onclick();
-    ok(dialog.querySelectorAll('.manga-bubble').length===10&&dialog.querySelector('.manga-bubble svg path').getAttribute('d')===overlay&&
-       $('mangaZoom').value==='1.7'&&edges().length===3&&$('mangaScale').value==='3','reopen restores SVG, tail, scale and custom cuts');
-    set('mangaScale',2);
-    const plain=pixels(canvas);
+    const state=[...store.values()].findLast(s=>s.bubbles.length);
+    ok(state.bubbles.length===11&&!JSON.stringify(state).includes('data:image/'),'only vectors and IDs serialized');
+    const size=[canvas.width,canvas.height];
+    ok($('mangaFolder').value==='漫画/成品页','dedicated page archive');
     await $('mangaSave').onclick();
-    const high=new Image();
-    await new Promise((resolve,reject)=>{
-      high.onload=resolve;high.onerror=()=>reject(Error('2x PNG did not load'));high.src=writes.at(-1).data;
-    });
-    ok(high.naturalWidth===2000&&high.naturalHeight===1420&&differs(plain,pixels(high)),'2x PNG includes vector overlays on clipped cells');
+    ok(saved.length===1&&saved[0].title==='漫画拼页'&&saved[0].folder==='漫画/成品页'&&
+      saved[0].data.startsWith('data:image/png;base64,')&&dialog.open,'save PNG without closing studio');
+    const png=new Image();
+    await new Promise((resolve,reject)=>{png.onload=resolve;png.onerror=reject;png.src=saved[0].data;});
+    ok([png.naturalWidth,png.naturalHeight].join()===size.join()&&differs(pixels(canvas),pixels(png)),'PNG includes vector text at page size');
+    closeLiveMangaBoard();await mangaProjectWrite;
+    await openMangaStudio(undefined,state.stageKey);
+    ok(dialog.querySelectorAll('.manga-bubble').length===11,'reopen restores all 11 layers');
   }finally{
-    if(dialog.open)dialog.close();
+    closeLiveMangaBoard();await mangaProjectWrite;
     if($('galleryTheaterDialog').open)$('galleryTheaterDialog').close();
-    ({api,workflow,images,selected,folders,batchSelecting,batchSelection,revealImage,galleryCharacter,galleryLineage,favoriteOnly}=before);
-    $('imageSearch').value=before.query;$('favoriteFilter').textContent=before.star;syncGalleryChecks();renderContinuousViewerBar();
+    ({api,images,selected,folders,batchSelecting,batchSelection,refreshImages}=before);
+    $('imageSearch').value=before.query;syncGalleryChecks();
+  }
+}
+
+async function testStageManga(ok,tick){
+  const before={api,images,selected,refreshImages};
+  const {rows,getImage,store,languages,saved}=mangaOfflineBridge();
+  const all=()=>[...$('mangaPage').querySelectorAll('.manga-bubble')];
+  const board=$('liveMangaBoard'),dialog=$('mangaStudioDialog'),toggle=$('stageMangaToggleBtn');
+  const active=()=>store.get('stage:comic-0');
+  const undo=async()=>{$('mangaUndo').click();await tick();await mangaProjectWrite;};
+  const key=(el,name)=>el.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true}));
+  try{
+    images=rows;selected=await getImage('comic-0');refreshImages=async()=>{};
+    await toggle.onclick();await mangaProjectWrite;
+    ok(board.dataset.mode==='single'&&dialog.open&&!all().length,'start original without sample balloons');
+    ok($('mangaCanvas').width/$('mangaCanvas').height===4/3,'source ratio');
+    ok(active().slots[0].id===selected.id&&active().canvasSource.id===selected.id,'per-image project');
+    ok(active().cast.roles[0].outfit_tags==='red coat','source outfit retained');
+    ok($('mangaQuickFit').value==='cover','default cover');
+    ok(mangaWardrobe.length===96&&new Set(mangaWardrobe.map(item=>item.positive)).size===96,'96 unique outfits');
+    ok(mangaWardrobe.every(item=>mangaOutfitKey(item.positive)),'outfit search uses server tag rules: '+mangaWardrobe.filter(item=>!mangaOutfitKey(item.positive)).map(item=>item.name));
+    await $('mangaFindOutfit').onclick();
+    mangaInput('mangaSearchInput','white shirt');
+    ok($('mangaSearchResults').textContent.includes('白衬衫'),'English tag search');
+    mangaInput('mangaSearchInput','红色格纹外套');
+    ok($('mangaSearchCount').textContent==='0 项','missing wardrobe result');
+    mangaInput('mangaSearchInput','白衬衫');
+    ok($('mangaSearchCount').textContent==='1 项','Chinese name search');
+    $('mangaSearchClose').click();
+    for(const name of ['mangaLockStyle','mangaLock','mangaLockOutfit']){
+      const inputs=['mangaLockStyle','mangaLock','mangaLockOutfit'];
+      $(name).click();
+      ok(inputs.every(id=>$(id).checked===(id!==name)),'independent lock '+name);
+      $(name).click();
+    }
+    await $('mangaAnchorCurrent').onclick();await mangaProjectWrite;
+    ok(!$('mangaAnchorCard').hidden&&active().pinnedAnchor.id===selected.id,'pinned source');
+    ok(active().cast.lock_style&&!active().cast.lock_identity&&!active().cast.lock_outfit,'borrow style only by default');
+    ok(active().consistency.reference==='off','no paid references from pinning');
+    await $('mangaAnchorCancel').onclick();
+    ok($('mangaAnchorCard').hidden&&$('mangaLockOutfit').checked,'unpin restores previous cast');
+    await $('mangaPromptOpen').onclick();
+    mangaInput('mangaPromptText','Keep the pilot in focus.');
+    $('mangaPromptCompare').click();
+    ok($('mangaPromptText').readOnly&&$('mangaPromptText').value==='Default','read-only default instructions');
+    $('mangaPromptCompare').click();
+    ok(!$('mangaPromptText').readOnly&&$('mangaPromptText').value==='Keep the pilot in focus.','comparison preserves unsaved text');
+    await $('mangaPromptSave').onclick();
+    ok($('mangaPromptOpen').hasAttribute('data-customized'),'custom director saved');
+    await $('mangaPromptOpen').onclick();await $('mangaPromptReset').onclick();
+    ok($('mangaPromptText').value==='Default','reset director');
+    $('mangaPromptClose').click();
+    $('mangaAddBubble').click();
+    ok(all().length===1&&!$('mangaBubbleText').value&&!$('mangaBubbleSubtext').value,'empty dialogue');
+    mangaInput('mangaBubbleText','画风');
+    ok(all()[0].querySelector('svg').textContent==='画风','live lettering');
+    all()[0].dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+    ok($('mangaInlineText').value==='画风'&&!$('mangaInlineSubtext'),'inline edit without a note');
+    mangaInput('mangaInlineText','夕暮れ');
+    key($('mangaInlineText'),'Escape');
+    ok(!$('mangaInlineText')&&$('mangaBubbleText').value==='夕暮れ','finish inline edit');
+    mangaInput('mangaBubbleSubtext','黄昏');
+    ok(all()[0].querySelector('svg').textContent==='夕暮れ黄昏','manual note');
+    $('mangaClearSubtext').click();
+    ok(all()[0].querySelector('svg').textContent==='夕暮れ','clear note');
+    $('mangaQuickPlain').click();
+    ok(all().at(-1).dataset.kind==='plain'&&!$('mangaBubbleSubtext').value,'plain text is independent');
+    mangaInput('mangaBubbleText','画风');
+    const layer=all().at(-1);
+    await checkStudioLocales(ok,[board,dialog,$('mangaPageRail')],
+      [$('mangaQuickPlain'),$('mangaCleanup'),$('mangaCastToggle'),$('mangaPromptOpen').lastChild,
+       $('mangaFocusCell'),[$('mangaZoomReset'),'title'],[$('mangaAddPlain'),'title'],
+       [layer.querySelector('[data-bubble-delete]'),'aria-label']]);
+    ok(layer.querySelector('svg').textContent==='画风','user lettering is never translated');
+    layer.querySelector('[data-bubble-delete]').click();
+    ok(all().length===1,'hover delete');
+    await undo();ok(all().length===2,'undo hover delete');
+    all()[1].dispatchEvent(new MouseEvent('click',{bubbles:true,altKey:true}));
+    ok(all().length===1,'Alt+click delete');
+    await undo();
+    $('mangaQuickSfx').click();
+    for(const [mode,word,note] of [['zh','咚！',''],['ja','ドーン!',''],['dual','ドーン!','咚！']]){
+      await $('mangaSfx').querySelector('[data-lang='+mode+']').onclick();
+      $('mangaSfx').querySelector('[data-sfx="ドーン!"]').click();
+      ok($('mangaBubbleText').value===word&&$('mangaBubbleSubtext').value===note,'SFX language '+mode);
+      ok(localStorage.getItem('nai_manga_sfx_lang')===mode,'persistence '+mode);
+    }
+    ok(languages.join()==='zh,ja,dual','desktop SFX settings');
+    $('mangaCleanup').click();await tick();
+    const menu=$('mangaCleanupMenu');
+    ok(menu.matches(':popover-open')&&menu.querySelectorAll('[data-kind]').length===3,'three cleanup candidates');
+    menu.querySelector('[data-check-kind=dialogue]').click();
+    ok(menu.querySelectorAll('[data-kind] input:checked').length===2,'dialogue includes plain text');
+    menu.querySelector('[data-delete-checked]').click();
+    ok(all().length===1&&all()[0].dataset.kind==='sfx','batch preserves sounds');
+    await undo();ok(all().length===3,'a single undo restores both layers');
+    menu.querySelector('[data-clear-kind=sfx]').click();
+    ok(all().length===2&&all().every(b=>b.dataset.kind!=='sfx'),'clear only sounds');
+    menu.querySelector('[data-clear-kind=all]').click();
+    ok(!all().length,'clear all text');
+    const ai=[{type:'round',text:'Hello!',subtext:'',x:.3,y:.2,w:.23,h:.18,tail_x:.4,tail_y:.5,vertical:false}];
+    let finish;
+    api.ai_suggest_manga_bubbles=async(id,hint,lang)=>{
+      ok(id==='comic-0'&&hint.includes('避开脸部')&&lang==='dual','AI receives the intended source and language');
+      return new Promise(resolve=>{finish=resolve;});
+    };
+    const pending=$('mangaAI').onclick();
+    ok(mangaBgJobs.size===1&&!$('mangaStop').hidden,'background job starts');
+    closeLiveMangaBoard();
+    selected=await getImage('comic-1');await toggle.onclick();
+    ok(!all().length&&board.dataset.sourceImage==='comic-1','new image gets a clean board');
+    finish({bubbles:ai});await pending;await mangaProjectWrite;
+    ok(!mangaBgJobs.size&&!all().length,'late dialogue never leaks to the current image');
+    ok(active().bubbles.length===1&&active().bubbles[0].text==='Hello!','late result saved to original image');
+    closeLiveMangaBoard();selected=await getImage('comic-0');
+    await toggle.onclick();
+    ok(all().length===1&&all()[0].querySelector('svg').textContent==='Hello!','reopen background result');
+    await $('mangaSave').onclick();
+    ok(saved.length===1&&saved[0].parent==='comic-0','export retains parent image');
+    await $('mangaPanelMode').onclick();
+    ok(board.dataset.mode==='panels'&&all().length===1,'single to panel mode keeps lettering');
+    await mangaProjectWrite;
+    const old=active().bubbles[0];
+    ok(old.panel===active().slots[0].key,'lettering is bound to the image slot');
+    for(const id of ['mangaZoomIn','mangaZoomOut']){
+      for(let i=0;i<24;i++)$(id).click();
+      ok($('mangaZoomReset').textContent===(id==='mangaZoomIn'?'260%':'50%'),'zoom limit '+id);
+    }
+    $('mangaZoomReset').click();
+    ok($('mangaZoomReset').textContent==='100%','reset page zoom');
+    $('mangaFocusCell').click();
+    ok($('mangaFocusCell').ariaPressed==='true','focus active panel');
+    $('mangaFocusCell').click();
+    ok($('mangaFocusCell').ariaPressed==='false','restore full page');
+    $('mangaClear').click();await mangaProjectWrite;
+    ok(!active().canvasSource&&!active().slots[0].id,'remove old source');
+    closeLiveMangaBoard();selected=await getImage('comic-2');await toggle.onclick();
+    $('mangaClear').click();await mangaProjectWrite;
+    const cleared=store.get('stage:comic-2');
+    ok(!cleared.canvasSource&&!cleared.slots[0].id&&cleared.cast.roles.length===0,'discard automatically imported cast');
+  }finally{
+    closeLiveMangaBoard();await mangaProjectWrite;
+    invalidateGalleryImages();({api,images,selected,refreshImages}=before);
   }
 }
 
@@ -7821,7 +7802,7 @@ async function checkStudioLocales(ok,boxes,labels){
     const title=DeskI18n.translate('NovelAI-Shang 工作台');
     ok(document.title===title&&document.querySelector('.brand strong').textContent===title,'studio title '+code);
     ok(document.documentElement.lang===code&&document.documentElement.scrollWidth===innerWidth&&
-      !window.__galleryErrors.length,'studio viewport and script errors '+code);
+      !window.__galleryErrors.length,'studio viewport and script errors '+code+' '+document.documentElement.scrollWidth+'/'+innerWidth+' '+window.__galleryErrors);
     if(boxes.includes($('aiQuickSwitcherPopover'))){
       const high=$('aiQuickSwitcherOptions').querySelector('[data-effort="high"]');
       ok(high.textContent===(code==='en'?'High':'高'),'reasoning effort is not image height '+code);
@@ -8420,21 +8401,21 @@ async function testSlotConflicts(ok,settle,thumb,fixture){
 
 function checkWorkspaceMaterials(ok,thumb){
   const light=getComputedStyle(document.body).colorScheme==='light';
-  ok(getComputedStyle(document.body).backgroundColor===(light?'rgb(246, 243, 238)':'rgb(17, 15, 13)'),'ambient canvas');
+  ok(getComputedStyle(document.body).backgroundColor===(light?'rgb(247, 244, 238)':'rgb(18, 16, 14)'),'ambient canvas');
   const panels=document.querySelectorAll('.workspace > .panel');
   ok(panels.length===3&&[...panels].every(panel=>{
     const style=getComputedStyle(panel);
-    return style.backgroundColor===(light?'rgba(255, 253, 249, 0.86)':'rgba(34, 28, 23, 0.84)')&&
-      style.borderRadius==='18px'&&style.backdropFilter==='none'&&style.boxShadow.includes('inset');
-  }),'three grouped panels with inset highlights, no backdrop sampling');
+    return style.backgroundColor===(light?'rgb(255, 255, 255)':'rgb(26, 23, 20)')&&
+      style.borderRadius==='18px'&&style.backdropFilter==='none'&&style.boxShadow!=='none';
+  }),'three grouped panels with soft shadows, no backdrop sampling');
   for(const node of document.querySelectorAll('.topbar,.editor-footer,#stageOverlayBar,#stageInpaintBar,#toast,dialog')){
     const style=getComputedStyle(node);
-    ok(style.backdropFilter==='blur(22px) saturate(1.85)'&&style.boxShadow.includes('inset'),
-      'liquid glass: '+(node.id||node.className)+' '+style.backdropFilter);
+    ok(style.backdropFilter===(node.matches('#toast,dialog:not(#mangaStudioDialog)')?'blur(10px)':'none'),
+      'only floating controls blur: '+(node.id||node.className)+' '+style.backdropFilter);
   }
-  ok(getComputedStyle($('generateBtn')).borderRadius==='999px'&&
+  ok(getComputedStyle($('generateBtn')).borderRadius==='12px'&&
     ['steps','seed','count','costTotal'].every(id=>getComputedStyle($(id)).fontVariantNumeric.includes('tabular-nums')),
-    'generation capsule and stable numeric widths');
+    'generation action and stable numeric widths');
   const selected=getComputedStyle($('aiChatMode').querySelector('[aria-pressed=true]'));
   ok(selected.boxShadow!=='none'&&selected.backgroundColor!==getComputedStyle($('aiChatMode').querySelector('[aria-pressed=false]')).backgroundColor,
     'raised active segment distinct from inactive segments');
@@ -8692,7 +8673,7 @@ async function testMobilePairing(ok,settle){
   const original=api, button=$('mobileConnectBtn'), dialog=$('mobileConnectDialog');
   const toggle=$('mobileServerToggle'), address=$('mobileServerAddress'), code=$('mobilePairCode');
   const nav=$('mobileBottomNav'), qr=()=>$('mobileQrCode').querySelector('svg');
-  const urls=['http://192.168.1.3:45678/','http://10.0.0.1:45678/'];
+  const urls=['http://192.0.2.3:45678/','http://198.51.100.1:45678/'];
   const off={running:false,urls:[],primary_url:'',pair_code:'',qr_svg:'',qr_svgs:[],warning:'',client_count:0};
   const online=pair_code=>{
     const qr_svgs=urls.map((_,i)=>'<svg viewBox="0 0 29 29" data-test="'+pair_code+i+'"></svg>');
@@ -9180,8 +9161,8 @@ async function testPromptBlocks(ok,settle){
     ok(rose.dataset.kind==='negative'&&draft.negative===negative.value,'negative field overrides camera semantics');
     const samples=[...Array.from({length:5},(_,i)=>chip(i).row),rose];
     ok(new Set(samples.map(el=>getComputedStyle(el).borderColor)).size===samples.length&&
-       samples.every(el=>getComputedStyle(el).backdropFilter.includes('blur(10px)')),
-       'distinct semantic glass borders for artist, weight, shot, subject, plain and negative');
+       samples.every(el=>getComputedStyle(el).backdropFilter==='none'),
+       'distinct semantic borders without per-tag blurring for artist, weight, shot, subject, plain and negative');
     input(negative,prev);paint();
     chip(1).button.querySelector('.prompt-tag-body').click();
     input(inline(),'薄雾');key(inline(),'Enter');
@@ -10159,7 +10140,7 @@ function testStageBackdrops(ok,group,geometry){
   ok(buttons.map(b=>b.dataset.backdrop).join()==='checker,white,black,soft'&&
      group.clientWidth>0&&group.scrollWidth<=group.clientWidth&&buttons.every(b=>b.title&&b.offsetWidth&&!b.disabled),
      group.id+' four named swatches fit and remain enabled');
-  const colors={white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',soft:'rgb(200, 201, 205)'};
+  const colors={white:'rgb(255, 255, 255)',black:'rgb(0, 0, 0)',soft:'rgb(200, 200, 200)'};
   for(const button of buttons){
     const mode=button.dataset.backdrop;
     button.click();

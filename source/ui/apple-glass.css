@@ -1,365 +1,127 @@
-/* 两种编译主题共用一套材质。light-dark() 跟随工作台 color-scheme。 */
-:root {
-  --apple-radius-sm: 10px;
-  --apple-radius-md: 14px;
-  --apple-radius-lg: 18px;
-  --apple-pill: 999px;
-  --apple-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --apple-surface-card: light-dark(rgba(255, 253, 249, 0.86), rgba(34, 28, 23, 0.84));
-  --apple-hairline: light-dark(#52391d29, #ffe6c236);
-  --apple-glass-border: light-dark(#68462d30, #ffdfbd42);
-  --apple-glass-bg: light-dark(#ffffffa8, #241e19cc);
-  --apple-glass-strong: light-dark(#fffbf5d9, #28211ce0);
-  --apple-filter: blur(22px) saturate(185%);
-  --apple-gloss: linear-gradient(155deg, light-dark(#ffffff80, #ffffff12), transparent 54%);
-  --apple-highlight: inset 0 1px 0 light-dark(rgba(255,255,255,0.72), rgba(255,255,255,0.14));
-  --apple-shadow-soft: var(--apple-highlight), 0 1px 3px light-dark(#351d0b09, #0003),
-    0 6px 16px -10px light-dark(#54300c29, #0007);
-  --apple-shadow-pop: var(--apple-highlight), 0 2px 8px light-dark(#43231212, #0004),
-    0 16px 40px -12px light-dark(#3d210c3d, #000a);
-  --apple-track: light-dark(#e9ded091, #08040257);
-  --apple-slider: light-dark(#fff0d7, #68452a);
-  --apple-raised: var(--apple-highlight), 0 1px 2px #321d0824, 0 2px 6px #321d0814;
+/* 浮层与控件材质 */
+body.workspace26.workspace-v2.ui-polish{
+& .workspace>.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--apple-shadow-soft)}
+& :is(.prompt-parts,.parameter-drawer,.send-filter-box,.edit-advanced-box,#aiConnectCard,.ai-filter-settings,.ai-skill-item,.ai-route-card,.artist-card,.preset-card,.reference-preset-card,.precise-reference-card,.concise-prompt-card,.previous-card,#characterCoordsPanel,#sortGroups .sort-card){background:var(--panel);border-color:var(--line);border-radius:var(--r-md);box-shadow:var(--apple-shadow-soft)}
+& :is(.prompt-parts:focus-within,.artist-card:hover,.preset-card.active,.sort-card:has(:checked)){border-color:var(--focus)}
+& .prompt-parts:focus-within{box-shadow:0 0 0 3px var(--ring)}
+& .prompt.positive:not(.core-inline)>span{background:var(--success-bg);color:var(--green);box-shadow:inset 3px 0 currentColor}
+& .prompt.negative:not(.core-inline)>span{background:var(--panel-2);color:var(--muted);box-shadow:inset 3px 0 currentColor}
+& .section-number{background:var(--accent-soft);border-color:var(--line-soft);color:var(--accent)}
+& .gallery-heading .counter{background:var(--apple-track);color:var(--muted)}
+& :is(.editor-quickbar,.viewer-heading,.v2-ai-composer){background:transparent}
+& .left-sidebar{padding-block:0 8px;gap:0}
+& .sidebar-tabs{margin-bottom:8px;min-height:40px}
+& .sidebar-tabs button{padding-block:4px}
+& .editor-quickbar{padding-block:4px;min-height:40px}
+& #viewerPreview .viewer-heading{min-height:40px;padding-block:4px}
+& .editor-scroll{padding-block:12px 16px;gap:16px}
+&.concise-mode-on .editor-scroll{gap:12px}
+& :is(.section-heading,.gallery-heading,.panel-heading){align-items:center;gap:4px}
+& .gallery-section .gallery{gap:8px;padding:4px 8px 12px}
+& .editor .editor-footer{margin:4px 8px 8px;padding:8px;gap:4px 8px}
+& .editor-footer #costPanel{background:var(--field);border-color:var(--line);padding-block:4px}
+& .editor-footer #costPanel.paid{background:var(--accent-soft);border-color:var(--gold-line)}
 }
-
-/* L0 · 环境画布。背景光仅绘制一次，不放在滚动内容上。 */
-body.workspace26.workspace-v2.ui-polish {
-  --bg: light-dark(#f6f3ee, #110f0d);
-  --panel: var(--apple-surface-card);
-  --panel-2: light-dark(#f5eee5b8, #2b241ebd);
-  --field: light-dark(#fffcf7dc, #322a22d9);
-  --overlay: light-dark(#fffbf5, #28211c);
-  --line: var(--apple-hairline);
-  --line-soft: light-dark(#52391d1c, #ffe6c224);
-  --btn-border-strong: light-dark(#9b8269, #b39577);
-  --text: light-dark(#2b211a, #faf1e4);
-  --ink: var(--text);
-  --muted: light-dark(#655548, #d0beac);
-  --ink-2: var(--muted);
-  --thumb: light-dark(#b6a18c, #806d5a);
-  --focus: light-dark(#a95916, #ffc174);
-  --ring: light-dark(#d4832a66, #e09b4699);
-  --gold: light-dark(#79430f, #ffcf8e);
-  --gold-line: light-dark(#ae712f, #cc995c);
-  --gold-soft: light-dark(#d88c151c, #f9bc5021);
-  --accent: var(--gold);
-  --accent-soft: light-dark(#fff2da, #413526);
-  --main-bg: light-dark(#984917, #f3b86d);
-  --main-fg: light-dark(#fff, #301907);
-  --primary-bg: light-dark(#81481f, #efc38b);
-  --primary-fg: light-dark(#fff, #2d1b0f);
-  --green: var(--gold); /* legacy success token */
-  --switch-off: light-dark(rgba(120,102,82,.22), rgba(255,236,210,.16));
-  --switch-on: linear-gradient(light-dark(#d4832a, #e09b46), light-dark(#c4721d, #e09b46));
-  --success-bg: light-dark(#faebd6, #41301e);
-  --rose: light-dark(#913952, #ffadc3);
-  --danger: light-dark(#ad2434, #ff9ca2);
-  --error-bg: light-dark(#ffedef, #462832);
-  --backdrop: light-dark(#301d0b3d, #09050280);
-  --shadow-1: var(--apple-highlight), 0 1px 2px light-dark(#351d0b0c, #0003);
-  --shadow-2: var(--apple-shadow-pop);
-  --r-sm: var(--apple-radius-sm);
-  --r-md: var(--apple-radius-md);
-  --r-lg: var(--apple-radius-lg);
-  --seamless-fade: transform .18s var(--apple-ease), opacity .14s var(--apple-ease),
-    border-color .16s var(--apple-ease), box-shadow .18s var(--apple-ease);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI Variable", sans-serif;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  background: radial-gradient(ellipse 82% 62% at 8% 0%, light-dark(#fffefa, #6e483023), transparent),
-    radial-gradient(ellipse 68% 64% at 92% 0%, light-dark(#ffdfae61, #9a5a211c), transparent), var(--bg);
+@container assistant (max-width: 260px){
+#chatPanel .ai-prompt-tools{column-gap:2px}
+body.workspace26.workspace-v2.ui-polish #chatPanel .ai-prompt-tools .ai-auto-generation{padding-inline:1px}
 }
-body.ui-polish :is(button, input, select, textarea, output, .counter, .prompt-meter, .cost-panel) {
-  font-variant-numeric: tabular-nums;
+@media (min-width: 1025px){
+body.workspace26.workspace-v2.ui-polish .workspace{padding:8px}
 }
-
-/* L1 · 分组内容。保留可拖动分栏、短屏和按栏宽换行的空间预算。 */
-body.workspace26.workspace-v2.ui-polish {
-  & .workspace > .panel {
-    background: var(--apple-surface-card);
-    border: 1px solid var(--apple-hairline);
-    border-radius: var(--r-lg);
-    box-shadow: var(--apple-shadow-soft);
-  }
-  & :is(.prompt-parts, .parameter-drawer, .send-filter-box, .edit-advanced-box,
-        #aiConnectCard, .ai-filter-settings, .ai-skill-item, .ai-route-card,
-        .artist-card, .preset-card, .reference-preset-card, .precise-reference-card,
-        .concise-prompt-card, .previous-card, #characterCoordsPanel, #sortGroups .sort-card) {
-    background: var(--apple-surface-card);
-    border-color: var(--line);
-    border-radius: var(--r-md);
-    box-shadow: var(--apple-shadow-soft);
-  }
-  & :is(.prompt-parts:focus-within, .artist-card:hover, .preset-card.active, .sort-card:has(:checked)) {
-    border-color: var(--focus);
-  }
-  & .prompt-parts:focus-within { box-shadow: 0 0 0 3px var(--ring) }
-  & .prompt.positive:not(.core-inline) > span {
-    background: var(--success-bg); color: var(--green); box-shadow: inset 3px 0 currentColor;
-  }
-  & .prompt.negative:not(.core-inline) > span {
-    background: var(--error-bg); color: var(--rose); box-shadow: inset 3px 0 currentColor;
-  }
-  & .section-number { background: var(--accent-soft); border-color: var(--gold-soft); color: var(--gold) }
-  & .gallery-heading .counter { background: var(--apple-track); color: var(--muted) }
-  & :is(.editor-quickbar, .viewer-heading, .v2-ai-composer) { background: transparent }
-  /* 保留侧栏原水平内边距：模型参数在外宽 230px 处切换列数。 */
-  & .left-sidebar { padding-block: 0 8px; gap: 0 }
-  & .sidebar-tabs { margin-bottom: 8px; min-height: 40px }
-  & .sidebar-tabs button { padding-block: 4px }
-  & .editor-quickbar { padding-block: 4px; min-height: 40px }
-  & #viewerPreview .viewer-heading { min-height: 40px; padding-block: 4px }
-  & .editor-scroll { padding-block: 12px 16px; gap: 16px }
-  &.concise-mode-on .editor-scroll { gap: 12px }
-  & :is(.section-heading, .gallery-heading, .panel-heading) { align-items: center; gap: 4px }
-  & .gallery-section .gallery { gap: 8px; padding: 4px 8px 12px }
-  & .editor .editor-footer { margin: 4px 8px 8px; padding: 8px; gap: 4px 8px }
-  & .editor-footer #costPanel { background: var(--field); border-color: var(--line); padding-block: 4px }
-  & .editor-footer #costPanel.paid { background: var(--accent-soft); border-color: var(--gold-line) }
+@media (min-width: 1320px) and (min-height: 800px){
+body.workspace26.workspace-v2.ui-polish .workspace{padding:12px}
 }
-@container assistant (max-width: 260px) {
-  /* 审核次数和齿轮同列，保留设置按钮的完整点击区域。 */
-  #chatPanel .ai-prompt-tools { column-gap: 2px }
-  body.workspace26.workspace-v2.ui-polish #chatPanel .ai-prompt-tools .ai-auto-generation { padding-inline: 1px }
+@container editorpane (max-width: 450px){
+body.workspace26.workspace-v2.ui-polish{
+  & .editor-scroll{padding-inline:8px}
+  & .editor .editor-footer{margin:4px;padding:4px 8px}
 }
-@media (min-width: 1025px) {
-  body.workspace26.workspace-v2.ui-polish .workspace { padding: 8px }
 }
-@media (min-width: 1320px) and (min-height: 800px) {
-  body.workspace26.workspace-v2.ui-polish .workspace { padding: 12px }
+/* 仅浮动工具与弹层采样画布。 */
+body.workspace26.workspace-v2.ui-polish :is(#mobileBottomNav,#aiQuickSwitcherBtn,#aiQuickSwitcherPopover,dialog,[popover],.app-guide-popover,#galleryBrowseDialog,#featureHelpPopup,.concise-audit-popover,#toast,#galleryToolsDrawer:not([hidden]),#viewerNamingDrawer,dialog .stage-backdrop-switch){backdrop-filter:var(--apple-filter);background:var(--apple-gloss), var(--apple-glass-strong);color:var(--text);border:1px solid var(--apple-glass-border);border-radius:var(--r-md);box-shadow:var(--shadow-2);
+&:is(#mobileBottomNav,#aiQuickSwitcherBtn){background-color:var(--apple-glass-bg);box-shadow:var(--apple-shadow-soft)}
+&:is(dialog){border-radius:var(--r-lg);overscroll-behavior:contain}
+&:is(.stage-backdrop-switch,#mobileBottomNav){border-radius:var(--pill)}
+&#aiQuickSwitcherBtn{border-color:var(--gold-line);border-radius:var(--r-sm);
+&:is(:hover,[aria-expanded=true]){border-color:var(--gold)}
 }
-@container editorpane (max-width: 450px) {
-  body.workspace26.workspace-v2.ui-polish .editor-scroll { padding-inline: 8px }
-  body.workspace26.workspace-v2.ui-polish .editor .editor-footer { margin: 4px; padding: 4px 8px }
+&#toast.error{color:var(--danger);border-color:currentColor}
 }
-
-/* L2 · 工具和浮层共享光学配方。Dock、笔刷栏仍占据自己的行，不遮挡输入和画布。 */
-body.workspace26.workspace-v2.ui-polish :is(
-  .topbar, .editor-footer, #stageOverlayBar, #stageInpaintBar, #mobileBottomNav,
-  #aiQuickSwitcherBtn, #aiQuickSwitcherPopover, dialog, [popover], .app-guide-popover, #imageStage #imageEmpty,
-  #galleryBrowseDialog, #featureHelpPopup, .concise-audit-popover, #toast,
-  #galleryToolsDrawer:not([hidden]), #viewerNamingDrawer, dialog .stage-backdrop-switch
-) {
-  -webkit-backdrop-filter: var(--apple-filter);
-  backdrop-filter: var(--apple-filter);
-  background: var(--apple-gloss), var(--apple-glass-strong);
-  color: var(--text);
-  border: 1px solid var(--apple-glass-border);
-  border-radius: var(--r-md);
-  box-shadow: var(--apple-shadow-pop);
-  &:is(.topbar, .editor-footer, #stageOverlayBar, #stageInpaintBar, #mobileBottomNav, #aiQuickSwitcherBtn) {
-    background-color: var(--apple-glass-bg);
-    box-shadow: var(--apple-shadow-soft);
-  }
-  &.topbar { border-width: 0 0 1px; border-radius: 0 }
-  &:is(dialog) { border-radius: var(--r-lg); overscroll-behavior: contain }
-  &:is(#stageOverlayBar, .stage-backdrop-switch, #mobileBottomNav) { border-radius: var(--apple-pill) }
-  &.editor-footer { box-shadow: var(--apple-highlight), 0 -4px 16px light-dark(#4e32160d, #0003), 0 2px 5px #0001 }
-  &#aiQuickSwitcherBtn {
-    border-color: var(--gold-line); border-radius: var(--r-sm);
-    &:is(:hover, [aria-expanded=true]) { border-color: var(--gold) }
-  }
-  &#toast.error { color: var(--danger); border-color: currentColor }
+dialog::backdrop{background:var(--backdrop)}
+#preciseReferenceArtistGrid [data-reference-zoom]{font:15px/20px "Segoe UI Symbol", sans-serif}
+body.workspace26.workspace-v2.ui-polish{
+& .topbar{background:var(--overlay)}
+& .editor-footer{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--apple-shadow-soft)}
+& :is(.segmented,.lineage-major-tabs,#promptViewBar>div,#editorMoreMenu .prompt-tag-modes,#imageEditPanel .edit-modes,#directorBudgetRow,.coords-modes,.character-tabs:has(button)){
+  background:var(--apple-track);border:1px solid var(--line-soft);padding:2px;gap:2px;border-radius:12px;box-shadow:inset 0 1px 2px var(--shade);
+  &>button{background:transparent;color:var(--muted);border:0;border-radius:9px;box-shadow:none}
+  &>button:enabled:hover{background:var(--field);color:var(--text)}
+  &>button:is(.active,[aria-pressed=true],[aria-selected=true]){background:var(--apple-slider);color:var(--text);font-weight:600;box-shadow:var(--apple-raised)}
 }
-body.workspace26.workspace-v2.ui-polish dialog::backdrop {
-  background: var(--backdrop);
-  backdrop-filter: none;
+& .character-tabs:has(button){height:34px}
+& :is(.core-fold,.chat-conversation-item:not(.active),.v2-workspace-close,.ai-skill-title-btn,#viewerPreview .viewer-identity #previewFolderBtn,details>summary){border:1px solid var(--line);border-radius:var(--r-sm);background:var(--field);color:var(--text)}
+& :is(.reverse-summary-badge,.novel-base-badge,.reverse-capability,.ai-switch-count,.draft-context-tag,#aiQuickProvider,.v2-workspace-context,.concise-prompt-status,.chat-status:not(:empty),.generation-status){border:1px solid var(--line);border-radius:var(--r-sm)}
+& :is(.reverse-summary-badge,.novel-base-badge,.draft-context-tag,.chat-status:not(:empty)){padding-inline:4px;background:var(--field)}
+& :is(.workspace .editor-actions>button[id],.panel #draftTitle,#imageTitle,.parameters input,.parameters select,#aiQuickSwitcherPopover input){border-radius:var(--r-sm)}
+& :is(#aiRecentModels,#galleryQuickFilters,#galleryCharacterStrip,#theaterQuickFilters,#aiQuickSwitcherFilters) button{border-radius:var(--pill)}
+& :is(.quiet,.text-btn,details>summary):not(:disabled):hover{border-color:var(--gold-line)}
+& .advanced-prompts-track{background:var(--switch-off);border-color:transparent;transition:background-color .18s var(--spring), border-color .18s var(--spring)}
+& .advanced-prompts-toggle input:checked + .advanced-prompts-track{background:var(--switch-on);border-color:transparent}
+& .advanced-prompts-toggle input + .advanced-prompts-track::after,& .advanced-prompts-toggle input:checked + .advanced-prompts-track::after{background:#ffffff;box-shadow:0 1px 3px rgba(60,35,10,0.28);transition:transform .18s var(--spring)}
+& :is(.primary:not(.danger-solid),#chatSend,.generate-bar>#generateBtn){
+  background:var(--primary-bg);border-color:var(--primary-bg);color:var(--primary-fg);border-radius:12px;box-shadow:var(--shadow-1);
+  &:enabled:hover{background:var(--main-hover);border-color:var(--main-hover)}
 }
-#preciseReferenceArtistGrid [data-reference-zoom] { font: 15px/20px "Segoe UI Symbol", sans-serif }
-
-/* L3 · 轨道连续；选中项浮起，其余按钮保留原有占位和命中范围。 */
-body.workspace26.workspace-v2.ui-polish :is(
-  .segmented, .lineage-major-tabs, #promptViewBar > div, #editorMoreMenu .prompt-tag-modes,
-  #imageEditPanel .edit-modes, #directorBudgetRow, .coords-modes, .character-tabs:has(button)
-) {
-  background: var(--apple-track);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--apple-pill);
-  box-shadow: inset 0 1px 3px light-dark(#4b2c0e14, #0005);
-  & > button {
-    background: transparent; color: var(--muted); border: 1px solid transparent;
-    border-radius: var(--apple-pill); box-shadow: none;
-  }
-  & > button:enabled:hover { background: var(--field); color: var(--text); border-color: var(--line) }
-  & > button:is(.active, [aria-pressed=true], [aria-selected=true]) {
-    background: var(--apple-slider); color: var(--gold); border-color: var(--gold-line);
-    font-weight: 600; box-shadow: var(--apple-raised);
-    &:not(:focus-visible) { outline: none }
-  }
-  & > button:is([data-chat-mode=strict], [data-instruction-mode=strict])[aria-pressed=true] {
-    background: var(--gold); border-color: var(--gold); color: var(--bg);
-  }
+& :is(input,progress){accent-color:var(--accent)}
+& progress::-webkit-progress-value{background:var(--switch-on)}
+& .prompt-meter:not(.over-limit){background:linear-gradient(to right,var(--gold-line) var(--token-fill,0%),transparent 0) left bottom/100% 2px no-repeat, var(--field)}
+& .character-tabs .empty-tab{color:var(--muted)}
+& :is(.v2-workspace-tab,.v2-workspace-context,.basis-summary,.chat-plan,.prompt-compare-field){background:var(--panel-2);color:var(--text);border-color:var(--line)}
+& :is(.v2-workspace-tab.active,.filter-pill.on,.send-filter-ai-card.on,.scene-card.active,.continuous-step-card.is-done,.continuous-step-card.is-done .continuous-step-state,.ai-request-panel[data-status=applied],.ai-filter-diff.after pre,.prompt-compare-cell ins){background:var(--accent-soft);border-color:var(--gold-line);color:var(--gold)}
+& .v2-workspace-tab.active{box-shadow:inset 0 -2px var(--gold-line)}
+& :is(.v2-workspace-select,.v2-workspace-close):hover{background:var(--gold-soft);color:var(--gold)}
+& :is(.ai-request-panel[data-status=applied] strong,.basis-summary strong){color:var(--gold)}
+& :is(.danger,.danger-solid,.thumb-delete,.chat-conversation-delete,.chat-conversation-remove,.folder-delete-btn,.ai-skill-del-btn,#theaterDelete,#removeCharacter):not(.is-armed,.is-armed-mirror,.is-active-stop){color:var(--text);background:var(--field);border-color:var(--line);
+&:enabled:hover{color:var(--danger);background:var(--error-bg);border-color:currentColor}
 }
-body.workspace26.workspace-v2.ui-polish {
-  & :is(.core-fold, .chat-conversation-item:not(.active), .prompt-chunks-button, .v2-workspace-close,
-        .ai-skill-title-btn, #viewerPreview .viewer-identity #previewFolderBtn, details > summary) {
-    border: 1px solid var(--line); border-radius: var(--r-sm);
-    background: var(--field); color: var(--text);
-  }
-  & :is(.reverse-summary-badge, .novel-base-badge, .reverse-capability, .ai-switch-count,
-        .draft-context-tag, #aiQuickProvider, .v2-workspace-context, .concise-prompt-status,
-        .chat-status:not(:empty), .generation-status) {
-    border: 1px solid var(--line); border-radius: var(--r-sm);
-  }
-  & :is(.reverse-summary-badge, .novel-base-badge, .draft-context-tag, .chat-status:not(:empty)) {
-    padding-inline: 4px; background: var(--field);
-  }
-  & :is(.workspace .editor-actions > button[id], .panel #draftTitle, #imageTitle,
-        .parameters input, .parameters select, #aiQuickSwitcherPopover input) { border-radius: var(--r-sm) }
-  & :is(#aiRecentModels, #galleryQuickFilters, #galleryCharacterStrip, #theaterQuickFilters, #aiQuickSwitcherFilters) button {
-    border-radius: var(--apple-pill);
-  }
-  & :is(.quiet, .text-btn, details > summary):not(:disabled):hover { border-color: var(--gold-line) }
-  & .advanced-prompts-track {
-    background: var(--switch-off); border-color: transparent;
-    transition: background-color .18s var(--apple-ease), border-color .18s var(--apple-ease);
-  }
-  & .advanced-prompts-toggle input:checked + .advanced-prompts-track {
-    background: var(--switch-on); border-color: transparent;
-  }
-  & .advanced-prompts-toggle input + .advanced-prompts-track::after,
-  & .advanced-prompts-toggle input:checked + .advanced-prompts-track::after {
-    background: #ffffff; box-shadow: 0 1px 3px rgba(60,35,10,0.28);
-    transition: transform .18s var(--apple-ease);
-  }
-  & :is(#chatSend, #accountBtn, #viewerPreview #reuseBtn, #imageEmpty #emptyImport, .primary:not(.danger-solid), .generate-bar > #generateBtn) {
-    border-radius: var(--apple-pill);
-    box-shadow: inset 0 1px 0 #ffffff42, 0 2px 5px #5126071c;
-  }
-  & .generate-bar > #generateBtn, & #chatPanel #chatSend:enabled {
-    background: linear-gradient(#ffffff17, transparent), var(--main-bg);
-    border-color: var(--main-bg); color: var(--main-fg);
-    box-shadow: inset 0 1px 0 #ffffff5c, 0 3px 10px -2px light-dark(#98491752, #0006);
-  }
-  & :is(#generateBtn,#chatSend):enabled:hover { filter: brightness(1.06) }
-  & :is(input,progress) { accent-color: light-dark(#bd6a1f,#e09b46) }
-  & progress::-webkit-progress-value { background: var(--switch-on) }
-  & .prompt-meter:not(.over-limit) {
-    background: linear-gradient(to right,var(--gold-line) var(--token-fill,0%),transparent 0) left bottom/100% 2px no-repeat, var(--field);
-  }
-  & .character-tabs .empty-tab { color: var(--muted) }
-  & :is(.v2-workspace-tab,.v2-workspace-context,.basis-summary,.chat-plan,.prompt-compare-field) {
-    background: var(--panel-2); color: var(--text); border-color: var(--line);
-  }
-  & :is(.v2-workspace-tab.active,.filter-pill.on,.send-filter-ai-card.on,.scene-card.active,
-        .continuous-step-card.is-done,.continuous-step-card.is-done .continuous-step-state,
-        .ai-request-panel[data-status=applied],.ai-filter-diff.after pre,.prompt-compare-cell ins) {
-    background: var(--accent-soft); border-color: var(--gold-line); color: var(--gold);
-  }
-  & .v2-workspace-tab.active { box-shadow: inset 0 -2px var(--gold-line) }
-  & :is(.v2-workspace-select,.v2-workspace-close):hover { background: var(--gold-soft); color: var(--gold) }
-  & :is(.ai-request-panel[data-status=applied] strong,.basis-summary strong) { color: var(--gold) }
-  & :is(.artist-ai-image-toggle.is-on,.artist-codex-btn) {
-    color: var(--gold) !important; background: var(--accent-soft) !important; border-color: var(--gold-line) !important;
-  }
-  & #artistRollPanel {
-    --roll-slot-2: light-dark(#834728,#f5aa81);
-    --roll-slot-3: light-dark(#713547,#f2a5ba);
-  }
-  & .prompt-tag[data-kind=character] { --tag-tint: light-dark(#994321,#eb9c76) }
-  & .prompt-tag[data-kind=camera] { --tag-tint: light-dark(#996434,#e6c4a1) }
-  & :is(.danger, .danger-solid, .thumb-delete, .chat-conversation-delete, .chat-conversation-remove,
-        .folder-delete-btn, .ai-skill-del-btn, #theaterDelete, #removeCharacter):not(.is-armed, .is-armed-mirror, .is-active-stop) {
-    color: var(--text) !important;
-    background: var(--field) !important;
-    border-color: var(--line) !important;
-    &:enabled:hover { color: var(--danger) !important; background: var(--error-bg) !important; border-color: currentColor !important }
-  }
 }
-
-/* 仅改变绘制与合成属性。拖放、画布锚点与二次确认按钮不位移。 */
-body.ui-polish :is(button, summary, .prompt-tag):not(.is-armed, .is-armed-mirror, .workspace-pane-handle,
-    .folder-drop-card, [data-coord-pin], .thumb-item *, .theater-card *, .gallery-grid *) {
-  transition: var(--seamless-fade);
+body.ui-polish :is(button,summary,.prompt-tag):not(.is-armed,.is-armed-mirror,.workspace-pane-handle,.folder-drop-card,[data-coord-pin],.thumb-item *,.theater-card *){transition:var(--motion)}
+@media (prefers-reduced-motion: no-preference){
+body.ui-polish :is(button:enabled,summary,.prompt-tag):not(.is-armed,.is-armed-mirror,.workspace-pane-handle,.folder-drop-card,.dragging,[data-coord-pin],.prompt-tag *,.thumb-item *,.theater-card *):active{transform:scale(0.985)!important}
 }
-@media (prefers-reduced-motion: no-preference) {
-  body.ui-polish :is(button:enabled, summary, .prompt-tag):not(.is-armed, .is-armed-mirror, .workspace-pane-handle,
-      .folder-drop-card, .dragging, [data-coord-pin], .prompt-tag *, .thumb-item *, .theater-card *, .gallery-grid *):active {
-    transform: scale(0.985) !important;
-  }
+body.ui-polish :focus-visible:not(.is-armed,.is-armed-mirror),body.ui-polish .advanced-prompts-toggle input:focus-visible + .advanced-prompts-track{outline:3px solid var(--ring)!important;outline-offset:1px}
+#artistRollBalance .roll-part,.roll-meter i{transition:none}
+@media (prefers-reduced-motion: reduce){
+body.ui-polish *,body.ui-polish *::before,body.ui-polish *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 }
-body.ui-polish :focus-visible:not(.is-armed, .is-armed-mirror),
-body.ui-polish .advanced-prompts-toggle input:focus-visible + .advanced-prompts-track {
-  outline: 3px solid var(--ring) !important;
-  outline-offset: 1px;
+/* 只隔离布局和样式，不裁剪键盘焦点、拖放标记与选中描边。 */
+.thumb-item,.theater-card,.prompt-chunk-chip,.prompt-chunk-strip,.chunk-library-list,.chunk-library-card,.prompt-tags-list{contain:layout style}
+.workspace26.workspace-v2.ui-polish .gallery .thumbnail{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--field);box-shadow:none;
+&:hover{border-color:var(--gold-line);box-shadow:none}
+&.active{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-soft)}
 }
-#artistRollBalance .roll-part, .roll-meter i { transition: none }
-@media (prefers-reduced-motion: reduce) {
-  body.ui-polish { --seamless-fade: none }
-  body.ui-polish *, body.ui-polish *::before, body.ui-polish *::after {
-    transition: none !important; animation: none !important; scroll-behavior: auto !important;
-  }
+#galleryTheaterDialog .theater-side button.quiet:not([aria-pressed=true],.drop-here),#galleryTheaterDialog #theaterQuickFilters button[aria-pressed=false]{border-color:var(--line)}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
+:root{--apple-filter:none;--bubble-filter:none;--apple-gloss:none;--apple-glass-bg:var(--overlay);--apple-glass-strong:var(--overlay);--apple-glass-border:var(--line);--line:light-dark(#796552,#AC9C89);--line-soft:var(--line);--muted:light-dark(#483A30,#E9E1D5);--ring:var(--focus);--apple-highlight:inset 0 0 0 transparent}
 }
-
-/* 长列表仅绘制边缘，不逐张采样、位移或常驻合成层。 */
-:is(.thumb-item, .gallery-grid, .theater-card), :is(.thumb-item, .gallery-grid, .theater-card) * {
-  backdrop-filter: none !important;
+#leftSidebar .manga-assist-nav,#leftSidebar .manga-assist-compact{display:flex;gap:4px;align-items:center;justify-content:space-between;min-width:0;flex:none}
+#leftSidebar .manga-assist-nav{margin-bottom:8px}
+#leftSidebar .manga-assist-nav .sidebar-tabs{flex:1;min-width:0;margin:0}
+body.concise-mode-on:not(.workflow-on) #leftSidebar .manga-assist-nav,body.workflow-on #leftSidebar .manga-assist-compact button{display:none}
+#leftSidebar [popovertarget=mangaAssist]{font-size:11px;padding:2px 5px;color:var(--muted);border-color:var(--line)}
+#leftSidebar #mangaAssistBtn{min-height:32px}
+#leftSidebar [popovertarget=mangaAssist].is-on{color:var(--gold);background:var(--accent-soft);border-color:var(--gold-line)}
+@container assistant (max-width:255px){
+#leftSidebar [popovertarget=mangaAssist] span{display:none}
+#leftSidebar [popovertarget=mangaAssist]{padding-inline:2px}
+#leftSidebar .manga-assist-compact strong{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 }
-.workspace26.workspace-v2.ui-polish .gallery .thumbnail {
-  border: 1px solid var(--apple-hairline);
-  border-radius: var(--apple-radius-sm);
-  background: var(--field);
-  box-shadow: none;
-  &:hover { border-color: var(--gold-line); box-shadow: none }
-  &.active { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold-soft) }
-}
-#galleryTheaterDialog .theater-side button.quiet:not([aria-pressed=true], .drop-here),
-#galleryTheaterDialog #theaterQuickFilters button[aria-pressed=false] { border-color: var(--apple-hairline) }
-#artistList .artist-card, #artistList .artist-thumb img { transition: none; transform: none }
-
-/* 以不透明材质替换合成层，不改变作品本身、遮罩或四种画布底色。 */
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root {
-    --apple-filter: none;
-    --apple-gloss: none;
-    --apple-surface-card: light-dark(#fff, #1d1915);
-    --apple-glass-bg: light-dark(#fff, #211c17);
-    --apple-glass-strong: var(--apple-glass-bg);
-    --apple-glass-border: light-dark(#75634e, #baab97);
-    --apple-hairline: var(--apple-glass-border);
-    --apple-track: light-dark(#ebe0d1, #0a0806);
-    --apple-highlight: inset 0 0 0 transparent;
-  }
-  body.workspace26.workspace-v2.ui-polish {
-    --line-soft: var(--line);
-    --panel-2: light-dark(#f5eee5, #2b241e);
-    --field: light-dark(#fffbf5, #302821);
-    --text: light-dark(#1e150e, #fff);
-    --muted: light-dark(#4d3c2e, #f1e2d0);
-    --ring: var(--focus);
-    background: var(--bg);
-  }
-  body.workspace26.workspace-v2.ui-polish .generate-bar > #generateBtn { background-image: none }
-}
-
-/* Keep the viewing surround distinct from pure black ink on the exported page. */
-body:has([data-stage-backdrop="black"]) #mangaViewport{background-color:#0d0d0f}
-
-/* Keep the two assistant layouts on their existing rows. */
-#leftSidebar .manga-assist-nav, #leftSidebar .manga-assist-compact {
-  display:flex; gap:4px; align-items:center; justify-content:space-between; min-width:0; flex:none;
-}
-#leftSidebar .manga-assist-nav { margin-bottom:8px }
-#leftSidebar .manga-assist-nav .sidebar-tabs { flex:1; min-width:0; margin:0 }
-body.concise-mode-on:not(.workflow-on) #leftSidebar .manga-assist-nav,
-body.workflow-on #leftSidebar .manga-assist-compact button { display:none }
-#leftSidebar [popovertarget=mangaAssist] { font-size:11px; padding:2px 5px; color:var(--muted); border-color:var(--line) }
-#leftSidebar #mangaAssistBtn { min-height:32px }
-#leftSidebar [popovertarget=mangaAssist].is-on { color:var(--gold); background:var(--accent-soft); border-color:var(--gold-line) }
-@container assistant (max-width:255px) {
-  #leftSidebar [popovertarget=mangaAssist] span { display:none }
-  #leftSidebar [popovertarget=mangaAssist]::before { content:attr(data-short) }
-  #leftSidebar [popovertarget=mangaAssist] { padding-inline:2px }
-  #leftSidebar .manga-assist-compact strong { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
-}
-#mangaAssist {
-  inset:auto; margin:0; width:min(310px,calc(100vw - 16px)); max-height:min(360px,calc(100vh - 16px));
-  top:clamp(8px,anchor(bottom),max(8px,100vh - 368px)); left:clamp(8px,anchor(left),max(8px,100vw - 318px));
-  padding:14px; font-size:12px; overflow:auto;
-  &:popover-open { display:grid; gap:10px }
-  & header, & label, & #mangaPanelOptions { display:flex; gap:6px; align-items:center }
-  & header, & #mangaPanelOptions { justify-content:space-between }
-  & select { flex:1; padding:6px }
-  & output { color:var(--gold) }
-  & small { font-size:11px; color:var(--muted) }
+#mangaAssist{inset:auto;margin:0;width:min(310px,calc(100vw - 16px));max-height:min(360px,calc(100vh - 16px));top:clamp(8px,anchor(bottom),max(8px,100vh - 368px));left:clamp(8px,anchor(left),max(8px,100vw - 318px));padding:14px;font-size:12px;overflow:auto;
+&:popover-open{display:grid;gap:10px}
+& header,& label,& #mangaPanelOptions{display:flex;gap:6px;align-items:center}
+& header,& #mangaPanelOptions{justify-content:space-between}
+& select{flex:1;padding:6px}
+& output{color:var(--gold)}
+& small{font-size:11px;color:var(--muted)}
 }

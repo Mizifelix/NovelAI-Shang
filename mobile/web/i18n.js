@@ -588,7 +588,7 @@ export function t(key) {
 }
 
 export function translate() {
-  document.querySelector('.brand').title = t('brand') + ' · 2.0.145'
+  document.querySelector('.brand').title = t('brand') + ' · 2.0.152'
   for (const el of document.querySelectorAll('[data-i]')) el.textContent = t(el.dataset.i)
   for (const el of document.querySelectorAll('[data-p]')) el.placeholder = t(el.dataset.p)
   for (const el of document.querySelectorAll('[data-tip]')) {

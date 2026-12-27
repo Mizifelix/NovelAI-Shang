@@ -1,5 +1,5 @@
-/* Seamless non-modal in-app guide popover */
-.app-guide-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent);background:#b4c5ff18}
+/* 功能速览 */
+.app-guide-btn[aria-expanded="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .app-guide-popover{position:fixed;z-index:96;width:min(540px,calc(100vw - 24px));max-height:calc(100vh - 84px);display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--text);box-shadow:0 14px 40px #0006;box-sizing:border-box}
 .app-guide-head{display:flex;align-items:center;gap:8px}
 .app-guide-head strong{font-size:13px;font-weight:600}
@@ -9,7 +9,7 @@
 .app-guide-search{flex:1;min-width:160px;padding:6px 9px;font-size:12px;border:1px solid var(--line);border-radius:7px;background:var(--field);color:var(--text)}
 .app-guide-tabs{display:flex;gap:4px;flex-wrap:wrap}
 .app-guide-tabs button{padding:4px 9px;font-size:11px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted)}
-.app-guide-tabs button.active{border-color:var(--accent);color:var(--accent);background:#b4c5ff15}
+.app-guide-tabs button.active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 .app-guide-list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:7px;padding-right:2px}
 .app-guide-card{padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--field)}
 .app-guide-card-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
@@ -17,28 +17,21 @@
 .app-guide-card-head span{font-size:10px;color:var(--muted);padding:1px 6px;border:1px solid var(--line);border-radius:999px}
 .app-guide-card p{margin:0;font-size:12px;line-height:1.55;color:var(--text);white-space:pre-line}
 .app-guide-card p strong{color:var(--gold)}
-.panel-plain-tip{
-  flex:none;min-width:0;margin:6px 0;padding:5px 8px;border-radius:6px;
-  font-size:11.5px;line-height:1.5;color:color-mix(in srgb,var(--text) 40%,var(--muted));
-  background:color-mix(in srgb,var(--accent) 6%,var(--panel));white-space:normal;overflow-wrap:anywhere
-}
+.panel-plain-tip{flex:none;min-width:0;margin:6px 0;padding:5px 8px;border-radius:6px;font-size:11.5px;line-height:1.5;color:color-mix(in srgb,var(--text) 40%,var(--muted));background:color-mix(in srgb,var(--accent) 6%,var(--panel));white-space:normal;overflow-wrap:anywhere}
 #characterCoordsPanel .panel-plain-tip,#artistRollPanel .panel-plain-tip{margin-top:0}
 .app-guide-empty{padding:24px 10px;text-align:center;color:var(--muted);font-size:12px}
-
-/* Optional starter routes leave the workspace columns and existing reference in place. */
 #appGuideStart,#starterPreview,#starterStepNext{background:var(--accent);color:var(--bg);border:1px solid var(--accent);font-weight:600}
 #appGuideStart{white-space:nowrap;padding:6px 12px;font-size:12px}
 #emptyStart{padding:5px 14px;color:var(--accent);border:1px solid var(--line);border-radius:8px;background:var(--field)}
 #starterPane,#starterHint{color:var(--text);font-size:13px;line-height:1.5}
 #starterPane{min-height:0;overflow:auto;overscroll-behavior:contain;padding:1px 3px 3px 1px}
-#starterPane h3,#starterHint p,#starterPane p{margin:0}
-#starterPane h3{font-size:16px}
+#starterPane h3{margin:0;font-size:16px}
 #starterPane p{font-size:12px;margin:4px 0 10px;color:var(--muted)}
 #starterPane button,#starterHint button{font-size:12px;white-space:normal}
 #starterRoutes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 #starterSteps{display:grid;gap:6px}
-#starterRoutes button,#starterSteps button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px;align-items:center;text-align:left;padding:10px 12px;background:var(--field);border:1px solid var(--line);border-radius:9px;color:var(--text);min-width:0}
-#starterSteps button{grid-template-columns:auto minmax(0,1fr) auto}
+#starterRoutes button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px;align-items:center;text-align:left;padding:10px 12px;background:var(--field);border:1px solid var(--line);border-radius:9px;color:var(--text);min-width:0}
+#starterSteps button{display:grid;gap:1px 10px;align-items:center;text-align:left;padding:10px 12px;background:var(--field);border:1px solid var(--line);border-radius:9px;color:var(--text);min-width:0;grid-template-columns:auto minmax(0,1fr) auto}
 #starterRoutes button:is(:hover,:focus-visible),#starterSteps button:is(:hover,:focus-visible){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--field))}
 #starterPane button span{grid-row:1/3;align-self:start;font:600 12px/1.8 system-ui;color:var(--accent);font-variant-numeric:tabular-nums}
 #starterPane button :is(b,strong){font-size:13px}
@@ -62,6 +55,8 @@
 #starterTipTitle{color:var(--accent)}
 #starterHint #starterTipClose{border:none;background:none;font-size:18px;padding:0 5px}
 #accountStartHint,.starter-connect-note{margin:0;color:var(--muted);font-size:12px;line-height:1.55}
-@media (max-width:490px){#starterRoutes{grid-template-columns:1fr}#starterLab .starter-builder{flex-direction:column;align-items:stretch}}
-
+@media (max-width:490px){
+#starterRoutes{grid-template-columns:1fr}
+#starterLab .starter-builder{flex-direction:column;align-items:stretch}
+}
 .starter-empty-actions{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}

@@ -119,30 +119,53 @@ class LocaleTests(unittest.TestCase):
         workflow = (UI / 'workflow.js').read_text('utf-8')
         html = (UI / 'index.html').read_text('utf-8')
         templates = re.findall(r"\w+:\['([^']+)',\d{3,4},", manga)
-        bubbles = re.findall(r":\['\w+','([^']+)','([^']*)',\d+,\d+,'([^']+)'\]", manga)
+        bubbles = re.findall(r":\['\w+','([^']+)',\d+,\d+,'([^']+)'\]", manga)
         sounds = re.findall(r"^  \['[^']+','[^']+','([^']+)'\]", manga, re.M)
         styles = re.findall(r"^  \w+:\['([^']+)',", workflow.split('const mangaNoText')[0], re.M)
-        strategies = re.findall(r"^  \w+:\['([^']+)','([^']+)'\]", workflow, re.M)
+        options = html.split('<select id="mangaStrategy">')[1].split('</select>')[0]
+        strategies = re.findall(r'>([^<]+)</option>', options)
+        clothes = manga.split('const mangaClothes={')[1].split('};')[0]
+        outfits = re.findall(r"'([^':\n]+):[^']+'", clothes)
         grid = html.split('<div class="coords-presets">')[1].split('</div>')[0]
         presets = re.findall(r'data-layout="[^"]+"[^>]*>([^<]+)</button>', grid)
         titles = re.findall(r'data-layout="[^"]+" title="([^"]+)"', html)
-        self.assertEqual(len(templates), 15)
-        self.assertEqual(len(bubbles), 10)
+        self.assertEqual(len(templates), 42)
+        self.assertEqual(len(outfits), 96)
+        self.assertEqual(len(bubbles), 11)
         self.assertEqual(len(sounds), 12)
         self.assertEqual(len(styles), 5)
         self.assertEqual(len(strategies), 3)
         self.assertEqual(len(presets), 8)
         self.assertEqual(self.messages['漫画流'], ['Manga Flow', 'マンガ流'])
-        labels = templates + sounds + styles + presets + ['微调 · 左主右辅']
+        labels = templates + sounds + styles + strategies + outfits + presets + ['微调 · 左主右辅']
         # The coordinates after the separator are data, shared by all languages.
         labels.extend(title.split(' · ')[0] for title in titles)
-        for label, example, hint in bubbles:
+        for label, hint in bubbles:
             labels.extend((label, f'{label}（{hint}）'))
-            if example:
-                labels.append(example)
-        for label, note in strategies:
-            labels.extend((label, note + ' 随画幅调整构图，留白避开人脸。'))
         for key in labels:
+            with self.subTest(source=key):
+                en, ja = self.messages[key]
+                self.assertNotRegex(en, r'[一-鿿]')
+                self.assertNotEqual(ja, key)
+
+    def test_public_studio_controls(self):
+        html = (UI / 'index.html').read_text('utf-8')
+        studio = html.split('id="liveMangaBoard"', 1)[1].split('id="mangaPromptSave"', 1)
+        controls = studio[0] + studio[1].split('</dialog>', 1)[0]
+        self.assertEqual(controls.count('name="mangaDirectorStyle"'), 5)
+        self.assertEqual(html.count('data-stage-action='), 6)
+        labels = re.findall(r'>([^<>]*[一-鿿][^<>]*)<', controls)
+        labels += re.findall(r'(?:title|aria-label|placeholder|alt)="([^"]*[一-鿿][^"]*)"', controls)
+        labels += [
+            '暖亮', '暖暗', '任务提醒中心', '已接入平台', '一键智能识别粘贴',
+            '⚡ 快删', '🙈 隐漫画', '漫画/分镜素材', '漫画/成品页', '🧹 清理 ▾',
+            '🪄 按图自动适配框', '📌 借图跑图', 'T 纯文字', '🛡 自动质检重画',
+            '漫画一致性系统指令', '🎬 V5 自然语言 + 丰富细节', '⚡ 精简标签',
+        ]
+        manga = (UI / 'manga-studio.js').read_text('utf-8')
+        effects = re.findall(r"\w+:\['([^']+)'", manga.split('const fxKinds={')[1].split('};')[0])
+        self.assertEqual(len(effects), 6)
+        for key in {text.strip() for text in labels + effects}:
             with self.subTest(source=key):
                 en, ja = self.messages[key]
                 self.assertNotRegex(en, r'[一-鿿]')

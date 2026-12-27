@@ -1,4 +1,5 @@
 """Actual app.main injection + compact folder UI, drag/drop and move interactions."""
+from concurrent.futures import ThreadPoolExecutor
 import html
 import json
 import os
@@ -1121,7 +1122,8 @@ SEQUENCE_CHECKS = r"""
       const generating=resume.onclick();await tick();$('sequenceQuoteApprove').click();await tick();
       ok(starts.at(-1)?.max===5&&starts.at(-1)?.steps[5]==='只修改第六镜'&&view.busy&&resume.hidden,'single bound resume');
       const stops=['QuickStop','TopStop','Stop'].map(suffix=>$(mode+suffix));
-      ok(stops.every(b=>!b.hidden&&!b.disabled&&b.textContent==='终止任务'&&getComputedStyle(b).backgroundColor.startsWith('rgb(164,')),'three red stops '+mode);
+      const danger=getComputedStyle(document.body).colorScheme==='dark'?'rgb(229, 122, 122)':'rgb(180, 59, 59)';
+      ok(stops.every(b=>!b.hidden&&!b.disabled&&b.textContent==='终止任务'&&getComputedStyle(b).backgroundColor===danger),'three red stops '+mode);
       const bar=stops[0].parentElement;
       for(const width of [210,230,340]){
         bar.style.width=panel.style.width=width+'px';fits(bar);fits(panel);
@@ -1253,7 +1255,7 @@ def new_draft_case(root):
 class GalleryUITests(unittest.TestCase):
     def check_stage2_dom(self, rendered, checks, page, cmd, theme, width):
         page.write_text(rendered.replace('</body>', '<script>window.__stage2=true;'+checks+'</script></body>'), encoding='utf-8')
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=120)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=240)
         self.assertEqual(result.returncode, 0, result.stderr)
         match = re.search(r'<pre id="stage2-result">(.*?)</pre>', result.stdout, re.S)
         self.assertIsNotNone(match, 'Stage 2 checks did not finish: '+result.stderr)
@@ -1381,7 +1383,9 @@ class GalleryUITests(unittest.TestCase):
             self.check_site_dom(page, [*flags,'--user-data-dir='+str(root/'probe')])
             self.check_stability_dom(rendered, page, [*flags,'--user-data-dir='+str(root/'probe')])
             bridge = json.dumps(new_draft_case(root), ensure_ascii=False).replace('<', r'\u003c')
-            gallery_checks='window.__newDraftCase='+bridge+';\n'+(SOURCE/'test_gallery_ui.js').read_text(encoding='utf-8')
+            from workflow_core import MANGA_TAG_RULES
+            rules = json.dumps(MANGA_TAG_RULES, ensure_ascii=False).replace('<', r'\u003c')
+            gallery_checks='window.__mangaTagRules='+rules+';window.__newDraftCase='+bridge+';\n'+(SOURCE/'test_gallery_ui.js').read_text(encoding='utf-8')
             result=subprocess.run(['node','--check','-'],input=gallery_checks,capture_output=True,text=True,encoding='utf-8')
             self.assertEqual(result.returncode,0,result.stderr)
             result=subprocess.run(['node','--check','-'],input=RESEARCH_CHECKS,capture_output=True,text=True,encoding='utf-8')
@@ -1390,11 +1394,12 @@ class GalleryUITests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             result=subprocess.run(['node','--check','-'],input=REFERENCE_CHECKS,capture_output=True,text=True,encoding='utf-8')
             self.assertEqual(result.returncode,0,result.stderr)
-            for theme, width in ((theme, width) for theme in ('light', 'dark') for width in (1080,1440)):
-                themed = rendered
-                if theme == 'dark':
-                    for name in ('theme-light.css', 'light-tune.css'):
-                        themed = themed.replace((SOURCE/'ui'/name).read_text(encoding='utf-8'), '')
+
+            # Run independent viewports with separate page files and Chrome profiles.
+            def check_viewport(case):
+                theme, width = case
+                page = root / f'gallery-{theme}-{width}.html'
+                themed = rendered.replace('<html ', f'<html data-theme="{theme}" ', 1)
                 cmd=[*flags,'--user-data-dir='+str(root/('profile-'+theme+'-'+str(width))),
                      f'--window-size={width+frame_width},900','--virtual-time-budget=15000','--dump-dom',page.as_uri()]
                 dock = [f'--window-size={width+frame_width},{746+frame_height}' if arg.startswith('--window-size=') else arg for arg in cmd]
@@ -1418,7 +1423,7 @@ class GalleryUITests(unittest.TestCase):
                 # storage from the dock/sequence pages and allow all queued UI timers.
                 full_cmd=[('--user-data-dir='+str(root/f'full-{theme}-{width}')) if arg.startswith('--user-data-dir=')
                           else '--virtual-time-budget=45000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
-                result=subprocess.run(full_cmd,capture_output=True,text=True,encoding='utf-8',timeout=210)
+                result=subprocess.run(full_cmd,capture_output=True,text=True,encoding='utf-8',timeout=540)
                 self.assertEqual(result.returncode,0,result.stderr)
                 match=re.search(r'<pre id="gallery-test-result">(.*?)</pre>',result.stdout,re.S)
                 self.assertIsNotNone(match,'DOM test did not finish: '+result.stderr)
@@ -1436,6 +1441,10 @@ class GalleryUITests(unittest.TestCase):
                 self.assertEqual(data['actionMenus'], {'cases': 4, 'items': 20, 'overflow': 0})
                 self.assertEqual(data['pureChat'], {'layouts': 4, 'overflow': 0, 'copies': 5, 'requests': 6, 'jobs': 2})
                 self.assertGreaterEqual(data['passed'],2565)
+
+            cases = [(theme, width) for theme in ('light', 'dark') for width in (1080, 1440)]
+            with ThreadPoolExecutor(max_workers=4) as browsers:
+                list(browsers.map(check_viewport, cases))
 
     def test_frozen_ui_uses_only_bundled_files(self):
         with patch.object(sys, 'frozen', True, create=True), patch.object(Path, 'is_file', return_value=True):

@@ -1,5 +1,6 @@
 {
   "styles": [
+    "theme-light.css",
     "style.css",
     "workspace-tabs.css",
     "prompt-inspector.css",
@@ -16,8 +17,6 @@
     "ai-quick-tools.css",
     "image-prompt-reverse.css",
     "layout-polish.css",
-    "theme-light.css",
-    "light-tune.css",
     "artist-styles.css",
     "ui-tidy.css",
     "continuous-generation.css",
@@ -35,6 +34,7 @@
     "manga-studio.css",
     "apple-glass.css",
     "mobile-responsive.css",
+    "light-tune.css",
     "locale.css"
   ],
   "scripts": [

@@ -14,6 +14,7 @@ import zipfile
 
 from PIL import Image, PngImagePlugin, ExifTags
 from app import Api, DEFAULT, Store, PUBLIC_VERSION, VERSION, build_request, crypt, draft_from_metadata, estimate_cost, read_metadata
+from workflow_core import extract_style_tags, split_cast_tags
 
 
 IMAGE_SIZES = [((40, 40), (64, 64)), ((720, 1280), (704, 1280)), ((1080, 1920), (1088, 1920)),
@@ -90,6 +91,73 @@ def linked_draft_fixture(api, data):
     actor['prompt_chunks']['negative'].append(dict(chunk, id='hat', name='帽子', text='hat'))
     api.save_draft(edited, iid, True)
     return iid
+
+
+class MangaTagTests(unittest.TestCase):
+    def test_manga_weighted_prompt_splits_style_identity_and_outfit(self):
+        prompt = ('1.4::artist:blue_coat, 1girl, watercolor, silver_hair, red dress, walking::, '
+                  'character:Passenger, blue eyes, cat ears, hair ribbon, black boots, clean lineart, '
+                  'cinematic lighting, smile, closed eyes, hand in hair, holding hat, forest, unknown')
+        self.assertEqual(extract_style_tags(prompt),
+                         '1.4::artist:blue_coat, watercolor::, clean lineart, cinematic lighting')
+        self.assertEqual(split_cast_tags(prompt), (
+            '1.4::1girl, silver_hair::, character:Passenger, blue eyes, cat ears',
+            '1.4::red dress::, hair ribbon, black boots'))
+
+    def test_manga_bilingual_prompt_keeps_accessories_out_of_appearance(self):
+        prompt = ('WLOP，1boy，copyright:示例，{anime coloring, 绿瞳, school_uniform, waving}, '
+                  'cel shading, impasto, monochrome, manga, 黑色短发, 狐耳, 雀斑, (hairclip:1.2), '
+                  '眼镜, 蓝色围巾, earrings, boots, looking at viewer, 夜景, 眨眼, 站立, 海边')
+        self.assertEqual(extract_style_tags(prompt), 'WLOP, {anime coloring}, cel shading, impasto, monochrome, manga')
+        self.assertEqual(split_cast_tags(prompt), (
+            '1boy, copyright:示例, {绿瞳}, 黑色短发, 狐耳, 雀斑',
+            '{school_uniform}, (hairclip:1.2), 眼镜, 蓝色围巾, earrings, boots'))
+
+
+class LocalModelReadinessTests(unittest.TestCase):
+    def setUp(self):
+        from ai_providers import AIProviders
+        self.api = Api.__new__(Api)
+        self.api._ai = AIProviders.__new__(AIProviders)
+        self.models = self.api._ai.list_models = Mock(return_value=[{'id': 'offline'}])
+
+    def test_codex_checks_login_before_using_bundled_models(self):
+        exe = Path('offline/codex.exe')
+        with (patch('ai_providers._research_codex_exe', return_value=exe),
+              patch.dict('os.environ', {'OPENAI_API_KEY': 'offline', 'CODEX_HOME': 'offline'}),
+              patch('ai_providers.subprocess.run', return_value=subprocess.CompletedProcess([], 1)) as run):
+            pid = 'local_codex'
+            with self.assertRaisesRegex(ValueError, '登录'):
+                self.api.ai_models(pid)
+            result = self.api.ai_ready_local_models(pid)
+            self.assertEqual(result['models'], [])
+            self.assertIn('未就绪', result['message'])
+            self.models.assert_not_called()
+            self.assertEqual(run.call_args.args[0], [str(exe), 'login', 'status'])
+            args = run.call_args.kwargs
+            self.assertFalse({'OPENAI_API_KEY', 'CODEX_HOME'} & args['env'].keys())
+            for stream in ('stdin', 'stdout', 'stderr'):
+                self.assertEqual(args[stream], subprocess.DEVNULL)
+            run.return_value.returncode = 0
+            self.assertEqual(self.api.ai_ready_local_models(pid), {'models': self.models.return_value})
+            self.models.assert_called_once_with(pid)
+            run.side_effect = subprocess.TimeoutExpired('login status', 5)
+            self.assertFalse(self.api.ai_test_profile({'id': pid})['ok'])
+
+    def test_background_discovery_only_reads_local_status_and_models(self):
+        with patch('ai_providers._agy_query', return_value='Not logged in') as query:
+            pid = 'local_agy'
+            self.assertEqual(self.api.ai_ready_local_models(pid)['models'], [])
+            self.models.assert_not_called()
+            query.assert_called_once_with('login', '--status')
+            query.reset_mock()
+            query.return_value = 'Logged in'
+            self.assertEqual(self.api.ai_ready_local_models(pid), {'models': self.models.return_value})
+            query.assert_called_once_with('login', '--status')
+            self.models.assert_called_once_with(pid)
+            with self.assertRaisesRegex(ValueError, '仅支持'):
+                self.api.ai_ready_local_models('external')
+            self.models.assert_called_once_with(pid)
 
 
 class PinnedModelTests(unittest.TestCase):
@@ -227,7 +295,7 @@ class EditorInteractionTests(unittest.TestCase):
   renderCost(price({...draft,count:1},live));
   await assert.rejects(generate(2),/重新确认/);
   assert.equal(sent.length,4);
-""", 'ai-auto-generation.js', 'ai-status.js', 'precise-reference.js')
+""", 'ai-auto-generation.js', 'ai-status.js', 'precise-reference.js', 'workflow.js')
 
     def test_ai_auto_generation_binds_unsaved_scene_settings_before_switch(self):
         check_ui(self, """
@@ -543,6 +611,51 @@ class AppTests(OfflinePromptTests):
                 self.assertFalse(list((self.root/'images').rglob('*.json')))
                 self.assertNotIn('composed_manga', self.api.activate_image_draft(iid))
 
+    def test_manga_page_blueprint_is_transient_and_quoted_as_img2img(self):
+        from app import data_url
+        from PIL import ImageDraw
+        api = self.api
+        source = api._store.archive(self.data, '原图')
+        guide = Image.new('RGB', (832, 1216), 'white')
+        draw = ImageDraw.Draw(guide)
+        for x in (20, 424):
+            for y in (20, 616):
+                draw.rectangle((x, y, x+388, y+580), outline='black', width=4)
+        png = io.BytesIO()
+        guide.save(png, 'PNG')
+        center = [{'x':.75, 'y':.25}]
+        draft = dict(DEFAULT, model='nai-diffusion-5-full', positive='4-panel manga page, 2x2 grid layout',
+                     use_coords=True, characters=[dict(name='甲', positive='blue hair', negative='', centers=center)],
+                     image_edit=dict(mode='img2img', strength=.88, noise=.15))
+        api._account = dict(tier=3, active=True, anlas=200, usage=dict(isNegative=False))
+        api.account = Mock(return_value=api._account)
+        api._token = Mock(return_value='offline')
+        api._request = Mock(return_value=b'offline response')
+        quote = api.quote_manga_cost(draft)
+        draft['image_edit']['image'] = data_url(png.getvalue())
+        self.assertEqual(api.quote_cost(draft, True), quote)
+        self.assertGreater(quote['per_image'], 0)
+        with patch('app.zipfile.ZipFile') as response:
+            archive = response.return_value.__enter__.return_value
+            archive.namelist.return_value = ['result.png']
+            archive.read.return_value = fixture(False, size=guide.size)[0]
+            result = api.generate(draft, quote['per_image'], source_image_id=source)
+        request = api._request.call_args.args[1]
+        params = request['parameters']
+        self.assertEqual((request['action'], params['strength'], params['noise']), ('img2img', .88, .15))
+        with Image.open(io.BytesIO(base64.b64decode(params['image']))) as sent:
+            self.assertEqual(sent.size, guide.size)
+            self.assertEqual(sent.tobytes(), guide.tobytes())
+        self.assertTrue(params['v4_prompt']['use_coords'])
+        self.assertEqual(params['v4_prompt']['caption']['char_captions'][0]['centers'], center)
+        child, = result['ids']
+        self.assertEqual({r['id']:r.get('parent_id') for r in api.image_lineages()['images']},
+                         {source:None, child:source})
+        snapshot = api.image(child)['snapshot']
+        self.assertNotIn('image', snapshot['image_edit'])
+        self.assertNotIn('image', snapshot['request']['parameters'])
+        self.assertNotIn('image_edit', api.revision(api.revisions()[0]['id']))
+
     def test_single_manga_export_is_a_lossless_child_of_the_archived_original(self):
         from app import data_url
         api = self.api
@@ -604,6 +717,508 @@ class AppTests(OfflinePromptTests):
             self.assertEqual((jpg.size, jpg.mode, jpg.format), ((448, 254), 'RGB', 'JPEG'))
             self.assertNotIn('Comment', jpg.info)
         self.assertFalse(api.ai_history('relay', 'image:' + image_id))
+
+    def test_ai_fill_manga_panel_uses_png_prompts_and_two_small_visual_anchors(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        api = self.api
+        ids = [api._store.archive(fixture(meta, size=size)[0], '测试原图')
+               for meta, size in [(True, (960, 480)), (True, (512, 512)), (False, (480, 960))]]
+        api._ai.config['profiles'] = [dict(id='relay', provider='compatible', model='vision',
+                                           base_url='https://offline.invalid')]
+        api._ai.models['relay'] = [dict(id='vision', image_input=True)]
+        context = dict(story='secret, 追赶末班车', reading_order='rtl', target_index=3, total_panels=5,
+                       target_size=dict(width=1024, height=1024, aspect='square'), empty_indices=[3, 4],
+                       filled_panels=[dict(index=2, image_id=ids[2], dialogue='等等！'),
+                                      dict(index=0, image_id=ids[0], positive='', characters=[]),
+                                      dict(index=1, image_id=ids[1], positive='station, secret')],
+                       cast_bible={}, manga_style='mono', clean_bubbles=True)
+        settings = dict(DEFAULT_SEND_FILTER, enabled=True, scene_positive='secret, watercolor',
+                        scene_negative='blurry', character_rules={'1': dict(positive='red coat', negative='hat')})
+        actor = dict(name='角色 1', positive='black hair', negative='')
+        reply = dict(summary='少女穿过落雨的站台，奋力追赶末班车', positive='running, wide shot',
+                     negative='text, speech bubble', dialogue='赶上了！', bubble_kind='shout',
+                     characters=[dict(actor, positive='blue hair, smiling', center=dict(x=.3, y=.5))],
+                     extracted_cast=dict(unified_style='ink lines', actors=[actor]))
+        with patch.object(api._ai, '_request', return_value=json.dumps(reply)) as wire:
+            result = api.ai_fill_manga_panel(dict(pid='relay', model='vision', reasoning={}), context, settings)
+        wire.assert_called_once()
+        self.assertEqual(result['vision_mode'], 'vision')
+        prompt, first, previous = wire.call_args.args[2]['messages'][-1]['content']
+        self.assertNotRegex(prompt['text'], 'secret|watercolor|blurry|red coat|hat|测试原图|' + '|'.join(ids))
+        data = json.loads(prompt['text'])
+        self.assertEqual(data['visual_indices'], [0, 2])
+        a, b, c = data['filled_panels']
+        self.assertEqual((a['positive'], a['negative'], a['characters'][0]['positive']), ('garden', 'text', 'black hair'))
+        self.assertEqual((b['positive'], c['dialogue'], c['positive']), ('station', '等等！', ''))
+        self.assertEqual(b['png_metadata']['positive'], 'garden')
+        self.assertEqual(len(b['png_metadata']['characters']), 2)
+        for block, size in [(first, (448, 224)), (previous, (224, 448))]:
+            prefix, encoded = block['image_url']['url'].split(',')
+            self.assertEqual(prefix, 'data:image/jpeg;base64')
+            with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+                self.assertEqual((image.format, image.size), ('JPEG', size))
+                self.assertNotIn('Comment', image.info)
+        self.assertIn('watercolor', result['extracted_cast']['unified_style'])
+        self.assertIn('red coat', result['extracted_cast']['actors'][0]['positive'])
+        self.assertEqual(result['positive'].count('watercolor'), 1)
+        self.assertIn('blurry', result['negative'])
+        role, = result['characters']
+        self.assertNotIn('blue hair', role['positive'])
+        self.assertIn('smiling', role['positive'])
+        self.assertEqual((role['positive'].count('red coat'), role['negative']), (1, 'hat'))
+
+    def _manga_fill_case(self, image_id, model, image_input):
+        self.api._ai.config['profiles'] = [dict(id='relay', provider='compatible', base_url='https://offline.invalid')]
+        self.api._ai.models['relay'] = [dict(id=model, image_input=image_input)]
+        selection = dict(pid='relay', model=model, reasoning={})
+        context = dict(story='追赶末班车', reading_order='rtl', target_index=1, total_panels=2, empty_indices=[1],
+                       target_size=dict(width=768, height=1024), manga_style='mono', clean_bubbles=True,
+                       filled_panels=[dict(index=0, image_id=image_id)], cast_bible={})
+        reply = dict(summary='少女跃上车厢', positive='running', negative='text', characters=[],
+                     dialogue='赶上了！', bubble_kind='shout', extracted_cast=dict(unified_style='manga', actors=[]))
+        return selection, context, reply
+
+    def test_manga_subtext_only_survives_for_dual_kana_sfx(self):
+        iid = self.api._store.archive(self.data, '对白')
+        self._manga_fill_case(iid, 'gpt-5.2', True)
+        self.api.save_ai_workspace('image:' + iid, dict(active='relay', profiles={
+            'relay': dict(model='gpt-5.2', options=dict(effort='low', mode='default', speed='standard'))}))
+        bubble = dict(type='round', text='等一下！', subtext='心中所想', x=.5, y=.2, w=.2, h=.1,
+                      tail_x=.5, tail_y=.4, vertical=False)
+        reply = dict(bubbles=[bubble, dict(bubble, type='sfx', text='砰！'),
+                              dict(bubble, type='sfx', text='ドキッ', subtext='扑通')])
+        with patch.object(self.api._ai, '_complete', return_value=reply):
+            result = self.api.ai_suggest_manga_bubbles(iid, '', 'dual')
+        self.assertEqual([(b['text'], b['subtext']) for b in result['bubbles']],
+                         [('等一下！', ''), ('砰！', ''), ('ドキッ', '扑通')])
+        for lang, kind in [('zh', 'plain'), ('ja', 'sfx'), ('dual', 'thought'), ('dual', 'narration')]:
+            with self.subTest(lang=lang, kind=kind), patch.object(self.api._ai, '_complete',
+                    return_value=dict(bubbles=[dict(bubble, type=kind, text='ドキッ', subtext='多余小注')])):
+                cleaned, = self.api.ai_suggest_manga_bubbles(iid, '', lang)['bubbles']
+                self.assertEqual((cleaned['type'], cleaned['subtext']), (kind, ''))
+
+    def _check_manga_locks(self, page_lock, actor_lock):
+        selection, context, reply = self._manga_fill_case(None, 'text', False)
+        actor = dict(name='乘客甲', identity_tags='1.3::silver hair::, green eyes', negative_tags='',
+                     outfit_tags='red coat', lock_outfit=actor_lock)
+        cast = dict(unified_style='1.4::artist:sample::, manga', unified_negative='watermark',
+                    lock_style=True, lock_identity=True, lock_outfit=page_lock, actors=[actor])
+        context['cast_bible'] = cast
+        role = dict(name='乘客甲', positive='black hair, blue eyes, white dress, running', negative='')
+        frame = dict(positive='artist:other, station', negative='', characters=[role])
+        del reply['extracted_cast']
+        reply.update(frame, subtext='多余小注', characters=[dict(role, center=dict(x=.3, y=.5))])
+        plan = dict(positive=frame['positive'], negative='', panels=[
+            dict(frame, description='奔向站台', text='等一下！', subtext='心中所想')])
+        with patch.object(self.api._ai, '_complete', side_effect=copy.deepcopy([reply, plan])):
+            filled = self.api.ai_fill_manga_panel(selection, context, None)
+            planned = self.api.ai_plan_manga(selection, dict(language='dual', panels=[{}], cast_bible=cast), None)
+        panel, = planned['panels']
+        self.assertEqual(filled['subtext'], '')
+        self.assertEqual(panel['subtext'], '')
+        request = build_request(dict(DEFAULT, **frame, cast_bible=cast))
+        params = request['parameters']
+        caption, = params['v4_prompt']['caption']['char_captions']
+        for source, positive, negative, tags in (
+                ('fill', filled['positive'], filled['negative'], filled['characters'][0]['positive']),
+                ('plan', planned['positive'], planned['negative'], panel['characters'][0]['positive']),
+                ('generate', request['input'], params['negative_prompt'], caption['char_caption'])):
+            with self.subTest(source=source):
+                self.assertEqual(positive.count('1.4::artist:sample::'), 1)
+                self.assertIn('manga', positive)
+                self.assertNotIn('artist:other', positive)
+                self.assertIn('watermark', negative)
+                self.assertIn('1.3::silver hair::', tags)
+                self.assertIn('green eyes', tags)
+                self.assertNotRegex(tags, 'black hair|blue eyes')
+                self.assertIn('running', tags)
+                self.assertEqual(('red coat' in tags, 'white dress' in tags),
+                                 (page_lock and actor_lock, not (page_lock and actor_lock)))
+
+    def test_manga_free_outfit_keeps_locked_style_and_identity(self):
+        for page, actor in [(False, True), (True, False)]:
+            with self.subTest(page=page, actor=actor):
+                self._check_manga_locks(page, actor)
+
+    def test_manga_all_three_locks_replace_conflicting_tags(self):
+        self._check_manga_locks(True, True)
+
+    def test_ai_fill_manga_panel_text_only_keeps_png_roles_centers_and_cast(self):
+        snapshot = draft_from_metadata(dict(Comment=self.comment), (256, 320))
+        snapshot['characters'][0]['centers'].append(dict(x=.4, y=.7))
+        iid = self.api._store.archive(self.data, '参考', snapshot)
+        selection, context, reply = self._manga_fill_case(iid, 'text', False)
+        context['filled_panels'][0]['dialogue'] = '等等！'
+        actor = dict(name='角色 1', positive='black hair, red coat', negative='hat')
+        context['cast_bible'] = dict(unified_style='ink lines', unified_negative='watermark',
+                                     actors=[actor], consistency_lock=True)
+        del reply['extracted_cast']
+        reply['characters'] = [dict(actor, positive='running', center=dict(x=.2, y=.5))]
+        with patch.object(self.api, '_gallery_image_path') as pixels, \
+                patch.object(self.api._ai, '_complete', return_value=reply) as complete:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        pixels.assert_not_called()
+        complete.assert_called_once()
+        message, = complete.call_args.args[3]
+        self.assertEqual(message['attachments'], [])
+        data = json.loads(message['content'])
+        self.assertEqual(data['visual_indices'], [])
+        self.assertEqual(data['cast_bible'], context['cast_bible'])
+        cell, = data['filled_panels']
+        self.assertEqual((cell['positive'], cell['negative'], cell['dialogue']), ('watercolor, garden', 'blurry, text', '等等！'))
+        self.assertEqual([{k: c[k] for k in ('name', 'positive', 'negative', 'centers')} for c in cell['characters']],
+                         snapshot['characters'])
+        self.assertEqual(result['vision_mode'], 'text_only')
+        self.assertFalse(result.get('notice'))
+        self.assertIn('ink lines', result['positive'])
+        self.assertIn('red coat', result['characters'][0]['positive'])
+
+    def test_ai_fill_manga_panel_deepseek_bare_image_returns_notice(self):
+        iid = self.api._store.archive(fixture(False)[0], '无提示词')
+        selection, context, reply = self._manga_fill_case(iid, 'deepseek-chat', None)
+        with patch.object(self.api._ai, '_complete', return_value=reply) as complete:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        complete.assert_called_once()
+        self.assertEqual(complete.call_args.args[3][0]['attachments'], [])
+        self.assertEqual((result['vision_mode'], result['dialogue']), ('text_only', '赶上了！'))
+        self.assertRegex(result['notice'], '提示词|元数据')
+
+    def test_ai_fill_manga_panel_retries_vision_400_once_without_images(self):
+        iid = self.api._store.archive(self.data, '参考')
+        selection, context, reply = self._manga_fill_case(iid, 'vision', True)
+        with patch.object(self.api._ai, '_complete', side_effect=[ValueError('HTTP 400: Bad Request'), reply]) as complete:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        first, retry = [call.args[3][0] for call in complete.call_args_list]
+        self.assertEqual(len(first['attachments']), 1)
+        self.assertEqual(retry['attachments'], [])
+        before, after = json.loads(first['content']), json.loads(retry['content'])
+        self.assertEqual((before['visual_indices'], after['visual_indices']), ([0], []))
+        self.assertEqual(before['filled_panels'], after['filled_panels'])
+        self.assertEqual(result['vision_mode'], 'text_only')
+        with patch.object(self.api._ai, '_complete', side_effect=ValueError('HTTP 401')) as failed:
+            with self.assertRaisesRegex(ValueError, '401'):
+                self.api.ai_fill_manga_panel(selection, context, None)
+        failed.assert_called_once()
+
+    def test_ai_fill_manga_panel_vision_rejection_with_caption_needs_no_notice(self):
+        iid = self.api._store.archive(fixture(False)[0], '无提示词')
+        selection, context, reply = self._manga_fill_case(iid, 'vision', True)
+        context['filled_panels'][0]['summary'] = '少女穿着红外套在站台等车'
+        with patch.object(self.api._ai, '_request', side_effect=[ValueError('当前模型不支持图片'), json.dumps(reply)]) as wire:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        self.assertEqual(wire.call_count, 2)
+        text, = wire.call_args.args[2]['messages'][-1]['content']
+        self.assertEqual(text['type'], 'text')
+        self.assertIn('红外套', text['text'])
+        self.assertEqual(result['vision_mode'], 'text_only')
+        self.assertFalse(result.get('notice'))
+
+    def test_ai_fill_manga_panel_text_model_restores_weighted_cast_and_clamps_center(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        api = self.api
+        api._ai.config['profiles'] = [dict(id='text', provider='compatible', base_url='https://offline.invalid')]
+        api._ai.models['text'] = [dict(id='chat', image_input=False)]
+        selection = dict(pid='text', model='chat', reasoning={})
+        settings = dict(DEFAULT_SEND_FILTER, enabled=True, scene_positive='artist:hidden',
+                        character_positive='silver hair', character_negative='glasses')
+        locked = dict(name='乘客甲', positive='1.3::silver hair::, green eyes', negative='{glasses}')
+        context = dict(story='', reading_order='ltr', total_panels=4, target_index=1, empty_indices=[1, 2, 3],
+                       target_size=dict(width=768, height=1024, aspect='portrait'), manga_style='original',
+                       clean_bubbles=True, cast_bible=dict(unified_style='1.4::artist:hidden::, manga',
+                       unified_negative='watermark', actors=[locked], consistency_lock=True),
+                       filled_panels=[dict(index=0, positive='station', summary='乘客甲出发', dialogue='silver hair')])
+        role = dict(name='角色 1', positive='blue eyes, looking up', negative='', center=dict(x=.7, y=.3))
+        reply = dict(summary='镜头推近，少女抬头望向站台上的时钟', positive='close-up', negative='text',
+                     characters=[role], dialogue='', bubble_kind='thought')
+        with patch.object(api._ai, '_complete', return_value=copy.deepcopy(reply)) as complete:
+            result = api.ai_fill_manga_panel(selection, context, settings)
+            message, = complete.call_args.args[3]
+            self.assertEqual(message['attachments'], [])
+            self.assertNotRegex(message['content'], '乘客甲|artist:hidden|silver hair|glasses')
+            self.assertIn('角色 1', message['content'])
+            self.assertEqual(result['positive'].count('1.4::artist:hidden::'), 1)
+            self.assertIn('watermark', result['negative'])
+            character, = result['characters']
+            self.assertEqual((character['name'], character['negative']), ('乘客甲', '{glasses}'))
+            self.assertIn('1.3::silver hair::', character['positive'])
+            self.assertIn('green eyes', character['positive'])
+            self.assertNotIn('blue eyes', character['positive'])
+            self.assertEqual(result['dialogue'], '')
+            role['center']['x'] = 2
+            complete.return_value = reply
+            clipped = api.ai_fill_manga_panel(selection, context, settings)
+            self.assertEqual(clipped['characters'][0]['center'], dict(x=.92, y=.3))
+            self.assertEqual(role['center']['x'], 2)
+            role['center']['y'] = 'unknown'
+            with self.assertRaisesRegex(ValueError, '站位'):
+                api.ai_fill_manga_panel(selection, context, settings)
+
+    def test_manga_plan_normalizes_relay_dialects_and_keeps_cast_tags_local(self):
+        selection, _, _ = self._manga_fill_case(None, 'text', False)
+        source = dict(positive='1.4::artist:sample::, manga', negative='watermark', characters=[
+            dict(name='乘客甲', positive='silver hair, green eyes, 1.2::santa dress, bell necklace::', negative=''),
+            dict(name='乘客乙', positive='black hair, blue eyes, black suit', negative='')])
+        context = dict(language='zh', source_prompt=source, panels=[{}, dict(user_dialogue='  等等！ ')])
+        first = dict(index=1, shot='wide', scene='两人会面', image_prompt='1girl, 1boy, red coat, blue hair, station',
+                     roles=[dict(name='乘客甲', prompt='blue eyes, black suit, waving', centers=[dict(x=-1, y=2)]),
+                            dict(name='乘客乙', prompt='silver hair, red coat, smiling', neg='hat')])
+        reply = dict(result=dict(manga_plan=dict(style='artist:other, red coat, silver hair, station', title='车站',
+                         frames=[first, dict(caption='告别', prompt='close-up', speech='改写', bubble_kind='yell'),
+                                 dict(prompt='extra')])))
+        with patch.object(self.api._ai, '_complete', return_value=reply) as call:
+            page = self.api.ai_plan_manga(selection, context, None)
+        call.assert_called_once()
+        a, b = page['panels']
+        self.assertEqual((a['description'], a['text'], a['subtext']), ('两人会面', '', ''))
+        self.assertEqual((b['text'], b['bubble_kind']), ('  等等！ ', 'spiky'))
+        self.assertEqual(page['positive'], source['positive'] + ', station')
+        self.assertEqual(a['positive'], source['positive'] + ', 1girl, 1boy, station')
+        self.assertNotIn('shot', a)
+        lead, guest = a['characters']
+        self.assertEqual(lead['positive'], source['characters'][0]['positive'] + ', waving')
+        self.assertEqual(guest['positive'], source['characters'][1]['positive'] + ', smiling')
+        self.assertEqual([lead['center'], guest['center']], [dict(x=.08, y=.92), dict(x=.75, y=.5)])
+
+    def test_manga_v5_repeated_actor_keeps_shot_centers_counts_and_per_shot_outfit(self):
+        hero = dict(name='乘客甲', identity_tags='silver hair', outfit_tags='1.2::red coat::', lock_outfit=True)
+        cast = dict(unified_style='1.4::artist:sample::', actors=[hero, dict(hero, lock_outfit=False)])
+        shots = [dict(name='乘客甲', positive='running, blue coat', negative='', centers=[dict(x=.75, y=.25)]),
+                 dict(name='乘客甲', positive='blue coat, smiling', negative='',
+                      centers=[dict(x=.25, y=.25), dict(x=.75, y=.75)])]
+        prompts = 'panel 1 (top-right): station, 1girl, panel 2 (top-left): home, 1girl'
+        draft = dict(DEFAULT, model='nai-diffusion-5-full', use_coords=True, cast_bible=cast,
+                     positive=prompts + ', red coat', negative='', characters=shots)
+        request = build_request(draft)
+        self.assertEqual(request['input'], cast['unified_style'] + ', ' + prompts)
+        for side in ('v4_prompt', 'v4_negative_prompt'):
+            caption = request['parameters'][side]
+            self.assertTrue(caption['use_coords'])
+            self.assertEqual([c['centers'] for c in caption['caption']['char_captions']], [c['centers'] for c in shots])
+        a, b = request['parameters']['v4_prompt']['caption']['char_captions']
+        self.assertEqual(a['char_caption'], 'silver hair, 1.2::red coat::, running')
+        self.assertEqual(b['char_caption'], 'silver hair, blue coat, smiling')
+        # When no locks are active in the first shot, the second shot still
+        # belongs to the second caption, even though both actors have the same name.
+        cast.update(lock_identity=False, actors=list(reversed(cast['actors'])))
+        original = copy.deepcopy(draft)
+        request = build_request(draft)
+        a, b = request['parameters']['v4_prompt']['caption']['char_captions']
+        self.assertEqual(a['char_caption'], 'running, blue coat')
+        self.assertEqual(b['char_caption'], '1.2::red coat::, smiling')
+        self.assertEqual(draft, original)
+        self.assertNotIn('__manga_shot_', json.dumps(request))
+
+    def test_manga_plan_retries_once_and_retains_short_replies_and_original_slots(self):
+        selection, _, _ = self._manga_fill_case(None, 'text', False)
+        context = dict(language='zh', panels=[{}, dict(user_description=' 手写 ', user_dialogue=' 停！ ', positive='rain')])
+        one = [dict(desc='开门', prompt='opening door')]
+        with patch.object(self.api._ai, '_complete', side_effect=[dict(data=one), dict(reason='oops')]) as call:
+            short = self.api.ai_plan_manga(selection, context, None)
+        self.assertEqual(call.call_count, 2)
+        self.assertIn('恰好 2 格', call.call_args.args[2])
+        self.assertIn('第 2 格', short['notice'])
+        a, b = short['panels']
+        self.assertEqual((a['description'], a['positive']), ('开门', 'opening door'))
+        self.assertTrue(b['missing'])
+        self.assertEqual((b['description'], b['text'], b['positive']), (' 手写 ', ' 停！ ', 'rain'))
+        with patch.object(self.api._ai, '_request', side_effect=['not json', json.dumps(one + [dict(prompt='rain')])]) as wire:
+            fixed = self.api.ai_plan_manga(selection, context, None)
+        self.assertEqual(wire.call_count, 2)
+        self.assertNotIn('notice', fixed)
+        self.assertEqual(fixed['panels'][1]['text'], ' 停！ ')
+        with patch.object(self.api._ai, '_complete', return_value={}) as empty:
+            with self.assertRaisesRegex(ValueError, '重试一次'):
+                self.api.ai_plan_manga(selection, context, None)
+        self.assertEqual(empty.call_count, 2)
+
+    def test_manga_fill_normalizes_wrapped_silent_panel_without_extract(self):
+        selection, context, _ = self._manga_fill_case(None, 'text', False)
+        panel = dict(notes='ignore', image_prompt='station', neg='road', caption='车站', bubble_kind='soft',
+                     actors=[dict(name='乘客甲', prompt='green eyes')])
+        with patch.object(self.api._ai, '_complete', return_value=dict(data=dict(result=panel))) as call:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        call.assert_called_once()
+        self.assertEqual((result['summary'], result['dialogue'], result['bubble_kind']), ('车站', '', 'whisper'))
+        self.assertEqual(result['characters'], [dict(name='乘客甲', positive='green eyes',
+                                                    negative='', center=dict(x=.5, y=.5))])
+        self.assertIn('road', result['negative'])
+        self.assertNotIn('notes', result)
+
+    def test_manga_festive_outfit_preserves_groups_without_actions(self):
+        from workflow_core import align_manga_frame, manga_cast
+        clothes = ('1.2::red velvet santa dress, santa hat::, white fur trim, fur-trimmed heels, '
+                   'bell necklace, wool socks, holly hair ornament, ribbon-trimmed gloves, '
+                   'gold-trimmed cape, formal dress, evening gown, knitted jacket, high-waisted skirt, '
+                   'wearing a santa dress with white fur trim, dressed in a red velvet santa dress')
+        prompt = 'silver hair, green eyes, ' + clothes + ', holding a hat, smiling, hand in hair, city lights'
+        self.assertEqual(split_cast_tags(prompt), ('silver hair, green eyes', clothes))
+        cast = manga_cast({}, dict(positive=prompt, negative='', characters=[]))
+        role = dict(name='角色 1', positive='blue hair, blue dress, waving', negative='')
+        frame = dict(positive='black boots, station', negative='', characters=[role])
+        align_manga_frame(frame, cast)
+        self.assertEqual(frame['positive'], 'station')
+        self.assertEqual(role['positive'], 'silver hair, green eyes, ' + clothes + ', waving')
+
+    def test_manga_plan_preserves_source_script_and_new_character(self):
+        selection, _, _ = self._manga_fill_case(None, 'deepseek-chat', False)
+        style = ('1.4::artist:example, by sample::, -3::artist collaboration::, best quality, '
+                 'fine lineart, soft shading, cinematic lighting, warm tones, paper texture')
+        hero = dict(name='乘客甲', positive='silver hair, green eyes, 1.2::santa dress, bell necklace::', negative='')
+        source = dict(positive=style + ', station', negative='1.1::blurry, watermark::', characters=[hero])
+        script = dict(user_description='  乘客甲在站台接过车票  ', user_dialogue=' 等等，我有票！ ')
+        context = dict(language='zh', story='售票员递给乘客甲车票', source_prompt=source, cast_bible={},
+                       panels=[dict(positive=source['positive'], negative=source['negative'], has_image=True),
+                               dict(script, has_image=False)])
+        cell = dict(positive='artist:other, close-up, “另编台词”', negative='', description='改写画面',
+                    text='另编台词', subtext='错误小注', characters=[
+                        dict(name='乘客甲', positive='black hair, blue dress, smiling', negative='', center=dict(x=.3, y=.5)),
+                        dict(name='售票员', positive='brown hair, suit', negative='', center=dict(x=.7, y=.5))])
+        reply = dict(positive='artist:other', negative='', panels=[copy.deepcopy(cell), cell])
+        with patch.object(self.api._ai, '_complete', return_value=reply) as complete:
+            result = self.api.ai_plan_manga(selection, context, None)
+        message, = complete.call_args.args[3]
+        sent = json.loads(message['content'])
+        self.assertEqual((message['attachments'], sent['source_prompt'], sent['story']), ([], source, context['story']))
+        self.assertTrue(sent['panels'][0]['has_image'])
+        self.assertEqual(sent['cast_bible']['unified_style'], style)
+        first, second = result['panels']
+        self.assertEqual((first['positive'], first['negative']), (source['positive'], source['negative']))
+        self.assertEqual((second['description'], second['text'], second['subtext']),
+                         (script['user_description'], script['user_dialogue'], ''))
+        self.assertEqual((second['positive'], second['negative']), (style + ', close-up', source['negative']))
+        lead, extra = second['characters']
+        self.assertEqual(lead['positive'], hero['positive'] + ', smiling')
+        self.assertEqual(extra['name'], '售票员')
+        self.assertLess(lead['center']['x'], extra['center']['x'])
+
+    def test_manga_fill_filters_source_and_keeps_handwritten_lines(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        selection, context, reply = self._manga_fill_case(None, 'text', False)
+        role = dict(name='乘客甲', positive='green eyes, 1.2::santa dress, bell necklace::', negative='glasses',
+                    core_id='private-id')
+        context.update(source_prompt=dict(positive='artist:hidden, manga', negative='blurry', characters=[role]),
+                       target_description='  乘客甲回头  ', target_dialogue=' 这是我的台词！ ',
+                       target_positive='bell necklace, looking back', target_hint='乘客甲 / bell necklace / looking back')
+        settings = dict(DEFAULT_SEND_FILTER, enabled=True, scene_positive='artist:hidden',
+                        character_positive='bell necklace', character_negative='glasses')
+        del reply['extracted_cast']
+        reply.update(dialogue='另写对白', characters=[dict(name='角色 1', positive='blue dress, looking back',
+                                                        negative='', center=dict(x=.3, y=.5))])
+        original = copy.deepcopy(context)
+        with patch.object(self.api._ai, '_complete', return_value=reply) as complete:
+            result = self.api.ai_fill_manga_panel(selection, context, settings)
+        message, = complete.call_args.args[3]
+        self.assertNotRegex(message['content'], '乘客甲|artist:hidden|bell necklace|glasses|private-id')
+        sent = json.loads(message['content'])
+        self.assertEqual(sent['source_prompt']['positive'], 'manga')
+        self.assertEqual(sent['target_positive'], 'looking back')
+        self.assertIn('角色 1', sent['target_description'])
+        self.assertEqual((result['summary'], result['dialogue'], result['subtext']),
+                         (original['target_description'], original['target_dialogue'], ''))
+        self.assertIn('1.2::santa dress, bell necklace::', result['characters'][0]['positive'])
+        self.assertEqual(context, original)
+
+    def test_manga_plan_vision_retry_and_panel_only_costume_change(self):
+        selection, _, _ = self._manga_fill_case(None, 'vision', True)
+        ids = [self.api._store.archive(fixture(False, size=size)[0], '参考') for size in [(960, 480), (480, 960)]]
+        actor = dict(name='乘客甲', positive='green eyes, santa dress', negative='')
+        context = dict(language='zh', source_image_id=ids[0], story='第1格不换装。第2格乘客甲换上蓝色礼服。第3格回家。',
+                       source_prompt=dict(positive='manga', negative='', characters=[actor]),
+                       panels=[dict(image_id=ids[0]), {}, dict(image_id=ids[1])])
+        cell = dict(positive='close-up', negative='', description='回头', text='', subtext='',
+                    characters=[dict(actor, positive='blue dress, waving', center=dict(x=.5, y=.5))])
+        reply = dict(positive='manga', negative='', panels=[copy.deepcopy(cell) for _ in range(3)])
+        with patch.object(self.api._ai, '_complete', side_effect=[ValueError('HTTP 400'), reply]) as complete:
+            result = self.api.ai_plan_manga(selection, context, None)
+        first, retry = [c.args[3][0] for c in complete.call_args_list]
+        self.assertEqual((len(first['attachments']), retry['attachments']), (2, []))
+        self.assertNotRegex(first['content'], '|'.join(ids))
+        self.assertEqual(json.loads(first['content'])['visual_indices'], [0, 2])
+        self.assertEqual(json.loads(retry['content'])['source_prompt'], context['source_prompt'])
+        self.assertEqual([c.get('outfit_changes', []) for c in result['panels']], [[], ['乘客甲'], []])
+        self.assertEqual([c['characters'][0]['positive'] for c in result['panels']],
+                         ['green eyes, santa dress, waving', 'green eyes, blue dress, waving',
+                          'green eyes, santa dress, waving'])
+
+    def test_manga_plan_continues_last_page_with_filtered_visual_reference(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        base, last = [self.api._store.archive(fixture(True, size=size)[0], '参考')
+                      for size in [(480, 960), (960, 480)]]
+        selection, _, _ = self._manga_fill_case(None, 'vision', True)
+        self.api.save_workspace_send_filter('image:' + last, dict(enabled=True, scene_positive='garden',
+            scene_negative='', character_positive='red coat', character_negative=''))
+        previous = dict(page_number=1, story='追赶末班车', summary='走进站台',
+                        last_panel=dict(image_id=last, summary='车门即将关闭', dialogue='等等！', positive='rain, garden'))
+        context = dict(language='zh', story='', panels=[{}], source_image_id=base, cast_bible={},
+                       prev_page_context=previous)
+        original = copy.deepcopy(context)
+        cell = dict(description='车门打开', positive='open door', negative='', text='上车吧', subtext='', characters=[])
+        with patch.object(self.api._ai, '_complete', return_value=dict(positive='', negative='', panels=[cell])) as call:
+            result = self.api.ai_plan_manga(selection, context, dict(DEFAULT_SEND_FILTER, enabled=True))
+        message, = call.call_args.args[3]
+        self.assertEqual(len(message['attachments']), 2)
+        self.assertNotRegex(message['content'], 'garden|red coat|image_id|' + base + '|' + last)
+        sent = json.loads(message['content'])
+        self.assertEqual(sent['visual_indices'], [-1, -2])
+        end = sent['prev_page_context']['last_panel']
+        self.assertEqual((end['positive'], end['dialogue'], end['png_metadata']['positive']),
+                         ('rain', '等等！', 'watercolor'))
+        self.assertEqual(result['panels'][0]['description'], '车门打开')
+        self.assertEqual(context, original)
+
+    def test_manga_fill_previous_page_text_without_forced_locks(self):
+        iid = self.api._store.archive(fixture(True)[0], '上一页')
+        selection, context, reply = self._manga_fill_case(None, 'deepseek-chat', False)
+        actor = dict(name='乘客甲', positive='silver hair, red coat', negative='')
+        context.update(story='', target_index=0, target_description='窗边看雨', empty_indices=[0, 1],
+                       filled_panels=[], source_prompt=dict(positive='watercolor', negative='blurry', characters=[actor]),
+                       cast_bible=dict(lock_style=False, lock_identity=False, lock_outfit=False, actors=[actor]),
+                       prev_page_context=dict(page_number=2, story='登上末班车',
+                                              last_panel=dict(summary='找到座位', dialogue='到了', image_id=iid)))
+        del reply['extracted_cast']
+        reply.update(positive='oil painting, rainy window', characters=[
+            dict(name='乘客甲', positive='black hair, blue dress', negative='', center=dict(x=.4, y=.5))])
+        with patch.object(self.api, '_gallery_image_path') as pixels, \
+                patch.object(self.api._ai, '_complete', return_value=reply) as call:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        pixels.assert_not_called()
+        message, = call.call_args.args[3]
+        sent = json.loads(message['content'])
+        self.assertEqual((message['attachments'], sent['visual_indices']), ([], []))
+        self.assertEqual(sent['prev_page_context']['last_panel']['positive'], 'watercolor, garden')
+        self.assertEqual(sent['prev_page_context']['story'], '登上末班车')
+        self.assertNotIn(iid, message['content'])
+        self.assertEqual((sent['cast_bible']['unified_style'], sent['cast_bible']['actors'][0]['positive']), ('', ''))
+        self.assertEqual((result['summary'], result['positive']), ('窗边看雨', 'oil painting, rainy window'))
+        self.assertEqual(result['characters'][0]['positive'], 'black hair, blue dress')
+
+    def test_manga_book_reopen_isolation_and_numbered_export(self):
+        import sys
+        from tempfile import TemporaryDirectory
+        iid = self.api._store.archive(self.data, '封面')
+        page = dict(trees=[{}], slots=[dict(id=iid)], bubbles=[], story='出发')
+        key = 'stage:' + iid
+        book = dict(page, stageKey=key, bookIndex=1, story='抵达', slots=[dict(id=None)],
+                    bookPages=[page, None], consistency=dict(seedMode='same', reference='off', uniform=True))
+        self.api.save_manga_project(key, book)
+        other = Api(self.root)
+        entry, = other.manga_books()
+        self.assertEqual((entry['book_key'], entry['image_id'], entry['count']), (key, iid, 2))
+        self.assertEqual(other.manga_project(key), book)
+        self.assertIsNone(other.manga_project('stage:unrelated'))
+        with TemporaryDirectory() as path, patch.dict(sys.modules, webview=Mock()):
+            other._window = Mock()
+            other._window.create_file_dialog.return_value = [path]
+            export = other.begin_manga_export(2)
+            token, folder = export['token'], Path(export['folder'])
+            image = 'data:image/png;base64,' + base64.b64encode(self.data).decode()
+            for i in (1, 2):
+                other.export_manga_page(token, i, image)
+            other.end_manga_export(token)
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['001.png', '002.png'])
+            self.assertEqual((folder / '002.png').read_bytes(), self.data)
+            with self.assertRaises(ValueError):
+                other.export_manga_page(token, 1, image)
 
     def test_save_composed_image_rejects_bad_inputs_before_archiving(self):
         import struct
@@ -2809,8 +3424,8 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(restarted.bootstrap()['draft'], original)
 
     def test_director_budget_survives_new_webview_origin(self):
-        self.assertEqual(VERSION, '2.0.145')
-        self.assertEqual(PUBLIC_VERSION, '2.0.145-public.1')
+        self.assertEqual(VERSION, '2.0.152')
+        self.assertEqual(PUBLIC_VERSION, '2.0.152-public.1')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.assertEqual(self.api.save_director_budget_mode('original'), 'original')
         with self.assertRaisesRegex(ValueError, '档位'):
@@ -2822,10 +3437,315 @@ class AppTests(OfflinePromptTests):
 
     def test_chat_dock_survives_new_webview_origin(self):
         self.api.save_chat_dock('chatQuickToggle', 88)
-        for drawer, height in [('', 47), ('', 241), ('unknown', 48)]:
+        self.assertEqual(Api(self.root).bootstrap()['chat_dock']['height'], 88)
+        self.api.save_chat_dock('chatQuickToggle', 460)
+        for drawer, height in [('', 47), ('', 461), ('unknown', 48)]:
             with self.assertRaisesRegex(ValueError, '底坞'):
                 self.api.save_chat_dock(drawer, height)
-        self.assertEqual(Api(self.root).bootstrap()['chat_dock'], dict(drawer='chatQuickToggle', height=88))
+        self.assertEqual(Api(self.root).bootstrap()['chat_dock'], dict(drawer='chatQuickToggle', height=460))
+
+    def test_theme_and_notifications_survive_new_webview_origin(self):
+        self.assertEqual(self.api.bootstrap()['theme'], 'light')
+        self.assertEqual(self.api.save_theme('dark'), 'dark')
+        self.api.save_task_notify(True, False)
+        with self.assertRaises(ValueError):
+            self.api.save_theme('other')
+        with self.assertRaises(ValueError):
+            self.api.save_task_notify(True, 'yes')
+        state = Api(self.root).bootstrap()
+        self.assertEqual(state['theme'], 'dark')
+        self.assertEqual(state['task_notify'], {'enabled': True, 'sound': False})
+
+    def test_manga_audit_filters_both_pictures_and_preserves_guest_on_partial_fix(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        anchor, candidate = [self.api._store.archive(fixture(True, size=size)[0], '测试图片')
+                             for size in [(960, 480), (480, 960)]]
+        selection, _, _ = self._manga_fill_case(None, 'vision', True)
+        self.api.save_workspace_send_filter('image:' + anchor, dict(enabled=True, scene_positive='garden',
+            scene_negative='', character_positive='red coat', character_negative=''))
+        self.api.save_workspace_send_filter('image:' + candidate, dict(enabled=True, scene_positive='secret',
+            scene_negative='', character_positive='', character_negative=''))
+        actor = dict(name='乘客甲', identity_tags='black hair', outfit_tags='1.2::red coat::')
+        guest = dict(name='旅人', positive='green jacket', negative='')
+        context = dict(anchor_image_id=anchor, candidate_image_id=candidate, positive='secret, night', negative='text',
+                       characters=[dict(name='乘客甲', positive='blue hair', negative=''), guest, dict(guest)],
+                       cast_bible=dict(unified_style='watercolor', actors=[actor]), target_dialogue='等等我！')
+        original = copy.deepcopy(context)
+        reply = dict(result=dict(score='68分', issues='外套颜色不符', fixed_positive='night, 等等我！',
+                                 fixed_characters=[dict(name='角色 1', prompt='blue hair, smiling')]))
+        with patch.object(self.api._ai, '_complete', return_value=reply) as call:
+            result = self.api.ai_audit_manga_panel(selection, context, dict(DEFAULT_SEND_FILTER, enabled=True))
+        message, = call.call_args.args[3]
+        self.assertNotRegex(message['content'], 'secret|garden|red coat|乘客甲|测试图片|' + anchor + '|' + candidate)
+        self.assertEqual(json.loads(message['content'])['visual_indices'], [0, 1])
+        self.assertEqual(len(message['attachments']), 2)
+        self.assertEqual((result['pass'], result['score'], result['vision_mode']), (False, 68, 'vision'))
+        self.assertIn('secret', result['fixed_positive'])
+        self.assertNotIn('等等我！', result['fixed_positive'])
+        first, second = result['fixed_characters']
+        self.assertEqual((first['name'], first['positive']), ('乘客甲', 'black hair, 1.2::red coat::, smiling'))
+        self.assertEqual((second['name'], second['positive']), ('旅人', 'green jacket'))
+        self.assertEqual(context, original)
+
+    def test_manga_audit_400_or_no_vision_checks_words_locally_without_retry(self):
+        anchor, candidate = [self.api._store.archive(fixture(False, color=color)[0], '测试')
+                             for color in ('#000000', '#ffffff')]
+        selection, _, _ = self._manga_fill_case(None, 'vision', True)
+        actor = dict(name='乘客甲', identity_tags='black hair', outfit_tags='red coat')
+        context = dict(anchor_image_id=anchor, candidate_image_id=candidate,
+                       characters=[dict(name='乘客甲', positive='black hair, blue dress', negative='')],
+                       cast_bible=dict(actors=[actor]))
+        with patch.object(self.api._ai, '_complete', side_effect=ValueError('HTTP 400')) as call:
+            result = self.api.ai_audit_manga_panel(selection, context, None)
+        call.assert_called_once()
+        self.assertEqual((result['pass'], result['vision_mode']), (False, 'text_only'))
+        self.assertEqual(result['fixed_characters'][0]['positive'], 'black hair, red coat')
+        text_selection, _, _ = self._manga_fill_case(None, 'text-only', False)
+        with patch.object(self.api._ai, '_complete') as call:
+            for unlocked in (dict(context, target_description='乘客甲换上蓝裙'),
+                             dict(context, cast_bible=dict(actors=[actor], lock_outfit=False)),
+                             dict(context, cast_bible=dict(actors=[dict(actor, lock_outfit=False)]))):
+                result = self.api.ai_audit_manga_panel(text_selection, unlocked, None)
+                self.assertTrue(result['pass'])
+                self.assertIn('blue dress', result['fixed_characters'][0]['positive'])
+            local = self.api.ai_audit_manga_panel(selection, dict(context, anchor_image_id=''), None)
+            self.assertEqual((local['pass'], local['vision_mode']), (False, 'text_only'))
+            conflict = dict(context, positive='train, text',
+                            characters=[dict(name='乘客甲', positive='black hair, blue hair, red coat')])
+            result = self.api.ai_audit_manga_panel(text_selection, conflict, None)
+            self.assertEqual((result['score'], result['fixed_positive']), (50, 'train'))
+            self.assertNotIn('blue hair', result['fixed_characters'][0]['positive'])
+        call.assert_not_called()
+
+    def test_manga_director_persists_validates_and_clears_only_its_own_key(self):
+        from assistant_settings import DEFAULT_MANGA_DIRECTOR_INSTRUCTIONS as default, MANGA_DIRECTOR_KEY
+        api = self.api
+        original = api.ai_instructions()
+        preset = dict(text=default, default=default, customized=False)
+        self.assertEqual(api.manga_director_instructions(), preset)
+        saved = api.save_manga_director_instructions('  保持冷光\r\n远景开场  ')
+        self.assertEqual(saved, dict(text='保持冷光\n远景开场', default=default, customized=True))
+        reopened = Api(self.root)
+        self.assertEqual(reopened.manga_director_instructions(), saved)
+        for invalid in (None, '甲' * 8001):
+            with self.assertRaises(ValueError):
+                api.save_manga_director_instructions(invalid)
+        self.assertEqual(api.manga_director_instructions(), saved)
+        for reset in (' \n', default):
+            self.assertTrue(api.save_manga_director_instructions('甲' * 8000)['customized'])
+            self.assertEqual(api.save_manga_director_instructions(reset), preset)
+            self.assertIsNone(api._store.get(MANGA_DIRECTOR_KEY, None))
+            self.assertEqual(reopened.manga_director_instructions(), preset)
+        self.assertEqual(api.ai_instructions(), original)
+
+    def test_manga_director_live_system_prompt_for_plan_fill_and_visual_audit(self):
+        api = self.api
+        iid = api._store.archive(self.data, '角色锚点')
+        selection, fill, panel = self._manga_fill_case(iid, 'vision', True)
+        plan = dict(language='zh', story='追赶末班车', panels=[{}])
+        audit = dict(anchor_image_id=iid, candidate_image_id=iid)
+        reply = dict(panels=[dict(prompt='station')])
+        custom = '转场时保持左侧暖光，人物位置依照轴线。'
+        default = api.save_manga_director_instructions(custom)['default']
+        with patch.object(api._ai, '_complete', side_effect=[reply, panel, dict(score=91), reply]) as call:
+            api.ai_plan_manga(selection, plan, None)
+            api.ai_fill_manga_panel(selection, fill, None)
+            api.ai_audit_manga_panel(selection, audit, None)
+            api.save_manga_director_instructions('')
+            api.ai_plan_manga(selection, plan, None)
+        self.assertEqual([c.args[4]['name'] for c in call.call_args_list],
+                         ['manga_plan', 'manga_panel', 'manga_audit', 'manga_plan'])
+        for c in call.call_args_list[:3]:
+            self.assertEqual(c.args[2].count(custom), 1)
+            self.assertNotIn(default, c.args[2])
+            self.assertNotIn(custom, c.args[3][0]['content'])
+        self.assertEqual(call.call_args.args[2].count(default), 1)
+        self.assertNotIn(custom, call.call_args.args[2])
+
+    def test_manga_anchor_source_separates_and_filters_plan_and_audit(self):
+        from send_filter_settings import DEFAULT_SEND_FILTER
+        api = self.api
+        a, b, c = [api._store.archive(fixture(False, size=s)[0], '测试图片')
+                   for s in [(960, 480), (480, 960), (256, 256)]]
+        selection, _, _ = self._manga_fill_case(b, 'vision', True)
+        api.save_workspace_send_filter('image:' + a, dict(enabled=True, scene_positive='secret',
+            scene_negative='', character_positive='red coat', character_negative=''))
+        settings = dict(DEFAULT_SEND_FILTER, enabled=True, scene_positive='hidden', character_negative='glasses')
+        actor = dict(name='乘客甲', positive='silver hair, 1.2::red coat::', negative='glasses', core_id='private-id')
+        anchor = dict(image_id=a, borrow_style=True, borrow_identity=True, borrow_outfit=True,
+                      positive='watercolor, secret', negative='blurry', characters=[actor])
+        scene = dict(positive='station, hidden', negative='', characters=[])
+        common = dict(anchor_source=anchor, source_image_id=c, story='追赶末班车', cast_bible={})
+        plan = dict(common, language='zh', panels=[dict(image_id=c), dict(scene, image_id=b), {}],
+                    prev_page_context=dict(page_number=1, last_panel=dict(image_id=c)))
+        audit = dict(common, anchor_image_id=c, candidate_image_id=b, **scene)
+        original = copy.deepcopy((plan, audit))
+        reply = dict(panels=[dict(prompt='running') for _ in range(3)])
+        with patch.object(api._ai, '_complete', side_effect=[reply, dict(score=92)]) as complete:
+            result = api.ai_plan_manga(selection, plan, settings)
+            api.ai_audit_manga_panel(selection, audit, settings)
+        planning, checking = complete.call_args_list
+        for call, indices in [(planning, [-1, 1]), (checking, [0, 1])]:
+            msg, = call.args[3]
+            self.assertNotRegex(msg['content'], 'secret|hidden|red coat|glasses|乘客甲|private-id|image_id|' + '|'.join((a, b, c)))
+            sent = json.loads(msg['content'])
+            self.assertEqual(sent['visual_indices'], indices)
+            self.assertEqual(sent['anchor_source']['positive'], 'watercolor')
+            self.assertEqual(sent['anchor_source']['characters'][0]['positive'], 'silver hair')
+            lead, story = msg['attachments']
+            for picture, size in [(lead, (448, 224)), (story, (224, 448))]:
+                with Image.open(io.BytesIO(base64.b64decode(picture['data']))) as image:
+                    self.assertEqual(image.size, size)
+        sent = json.loads(planning.args[3][0]['content'])
+        self.assertEqual(sent['filled_panels'][-1]['positive'], 'station')
+        self.assertEqual(result['panels'][1]['positive'], scene['positive'])
+        self.assertIn('1.2::red coat::', result['panels'][2]['characters'][0]['positive'])
+        self.assertEqual((plan, audit), original)
+
+    def test_manga_anchor_reenacts_target_with_independent_borrow_flags(self):
+        from itertools import product
+        api = self.api
+        a, b, c = [api._store.archive(fixture(False, color=color)[0], '参考')
+                   for color in ('red', 'blue', 'green')]
+        selection, context, reply = self._manga_fill_case(c, 'vision', True)
+        role = dict(name='故事角色乙', positive='black hair, blue dress', negative='')
+        scene = dict(positive='oil painting, station', negative='', characters=[role])
+        context.update(source_image_id=c, source_prompt=scene, empty_indices=[], target_description='回头看车站',
+                       filled_panels=[dict(index=0, image_id=c), dict(scene, index=1, image_id=b)])
+        del reply['extracted_cast']
+        reply.update(scene)
+        for style, identity, outfit in product((False, True), repeat=3):
+            with self.subTest(style=style, identity=identity, outfit=outfit):
+                context['text_only'] = not (style or identity or outfit)
+                context['anchor_source'] = dict(image_id=a, positive='watercolor', negative='blurry',
+                    characters=[dict(role, name='基准主演甲', positive='silver hair, red coat')],
+                    borrow_style=style, borrow_identity=identity, borrow_outfit=outfit)
+                with patch.object(api._ai, '_complete', return_value=copy.deepcopy(reply)) as complete:
+                    result = api.ai_fill_manga_panel(selection, context, None)
+                message, = complete.call_args.args[3]
+                sent = json.loads(message['content'])
+                self.assertEqual(sent['visual_indices'], [] if context['text_only'] else [-1, 1])
+                self.assertEqual(len(message['attachments']), len(sent['visual_indices']))
+                self.assertTrue(sent['reenact'])
+                self.assertEqual((sent['story'], sent['source_prompt']), (context['story'], scene))
+                self.assertEqual(sent['filled_panels'][-1]['positive'], scene['positive'])
+                for key, expected in [('style', style), ('identity', identity), ('outfit', outfit)]:
+                    self.assertIs(sent['anchor_source']['borrow_' + key], expected)
+                    self.assertIs(sent['cast_bible']['lock_' + key], expected)
+                borrowed = json.dumps(sent['anchor_source'], ensure_ascii=False)
+                for term, enabled in [('watercolor', style), ('blurry', style), ('基准主演甲', identity),
+                                      ('silver hair', identity), ('red coat', outfit)]:
+                    self.assertEqual(term in borrowed, enabled, term)
+                self.assertEqual(result['summary'], context['target_description'])
+                self.assertEqual(result['positive'], ('watercolor' if style else 'oil painting') + ', station')
+                actor, = result['characters']
+                self.assertEqual(actor['name'], '基准主演甲' if identity else role['name'])
+                self.assertCountEqual(actor['positive'].split(', '),
+                                      ['silver hair' if identity else 'black hair', 'red coat' if outfit else 'blue dress'])
+
+    def test_manga_cast_keeps_folder_and_unselected_pin_local(self):
+        api = self.api
+        api.create_folder('示例分区')
+        sample = dict(DEFAULT, positive='watercolor, silver hair, red coat', negative='', characters=[])
+        iid = api._store.archive(fixture(False)[0], '测试画稿', snapshot=sample, folder='示例分区')
+        actor, = api.manga_cast_library([iid])['actors']
+        self.assertEqual((actor['name'], actor['folder']), ('角色 1', '示例分区'))
+        selection, context, reply = self._manga_fill_case(None, 'vision', True)
+        pin = dict(image_id=iid, positive='watercolor', negative='', borrow_style=False,
+                   borrow_identity=False, borrow_outfit=True,
+                   characters=[dict(name='参考人物', positive='silver hair, red coat', negative='')])
+        context['anchor_source'] = pin
+        with patch.object(api._ai, '_complete', return_value=reply) as call:
+            api.ai_fill_manga_panel(selection, context, None)
+            message, = call.call_args.args[3]
+            self.assertNotRegex(message['content'], '示例分区|参考人物|watercolor|silver hair')
+            self.assertIn('red coat', message['content'])
+            self.assertEqual(len(message['attachments']), 1)
+            pin['borrow_outfit'] = False
+            api.ai_fill_manga_panel(selection, context, None)
+            message, = call.call_args.args[3]
+            self.assertNotIn('red coat', message['content'])
+            self.assertEqual(message['attachments'], [])
+
+    def test_manga_library_paging_toggle_and_lossless_moves(self):
+        from app import data_url
+        api = self.api
+        start = api.bootstrap('saved')
+        self.assertTrue(start['hide_manga'])
+        self.assertEqual({row['name'] for row in start['folders'] if row.get('virtual')},
+                         {'漫画', '漫画/分镜素材', '漫画/成品页'})
+        self.assertFalse((self.root/'images/漫画').exists())
+        api.create_folder('角色')
+        api.set_archive_folder('角色')
+        root = api._store.archive(self.data, '画稿', folder='角色')
+        other = api._store.archive(fixture(False, color='green')[0], '书店', folder='漫画馆')
+        child = api.save_composed_image(data_url(self.data), '单图加字', '漫画/成品页', root)['id']
+        api._store.archive(fixture(False, color='red')[0], '封面', folder='漫画')
+        first = api.gallery_snapshot('', False, limit=1, hide_manga=True)
+        self.assertEqual((first['total'], first['hasMore']), (2, True))
+        head = [first['images'][0]['id']]
+        rest = api.gallery_more('', False, visible_ids=head, limit=1, hide_manga=True)
+        self.assertEqual(set(head + [rest['images'][0]['id']]), {root, other})
+        self.assertEqual(api.gallery_tail('', False, None, None, None, head, 2, True)['images'], rest['images'])
+        api.set_hide_manga(False)
+        self.assertEqual(api.bootstrap('saved')['gallery_total'], 4)
+        original = api.image(child)
+        png = Path(original['path']).read_bytes()
+        api.move_image(child, '漫画/分镜素材')
+        api.move_image(root, '漫画/成品页')
+        shelf = api.gallery_snapshot('', False, '漫画', hide_manga=True)
+        self.assertEqual(shelf['total'], 3)
+        self.assertEqual(next(f['count'] for f in shelf['folders'] if f['name'] == '漫画'), 3)
+        self.assertEqual([r['id'] for r in api.images('', False, '漫画/分镜素材', hide_manga=True)], [child])
+        clash = self.root/'images/角色'/Path(original['path']).name
+        clash.write_bytes(self.data)
+        moved = api.move_image(child, '角色')
+        self.assertEqual((clash.read_bytes(), Path(moved['path']).read_bytes()), (self.data, png))
+        self.assertEqual(moved['snapshot'], original['snapshot'])
+        self.assertEqual(next(r['parent_id'] for r in api.image_lineages()['images'] if r['id'] == child), root)
+        self.assertEqual({r['id'] for r in api.images('', False, hide_manga=True)}, {child, other})
+        self.assertEqual(api._store.get('archive_folder', None), '角色')
+
+    def test_manga_generation_destinations_do_not_move_an_existing_picture(self):
+        api = self.api
+        api.create_folder('日常')
+        api.set_archive_folder('日常')
+        original = api._store.archive(self.data, '日常', folder='日常')
+        api._token = Mock(return_value='offline')
+        api._request = Mock(return_value=b'offline')
+        api.quote_cost = Mock(return_value=dict(affordable=True, per_image=0))
+        with patch('app.zipfile.ZipFile') as response:
+            archive = response.return_value.__enter__.return_value
+            archive.namelist.return_value = ['result.png']
+            archive.read.return_value = self.data
+            for destination, expected in ((None, '漫画/分镜素材'), (dict(folder='漫画/成品页'), '漫画/成品页')):
+                result = api.generate(dict(DEFAULT, positive='manga', cast_bible={}), destination=destination)
+                image, = result['ids']
+                self.assertNotEqual(image, original)
+                self.assertEqual(api.image(image)['folder'], expected)
+        self.assertEqual(api.image(original)['folder'], '日常')
+        self.assertEqual(api._store.get('archive_folder', None), '日常')
+
+    def test_manga_anchor_defaults_to_style_only_and_follows_script(self):
+        selection, context, reply = self._manga_fill_case(None, 'text', False)
+        actor = dict(name='画格主演', positive='black hair, blue dress', negative='')
+        context.update(source_prompt=dict(positive='indoors', negative='', characters=[actor]),
+                       anchor_source=dict(image_id='external', positive='watercolor, sitting', negative='',
+                                          characters=[dict(actor, name='外挂人物', positive='silver hair, red coat')]),
+                       target_description='站起来怒吼指挥战场')
+        del reply['extracted_cast']
+        reply.update(positive='battlefield', characters=[dict(actor, positive=actor['positive']+', 1.2::shouting::')])
+        with patch.object(self.api._ai, '_complete', return_value=reply) as complete:
+            result = self.api.ai_fill_manga_panel(selection, context, None)
+        sent = json.loads(complete.call_args.args[3][0]['content'])
+        self.assertEqual(sent['anchor_source'], dict(positive='watercolor', negative='', characters=[],
+                                                    borrow_style=True, borrow_identity=False, borrow_outfit=False))
+        self.assertEqual(sent['source_prompt']['characters'], [actor])
+        self.assertIn('1.15::', complete.call_args.args[2])
+        self.assertEqual(result['positive'], 'watercolor, battlefield')
+        lead, = result['characters']
+        self.assertEqual(lead['name'], actor['name'])
+        self.assertEqual(lead['positive'], 'black hair, blue dress, 1.2::shouting::')
 
     def test_manga_layout_survives_new_webview_origin(self):
         self.assertEqual(self.api.bootstrap()['manga_language'], 'dual')
@@ -4716,6 +5636,145 @@ class ImageFileExportTests(unittest.TestCase):
         self.path.unlink()
         with self.assertRaisesRegex(FileNotFoundError, '原图不存在'):
             self.api.copy_image_file(self.iid)
+
+
+class MangaDirectorDetailTests(unittest.TestCase):
+    def test_manga_cinematic_shot_prompts_keep_detailed_plan_and_summary(self):
+        from assistant_settings import DEFAULT_MANGA_DIRECTOR_INSTRUCTIONS
+        temp = TemporaryLibrary()
+        self.addCleanup(temp.cleanup)
+        api = Api(Path(temp.name))
+        shot = '低机位中景，前景雨滴虚化。车站左侧的乘客伸手拉住同伴，眉尖紧蹙，目光落向车门，右后方的红光擦过衣摆。' * 8
+        self.assertEqual(len(shot), 400)
+        plan = dict(language='zh', story='赶末班车', panels=[{}])
+        fill = dict(story=plan['story'], reading_order='rtl', target_index=0, total_panels=1, empty_indices=[0],
+                    target_size=dict(width=768, height=1024), manga_style='mono', clean_bubbles=True,
+                    filled_panels=[], cast_bible={})
+        replies = [(dict(panels=[dict(description=shot)]), False), (dict(summary=shot), False)]
+        with patch.object(api, '_complete_manga', side_effect=replies) as complete:
+            self.assertEqual(api.ai_plan_manga({}, plan, None)['panels'][0]['description'], shot)
+            api.save_manga_director_instructions('用冷色调。')
+            self.assertEqual(api.ai_fill_manga_panel({}, fill, None)['summary'], shot)
+        for instructions in [DEFAULT_MANGA_DIRECTOR_INSTRUCTIONS, *(c.args[3] for c in complete.call_args_list)]:
+            for term in ('45–110', '25–45', 'characters[k].positive', '1.15::', '微表情', '景深'):
+                self.assertIn(term, instructions)
+            self.assertNotIn('15–30', instructions)
+
+
+class MangaBackgroundWriteTests(unittest.TestCase):
+    def test_manga_background_merge_survives_reorder_and_book_switch(self):
+        temp = TemporaryLibrary()
+        self.addCleanup(temp.cleanup)
+        api = Api(Path(temp.name))
+        first = dict(pageId='first', trees=[], slots=[dict(key='stay', id=None),
+                     dict(key='target', id=None, description='保留手写')], bubbles=[])
+        book = dict(pageId='second', bookIndex=0, bookPages=[None, first],
+                    slots=[dict(key='other', id='existing')], trees=[], bubbles=[])
+        api.save_manga_project('book:A', book)
+        api.save_manga_project('book:B', book)
+        source = (Path(__file__).parent / 'ui' / 'manga-studio.js').read_text('utf-8')
+        merge = source[source.index('function mangaJobIndex('):source.index('const mangaBgJobs=')]
+        script = merge + '\nconst book=' + json.dumps(api.manga_project('book:A')) + r""";
+const assert=require('node:assert/strict');
+const job={bookKey:'book:A',pageId:'first',pageIndex:0,mode:'panels',targetSlotKeys:['target']};
+const patch={cells:[{key:'target',id:null,before:{description:''},fields:{id:'new',description:'AI'}}]};
+assert.throws(()=>mergeMangaJobResult('book:B',book,job,patch));
+assert.throws(()=>mergeMangaJobResult('book:A',book,{...job,pageId:'deleted'},patch));
+assert.throws(()=>mergeMangaJobResult('book:A',book,{...job,targetSlotKeys:['gone']},patch));
+mergeMangaJobResult('book:A',book,job,patch);
+assert.throws(()=>mergeMangaJobResult('book:A',book,job,patch));
+console.log(JSON.stringify(book));
+"""
+        for command in (['node', '--check', '-'], ['node', '-']):
+            result = subprocess.run(command, input=script, capture_output=True, encoding='utf-8', timeout=3)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        api.save_manga_project('book:A', json.loads(result.stdout))
+        first['slots'][1]['id'] = 'new'
+        self.assertEqual(api.manga_project('book:A'), book)
+        first['slots'][1]['id'] = None
+        self.assertEqual(api.manga_project('book:B'), book)
+
+
+class MangaPromptModeTests(unittest.TestCase):
+    def test_manga_prompt_detail_mode_for_plan_and_continuation(self):
+        with TemporaryLibrary() as folder:
+            api = Api(Path(folder))
+            story = '左侧车长左手握紧扶栏，右手示意乘客上车。'
+            plan = dict(language='zh', story=story, panels=[{}])
+            fill = dict(story=story, reading_order='ltr', target_index=0, total_panels=1, empty_indices=[0],
+                        target_size=dict(width=768, height=1024), manga_style='mono', clean_bubbles=True,
+                        filled_panels=[], cast_bible={})
+            for mode in ('rich_nl', 'compact'):
+                with self.subTest(mode=mode), patch.object(api, '_complete_manga', side_effect=[
+                        (dict(panels=[dict(description='站台')]), False), (dict(summary='站台'), False)]) as complete:
+                    api.ai_plan_manga({}, dict(plan, prompt_detail_mode=mode), None)
+                    api.ai_fill_manga_panel({}, dict(fill, prompt_detail_mode=mode), None)
+                    for call in complete.call_args_list:
+                        data, rules = call.args[1], call.args[3]
+                        self.assertEqual(data['prompt_detail_mode'], mode)
+                        self.assertEqual(data['story'], story)
+                        for phrase in ('左右手', 'center', '施动者', '持物手', 'Danbooru'):
+                            self.assertIn(phrase, rules)
+                        for phrase in ('45–110', '25–45', '英文主谓宾'):
+                            self.assertEqual(phrase in rules, mode == 'rich_nl')
+                        self.assertEqual('精简标签' in rules, mode == 'compact')
+
+    def test_manga_prompt_detail_mode_default_and_custom_director(self):
+        with TemporaryLibrary() as folder:
+            api = Api(Path(folder))
+            custom = '保留车站暖光。'
+            api.save_manga_director_instructions(custom)
+            plan = dict(language='zh', story='赶车', panels=[{}])
+            with patch.object(api, '_complete_manga', return_value=(dict(panels=[dict(prompt='station')]), False)) as complete:
+                api.ai_plan_manga({}, plan, None)
+                self.assertEqual(complete.call_args.args[1]['prompt_detail_mode'], 'rich_nl')
+                self.assertIn('英文主谓宾', complete.call_args.args[3])
+                api.ai_plan_manga({}, dict(plan, prompt_detail_mode='compact'), None)
+                rules = complete.call_args.args[3]
+                self.assertIn(custom, rules)
+                self.assertIn('精简标签', rules)
+                self.assertNotIn('45–110', rules)
+                with self.assertRaisesRegex(ValueError, '分镜写词模式'):
+                    api.ai_plan_manga({}, dict(plan, prompt_detail_mode='invalid'), None)
+                self.assertEqual(complete.call_count, 2)
+            self.assertEqual(api.manga_director_instructions()['text'], custom)
+
+
+class MangaDirectorStagingTests(unittest.TestCase):
+    def test_manga_director_presets_plan_and_fill(self):
+        from assistant_settings import MANGA_DIRECTOR_STYLES
+        self.assertEqual(set(MANGA_DIRECTOR_STYLES), {'master', 'toriyama', 'murata', 'inoue', 'fujimoto'})
+        with TemporaryLibrary() as folder:
+            api = Api(Path(folder))
+            api.save_manga_director_instructions('个人偏好：黄昏。')
+            for style, rule in MANGA_DIRECTOR_STYLES.items():
+                opts = {} if style == 'master' else dict(director_style=style)
+                plan = dict(opts, language='zh', story='告别', panels=[{}], reading_order='ltr')
+                fill = dict(opts, story='告别', reading_order='ltr', target_index=0, total_panels=1, empty_indices=[0],
+                            target_size=dict(width=768, height=1024), manga_style='mono', clean_bubbles=True,
+                            filled_panels=[], cast_bible={}, prompt_detail_mode='compact')
+                panel = dict(prompt='station', dialogue='再见！', bubble_zone='top-left')
+                with self.subTest(style=style), patch.object(api, '_complete_manga', side_effect=[
+                        (dict(panels=[panel]), False), (panel, False)]) as complete:
+                    a = api.ai_plan_manga({}, plan, None)['panels'][0]
+                    b = api.ai_fill_manga_panel({}, fill, None)
+                    for result, call in zip((a, b), complete.call_args_list):
+                        data, rules = call.args[1], call.args[3]
+                        self.assertEqual((data['director_style'], data['reading_order']), (style, 'ltr'))
+                        self.assertIn(rule, rules)
+                        self.assertIn('个人偏好：黄昏。', rules)
+                        self.assertEqual((result['bubble_kind'], result['bubble_zone']), ('spiky', 'top-left'))
+                    self.assertNotIn('45–110', complete.call_args.args[3])
+
+    def test_manga_bubble_mood_zone_and_speaker_normalization(self):
+        from app import _normalize_manga_panel
+        for line, expected in [('等等！', 'spiky'), ('（别回头）', 'thought'), ('嘘……', 'whisper'), ('好', 'oval-jp')]:
+            cell = _normalize_manga_panel(dict(line=line, speaker=-9, bubble_zone={'x': 100}))
+            self.assertEqual((cell['bubble_kind'], cell['speaker'], cell['bubble_zone']), (expected, 0, 'auto'))
+        cell = _normalize_manga_panel(dict(text='轰！', bubble_kind='sfx', bubble_zone='BOTTOM_RIGHT', speaker=1,
+                                           characters=[dict(name='甲', center=[1.5, -1])]))
+        self.assertEqual((cell['bubble_kind'], cell['speaker'], cell['bubble_zone']), ('sfx', 1, 'bottom-right'))
+        self.assertEqual(cell['characters'][0]['center'], dict(x=.92, y=.08))
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

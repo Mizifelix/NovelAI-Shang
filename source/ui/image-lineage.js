@@ -299,7 +299,11 @@ function bindLineageBrowser(){
     }
     void loadLineageThumbnails();
   },{root:$('lineageBrowserScroll'),rootMargin:'250px'});
-  $('lineageEditorTab').onclick=showLineageEditor;$('lineageReturnEditor').onclick=showLineageEditor;
+  $('lineageEditorTab').onclick=()=>{
+    showLineageEditor();
+    if(typeof closeLiveMangaBoard==='function'&&!$('liveMangaBoard').hidden&&!$('mangaClose').inert)closeLiveMangaBoard();
+  };
+  $('lineageReturnEditor').onclick=showLineageEditor;
   $('lineageBrowseTab').onclick=()=>openLineageBrowser();
   $('lineageBrowserRefresh').onclick=()=>{
     for(const [id,value] of lineageThumbCache)if(value===null)lineageThumbCache.delete(id);

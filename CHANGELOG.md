@@ -1,3 +1,16 @@
+# 2.0.152-public.1
+
+## Windows · Manga Studio and workspace
+
+- Compose multi-page books in a live three-column editor with 42 layouts, image fitting, reading order, four paper ratios and a separate manga library.
+- Continue from completed panels with independent style, appearance and outfit locks, optional reference borrowing, editable consistency instructions, page guides and opt-in quality checks.
+- Add expressive bubbles, text and sound effects, paint across borders locally and combine six effect layers. Choose from five camera presets.
+- Switch warm themes, work from the six preview actions, connect AI providers by pasting settings and manage background tasks with optional notifications.
+
+## Standalone Android
+
+- Align the app version to `2.0.152` (`200152`). Keep the independent gallery, styles, references, resumable batch generation, editing and 2× upscaling.
+
 # 2.0.145-public.1
 
 ## 独立 Android 客户端 · 连续出图（批量不同提示词+画风锁+参考图模式）、修复自动生图与背景切换、仅留官方 2× 放大与 1–50 步数优化
@@ -278,7 +291,7 @@ Windows 10 / 11 x64 · Microsoft Edge WebView2
 - **图库和三栏布局**：可用角色文件夹栏或 `Alt+[` / `Alt+]` 快速切夹，点主预览或下方图库卡片的文件夹名可直达所属夹并定位原图，不改新图存入目标。缩略图移除母图和代数角标，完整谱系仍可查看。三栏抓手悬停或聚焦时显示，编辑与预览的低频操作收进「⋯ 更多」。
 - **启动与工作区**：内置 HTTP 服务仅监听 `127.0.0.1`，退出即关闭，解决 WebView2 因页面过大而启动白屏的问题。打包版只加载内置界面。修复本机 Codex 误报「无法读取工作区」；遇到已删连接、失效账号或损坏设置时自动修正工作区配置，仍无法加载时可点「重试加载 AI 工作区」。
 
-**费用与隐私：** 纯净对话也会发送画稿与所选参考，开启「AI 填入后生图」后可能自动消耗点数。本机 Codex 仍会把资料发送给模型服务。AI 看图与 NovelAI 生图精确参考是两个独立选项；后者默认关闭，V4.5 / V5 每次额外使用一张参考图加 5 点。详见 [隐私说明](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.107-public.1/docs/PRIVACY.md)。
+**费用与隐私：** 纯净对话也会发送画稿与所选参考，开启「AI 填入后生图」后可能自动消耗点数。本机 Codex 仍会把资料发送给模型服务。AI 看图与 NovelAI 生图精确参考是两个独立选项；后者默认关闭，V4.5 / V5 每次额外使用一张参考图加 5 点。详见 [隐私说明](../../blob/v2.0.107-public.1/docs/PRIVACY.md)。
 
 # 2.0.95-public.1
 
@@ -291,7 +304,7 @@ Windows 10 / 11 x64 · Microsoft Edge WebView2
 - **换此画风**：明确替换可修改区域的旧画师和旧画风，不降权混留。只弱化冲突或多余的旧渲染修饰，保留角色、动作、构图和主体必要权重。
 - **减少误操作**：修复长按 Ctrl+Enter 重复发送、切图后误改画稿、分镜错绑和取消时误伤新任务。研究出图前复核账号与停止状态；评分或余额刷新失败时，已保存图片仍可查看。多图导入中断会说明已完成数量和失败文件。
 
-**费用与隐私：** 无限迭代不设累计轮数、张数或点数上限，关闭研究页不会停止。请点「停止当前任务」或退出软件；已提交的请求仍可能计费。AI 或 Codex 用量与 NovelAI 点数分开计算。本机 CLI 仍会向模型服务发送资料；「普通附件」会发送可能含元数据的原图。详见 [隐私说明](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.95-public.1/docs/PRIVACY.md)。
+**费用与隐私：** 无限迭代不设累计轮数、张数或点数上限，关闭研究页不会停止。请点「停止当前任务」或退出软件；已提交的请求仍可能计费。AI 或 Codex 用量与 NovelAI 点数分开计算。本机 CLI 仍会向模型服务发送资料；「普通附件」会发送可能含元数据的原图。详见 [隐私说明](../../blob/v2.0.95-public.1/docs/PRIVACY.md)。
 
 # 2.0.84-public.1
 
@@ -303,7 +316,7 @@ Windows 10 / 11 x64 · Microsoft Edge WebView2
 - **自动重连**：已确认的自动任务遇到能确定未发出的临时连接故障时，保留当前轮次和种子等待重连。送达不明的付费请求不自动重发。
 - **日常操作**：图库和大画廊按显示尺寸加载清晰预览，改善点击大图返回时的卡顿。普通模式的「＋ 新建对话」移到当前对话名右侧。
 
-**费用与隐私：** 关反推页、切图或最小化不会停止任务。要结束一项请点「停止当前任务」，退出整个软件可停止后续提交。已提交的请求仍可能计费。AI 或 Codex 用量另计；开启联网时，选中的网站例图也会发给所选模型。详见 [隐私说明](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.84-public.1/docs/PRIVACY.md)。
+**费用与隐私：** 关反推页、切图或最小化不会停止任务。要结束一项请点「停止当前任务」，退出整个软件可停止后续提交。已提交的请求仍可能计费。AI 或 Codex 用量另计；开启联网时，选中的网站例图也会发给所选模型。详见 [隐私说明](../../blob/v2.0.84-public.1/docs/PRIVACY.md)。
 
 # 2.0.76-public.1
 
@@ -401,7 +414,7 @@ Windows 10 / 11 x64 · Microsoft Edge WebView2
 - 修复高级提示词关闭后仍受核心锁拦截；复制/导入/AI 填入保留原字段及角色，核心锁只在开启高级提示词时生效。
 - 修复 AI 引用例图在模型切换或异步返回时丢失/串区，图文绑定原工作区、连接和对话；明确不支持图片的模型保留附件并提示。
 - 按维护者要求移除左侧词块/提示词预设、专注编辑、草稿历史和公开思考摘要入口；保留原数据兼容、AI 连接快捷预设、系统提示词及自动生图开关。
-- 该版许可见 [2.0.49-public.1 的 LICENSE.md](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.49-public.1/LICENSE.md)。沿用独立公开版数据目录与按需词表下载。仅发布代码和公共文档，不附带私人账号、密钥、图片、对话、私用模型指令或本地维护记录。
+- 该版许可见 [2.0.49-public.1 的 LICENSE.md](../../blob/v2.0.49-public.1/LICENSE.md)。沿用独立公开版数据目录与按需词表下载。仅发布代码和公共文档，不附带私人账号、密钥、图片、对话、私用模型指令或本地维护记录。
 - 本轮完成 15 项保存链路与 12 项隔离界面短测，并进行基线/修改/回滚对照；未调用付费 AI 或真实生图，不代表所有线上接口均已验证。
 
 # 2.0.29-public.1
@@ -413,7 +426,7 @@ Windows 10 / 11 x64 · Microsoft Edge WebView2
 - 反推参考缩略图显示加载中、原图缺失和预览失败，晚到请求不覆盖新选择。
 - 同步浅色工作台、紧凑 AI 助手布局、画师串库及法典图鉴词条导入与引用功能。
 - 保留图片独立工作区、提示词版本、预设、分镜、自动归档、并行整理和图谱系功能。
-- 该版许可见 [2.0.29-public.1 的 LICENSE.md](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.29-public.1/LICENSE.md)。沿用纯净版独立数据目录与按需词表下载；不附带私人账号、密钥、图片、会话或私用模型指令。
+- 该版许可见 [2.0.29-public.1 的 LICENSE.md](../../blob/v2.0.29-public.1/LICENSE.md)。沿用纯净版独立数据目录与按需词表下载；不附带私人账号、密钥、图片、会话或私用模型指令。
 
 # 更新记录
 
@@ -473,7 +486,7 @@ Windows 10 / 11 x64 · Microsoft Edge WebView2
 - 图库支持快捷删除分类，图片移至未分类；预览与图库高度、缩略图大小可调。
 - 顶部只显示活动任务图片，修复底部截断和 ResizeObserver 循环报错。
 - 重写功能介绍与操作指南，补充完整功能对照表。
-- 该版许可见 [2.0.13-public.1 的 LICENSE.md](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.13-public.1/LICENSE.md)。
+- 该版许可见 [2.0.13-public.1 的 LICENSE.md](../../blob/v2.0.13-public.1/LICENSE.md)。
 
 ### 本次同步的客户端迭代
 

@@ -2,27 +2,26 @@
 
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md)
 
-Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自动检查](https://github.com/Mizifelix/NovelAI-Shang/actions/workflows/checks.yml)
+Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自动检查](../../actions/workflows/checks.yml)
 
 在 Windows 上看图改词、排分镜、整理图库。出门只带手机，也能用独立 Android 版写词、生图和改图。**APK 不需要电脑或扫码配对**，与通过局域网访问电脑图库的「手机端」是两种用法。
 
-**[Windows 便携版](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-win-x64.zip)** · **[独立 Android APK](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-android.apk)** · [校验文件](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/SHA256SUMS.txt) · [发布页 v2.0.141-public.1](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1)
+**[Windows 便携版](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip)** · **[独立 Android APK](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-android.apk)** · [校验文件](../../releases/download/v2.0.152-public.1/SHA256SUMS.txt) · [发布页 v2.0.152-public.1](../../releases/tag/v2.0.152-public.1)
 
-[本版说明](docs/RELEASE_NOTES.md#简体中文) · [新手指南](docs/GETTING_STARTED.md) · [完整功能指南](docs/FEATURE_GUIDE.md) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Mizifelix/NovelAI-Shang/issues/new/choose)
+[本版说明](docs/RELEASE_NOTES.md#简体中文) · [新手指南](docs/GETTING_STARTED.md) · [完整功能指南](docs/FEATURE_GUIDE.md) · [更新记录](CHANGELOG.md) · [反馈问题](../../issues/new/choose)
 
-## Windows 版亮点 · 2.0.141-public.1
+## Windows 版亮点 · 2.0.152-public.1
 
-- **💬 本图加气泡**：直接在主图上拖动气泡、双击改字，按原尺寸另存为图库子图，不覆盖原图。拼页的首个模板也保留原图比例。12 组拟声词支持日文、中文或日文配中文小注。
-- **先留白，再配台词**：在「漫画构图辅助」中指定气泡位置，选择纯净无字、V5 空气泡或多格分镜。点「✨ AI 配台词气泡」会将主图或当前格图片的缩略图（长边不超过 448 px）发送给看图模型，自动贴入可编辑的气泡，可能产生 AI 费用。
-- **🎯 人物站位**：在「02 角色」、简洁模式或漫画流中打开站位画布。没有角色时自动创建第一位。可直接在主图拖动标记，参考留白虚线框或套用 8 种预设。
-- **🎭 漫画角色锁档案（Cast Bible）**：从画稿或图库图的提示词提取外貌、服装和画风，跨格继承。发现特征漂移时可一键对齐全页提示词，不重绘已有图片。精确参考锚定默认关闭，仅对当前格生效，启用后每张不同的参考图每次生图加收 5 点。
-- **左栏与主题**：常用 AI 按钮始终可见，工具面板向上展开，「删旧」留在发送行。拖动输入框上方的手柄可调至 56–130 px。浅色和深色主题分别采用暖象牙白和暖黑曜色，开关改用琥珀金配白色圆钮。
+- **从一张图到一本漫画**：在三栏工作台上直接编辑单图、分镜或整页，右栏可预览、插入和重排页面。42 套版式、4 种纸张比例，支持按图适配、拖边吸附、拖号换序、单格聚焦和 50%–260% 缩放。
+- **跨格续画**：从已填格继续，手写剧情、画面描述和台词优先。画风、外貌、衣服可独立锁定，内置 96 项服装检索。借图默认只借画风，可切换 V5 细节自然语言与精简标签，选择 5 种镜头预设。整页生成可用分镜线框约束构图。
+- **排字与特效**：拖动气泡、纯文字和拟声词，悬停或按住 Alt 点击删除，也可分类批量清理。AI 可按情绪配对白，按阅读顺序避开角色排位。透明图破框、本地破框画笔、无框出血和 6 种动效图层均可在画布预览。
+- **工作台**：顶栏切换暖亮与暖暗，主图下方可直接放大、涂抹、加气泡、调站位、下载或复制。粘贴配置自动识别 API，直选已接入平台。漫画任务可在后台运行，提醒与声音可以分别关闭。主图库默认隐藏漫画，分镜素材与成品页分开保存。
 
 ## 独立 Android 客户端 · 手机界面预览
 
-用手机打开 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1)，下载 `NovelAI-Shang-2.0.141-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
+用手机打开 [Releases](../../releases/tag/v2.0.152-public.1)，下载 `NovelAI-Shang-2.0.152-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
 
-**SHANG 2.0.141 · 纯白画廊 / 曜石暗房**
+**SHANG 2.0.152 · 纯白画廊 / 曜石暗房**
 
 顶栏显示当前模型和点数。空画布只显示尺寸、模型和导入入口。左右滑动切换创作、灵感、图库和改图；可在设置中关闭模糊效果。
 
@@ -32,7 +31,7 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 - **创作**：在大图下方用 AI 写词、调整正负面词权重、拖动角色站位。点画布下的画师串或参考图入口可直接调整，出图前可查看预计点数。
 - **灵感**：先试试 10 套预置画风，或导入桌面画师串 JSON。搜索、分类、收藏或导出画师串。在调音台里混搭 2–5 套画风，锁定喜欢的槽位，重抽其余画风或权重，再填入画稿或交给 AI 写词。
 - **图库**：每批加载 24 张缩略图，按需读取原图。可搜索、筛选、做 A/B 对比、从 PNG 恢复提示词。左右滑动大图切换作品，点「存画师串」或「存参考收藏」留作下次使用。
-- **改图**：在当前图上直接涂抹，进行局部重绘。也可切换到图生图、6 项导演工具或 2× / 4× 放大。
+- **改图**：在当前图上直接涂抹，进行局部重绘。也可切换到图生图、6 项导演工具或 2× 放大。
 
 **使用参考图**：在「灵感 → 参考图」从相册、参考收藏、图库收藏或最近 12 张记录中选图。V5 和 V4.5 文生图最多挂载 4 张，分别设置角色、画风或两者，调整强度、保真度或暂停。每张启用的参考图预计额外消耗 5 点，单纯收藏不计费。画师串与参考图保存在手机本地的 IndexedDB 中。可单独导出参考收藏 JSON，其中含原图和参数；导入不会自动挂载。
 
@@ -40,7 +39,7 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 ![NovelAI-Shang Android Preview](mobile/docs/previews/showcase-sheet.png)
 
-[在线查看高清原图 · 3200 × 2048](https://github.com/Mizifelix/NovelAI-Shang/blob/v2.0.141-public.1/mobile/docs/previews/showcase-sheet.png) · [本地预览图集](mobile/preview.html)
+[在线查看高清原图 · 3200 × 2048](mobile/docs/previews/showcase-sheet.png) · [本地预览图集](mobile/preview.html)
 
 [画师串库](mobile/docs/previews/09-artists-light.png) · [参考图收藏](mobile/docs/previews/10-references-light.png) · [随机混搭调音台](mobile/docs/previews/11-mixer-dark.png)
 
@@ -61,7 +60,7 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 ## 第一次打开 Windows 版
 
-1. 下载 [`NovelAI-Shang-2.0.141-public.1-win-x64.zip`](https://github.com/Mizifelix/NovelAI-Shang/releases/download/v2.0.141-public.1/NovelAI-Shang-2.0.141-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
+1. 下载 [`NovelAI-Shang-2.0.152-public.1-win-x64.zip`](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
 2. 想先看看怎么用？点 **速览 → 从零开始**。预览示例词不需要生成图片。已有作品可以直接拖入 PNG 或 WebP，查看能读取到的画面、角色与参数。
 3. 要出图时连接自己的 NovelAI 账号。需要 AI 改词再配置助手。两者分别计费，开启自动生成前先核对点数和发送内容。[数据与隐私](docs/PRIVACY.md)
 
@@ -228,7 +227,7 @@ AI 助手支持 ChatGPT 账号、DeepSeek、Claude、Grok、Google Gemini API、
 
 ## 开始使用
 
-1. 在 [Releases](https://github.com/Mizifelix/NovelAI-Shang/releases/tag/v2.0.141-public.1) 下载 `NovelAI-Shang-2.0.141-public.1-win-x64.zip`。
+1. 在 [Releases](../../releases/tag/v2.0.152-public.1) 下载 `NovelAI-Shang-2.0.152-public.1-win-x64.zip`。
 2. 解压并运行 `NovelAI-Shang.exe`；系统需安装 Microsoft Edge WebView2 运行时。
 3. 连接自己的 NovelAI 账号，导入图片或输入提示词。
 4. 配置 AI 接口与模型，保存常用快捷预设。
@@ -237,7 +236,7 @@ AI 助手支持 ChatGPT 账号、DeepSeek、Claude、Grok、Google Gemini API、
 
 新安装的运行数据默认保存在 `%LOCALAPPDATA%\NovelAI-Shang Public`。发布包包含程序、源码、说明和许可文件。
 
-[详细操作](docs/GETTING_STARTED.md) · [数据与隐私](docs/PRIVACY.md) · [提交问题](https://github.com/Mizifelix/NovelAI-Shang/issues)
+[详细操作](docs/GETTING_STARTED.md) · [数据与隐私](docs/PRIVACY.md) · [提交问题](../../issues)
 
 </details>
 
@@ -425,7 +424,7 @@ python -B -m unittest mobile/tests/test_android_project.py
 gradle -p mobile/android assembleDebug
 ```
 
-本地调试包位于 `mobile/android/app/build/outputs/shang/NovelAI-Shang-android.apk`。[独立 Android 构建](https://github.com/Mizifelix/NovelAI-Shang/actions/workflows/android-apk.yml) 可单独检查 APK。[release.yml](https://github.com/Mizifelix/NovelAI-Shang/actions/workflows/release.yml) 读取 `python -B tools/package_release.py --version` 的版本号，等待两端构建通过，再将 Windows ZIP、带版本号的 APK 和包含两行校验值的 `SHA256SUMS.txt` 发布到同一标签，不覆盖正式版。可在 `main` 手动触发，也可用以 `Release ` 开头的提交消息触发。
+本地调试包位于 `mobile/android/app/build/outputs/shang/NovelAI-Shang-android.apk`。[独立 Android 构建](../../actions/workflows/android-apk.yml) 可单独检查 APK。[release.yml](../../actions/workflows/release.yml) 读取 `python -B tools/package_release.py --version` 的版本号，等待两端构建通过，再将 Windows ZIP、带版本号的 APK 和包含两行校验值的 `SHA256SUMS.txt` 发布到同一标签，不覆盖正式版。可在 `main` 手动触发，也可用以 `Release ` 开头的提交消息触发。
 
 ## 许可
 

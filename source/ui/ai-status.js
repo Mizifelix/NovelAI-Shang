@@ -3,6 +3,256 @@ let aiActivity=null,chatPendingRequest=null,aiPasteRequest=null,aiSelectedReques
 const aiRequests=new Map();
 const AI_STATUS_LABELS={sending:'发送中',waiting:'已连接 · 等待回复',thinking:'正在返回思考摘要',receiving:'正在返回正文',validating:'正在检查返回内容',retrying:'达到输出上限 · 正在重试',ready:'返回完成 · 尚未填入',applied:'已填入',not_applied:'已返回 · 未填入',empty:'空返回 · 未填入',refused:'AI 已拒绝 · 未填入',needs_input:'需要补充信息',incomplete:'回复不完整 · 未填入',error:'请求失败 · 未填入'};
 const AI_LIVE_STATES=new Set(['sending','waiting','thinking','receiving','validating','retrying']);
+// A notice is a view, never a job controller. Removed entries ignore late polling and completion.
+function createTaskNotify(saved){
+  const toggle=$('taskNotifyToggleBtn'),dock=$('taskNotifyDock'),list=$('taskNotifyList');
+  const menu=$('taskNotifyMenu'),enabled=$('taskNotifyEnabled'),sound=$('taskNotifySound');
+  const clear=$('taskNotifyClear'),dismissAll=$('taskNotifyDismissAll');
+  const running=toggle.querySelector('b'),unread=toggle.querySelector('i');
+  const cards=new Map();
+  let timer=null,audio;
+  function unlockAudio(){
+    if(!sound.checked||!enabled.checked||!window.AudioContext)return;
+    audio??=new AudioContext();
+    if(audio.state==='suspended')void audio.resume();
+  }
+  // WebView requires a user gesture; never try to unlock audio from an async completion.
+  for(const event of ['click','keydown'])document.addEventListener(event,unlockAudio,true);
+  function chime(){
+    if(!enabled.checked||!sound.checked||audio?.state!=='running')return;
+    const now=audio.currentTime,gain=audio.createGain();
+    gain.gain.setValueAtTime(0,now);
+    gain.gain.linearRampToValueAtTime(.025,now+.025);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+.44);
+    gain.connect(audio.destination);
+    for(const hz of [659.25,987.77]){
+      const note=audio.createOscillator();
+      note.frequency.value=hz;note.connect(gain);note.start(now);note.stop(now+.46);
+    }
+  }
+  // A native modal makes its siblings inert regardless of z-index. Follow the top
+  // dialog without opening a permanent popover (which would block Delete and Esc).
+  const modals=[];
+  function place(){
+    const host=modals.at(-1)||document.body;
+    if(dock.parentNode!==host)host.append(dock);
+    const inTheater=host.id==='galleryTheaterDialog';
+    const header=inTheater?$('theaterGrid'):document.querySelector('#mangaStudioDialog[open] > header');
+    const y=inTheater?header.getBoundingClientRect().top-host.getBoundingClientRect().top:
+      Math.max(48,header?.getBoundingClientRect().bottom||0);
+    dock.style.setProperty('--task-top',Math.round(y+8)+'px');
+  }
+  new MutationObserver(changes=>{
+    for(const {target} of changes){
+      if(target.tagName!=='DIALOG')continue;
+      const index=modals.indexOf(target);
+      if(index!==-1)modals.splice(index,1);
+      if(target.matches(':modal'))modals.push(target);
+    }
+    if(!dock.hidden)place();
+  }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']});
+  const resize=new ResizeObserver(()=>{if(!dock.hidden)place();});
+  resize.observe($('theaterGrid'));
+  resize.observe($('mangaStudioDialog'));
+  window.addEventListener('resize',()=>{if(!dock.hidden)place();});
+  function tick(){
+    for(const card of cards.values()){
+      if(card.live)card.clock.textContent=Math.floor((performance.now()-card.started)/1000)+' s';
+    }
+  }
+  function sync(){
+    let active=0;
+    for(const card of cards.values())if(card.live)active++;
+    const finished=cards.size-active,on=enabled.checked;
+    toggle.querySelector('span').textContent=on?'🔔 提醒':'🔕 已关提醒';
+    toggle.classList.toggle('muted',!on);
+    toggle.setAttribute('aria-expanded',String(!menu.hidden));
+    running.hidden=!active;running.textContent=active||'';
+    unread.hidden=!finished;unread.textContent=finished||'';
+    toggle.title=`任务提醒 · 进行中 ${active} · 未读 ${finished} · 点击设置`;
+    clear.disabled=!cards.size;
+    dismissAll.hidden=!on||finished<2||!menu.hidden;
+    list.hidden=!on||!cards.size;
+    dock.hidden=list.hidden&&menu.hidden;
+    if(!dock.hidden)place();
+    if(on&&active){
+      tick();
+      timer??=setInterval(tick,1000);
+    }else{clearInterval(timer);timer=null;}
+  }
+  function clearAll(){
+    cards.clear();list.replaceChildren();menu.hidden=true;sync();
+  }
+  clear.onclick=dismissAll.onclick=clearAll;
+  toggle.onclick=()=>{menu.hidden=!menu.hidden;sync();};
+  document.addEventListener('pointerdown',event=>{
+    if(!menu.hidden&&!menu.contains(event.target)&&!toggle.contains(event.target)){menu.hidden=true;sync();}
+  },true);
+  document.addEventListener('keydown',event=>{
+    if(!menu.hidden&&event.key==='Escape'){event.stopImmediatePropagation();menu.hidden=true;sync();toggle.focus();}
+  },true);
+  const desktop=!document.body.classList.contains('remote-web-client');
+  if(desktop&&saved){
+    localStorage.setItem(enabled.id,String(saved.enabled));
+    localStorage.setItem(sound.id,String(saved.sound));
+  }
+  for(const input of [enabled,sound]){
+    input.checked=localStorage.getItem(input.id)!=='false';
+    input.onchange=async()=>{
+      localStorage.setItem(input.id,String(input.checked));sync();
+      if(desktop)await api.save_task_notify(enabled.checked,sound.checked);
+    };
+  }
+  sync();
+  function start(title,detail,onView){
+    const id=Symbol(),row=document.createElement('div');
+    row.className='task-card';
+    row.innerHTML='<button type="button" class="task-view"><strong aria-live="polite"></strong><time></time><small></small></button><button type="button" class="task-dismiss" aria-label="关闭这条提醒，不停止任务">×</button>';
+    const view=row.firstChild,label=view.firstChild,body=view.lastChild;
+    const card={live:true,started:performance.now(),clock:view.querySelector('time'),onView};
+    cards.set(id,card);
+    function dismiss(){
+      if(cards.delete(id)){row.remove();sync();}
+    }
+    function paint(state,title,detail,action){
+      if(!cards.has(id)||!card.live)return;
+      card.live=state==='live';
+      row.dataset.state=state;
+      if(label.textContent!==title)label.textContent=title;
+      if(body.textContent!==detail)body.textContent=detail;
+      view.title=detail;
+      if(action)card.onView=action;
+      view.disabled=!card.onView;
+      if(!card.live){
+        card.clock.remove();
+        list.prepend(row);list.scrollTop=0;sync();
+        if(state==='done')chime();
+      }
+    }
+    view.onclick=async()=>{
+      const finished=!card.live;
+      await card.onView();
+      if(finished)dismiss();
+    };
+    row.lastChild.onclick=dismiss;
+    paint('live',title,detail,onView);
+    list.prepend(row);list.scrollTop=0;sync();
+    return {
+      update:(title,detail)=>paint('live',title,detail),
+      done:(title,detail,action)=>paint('done',title,detail,action),
+      fail:(title,reason,action)=>paint('failed',title,String(reason).slice(0,180),action),
+      dismiss
+    };
+  }
+  return {start};
+}
+
+// Research bypasses ai_ask and generationJobs. A confirmed multi-round run owns
+// a single notice; quoting or closing an unsubmitted budget creates none.
+const reverseNotices=new Map();
+async function observeReverseCall(name,args,send){
+  const id=args[0];
+  if(name==='reverse_auto_prepare'){
+    const result=await send();
+    reverseNotices.set(result.id,{single:id.single,total:id.unlimited?'∞':result.quote.count,count:0});
+    return result;
+  }
+  const auto=name.startsWith('reverse_auto_');
+  const job=auto?reverseNotices.get(id):{count:0,total:1};
+  if(name==='reverse_auto_close'){
+    reverseNotices.delete(id);
+    if(job?.handle&&!job.finished)job.handle.dismiss();
+    return send();
+  }
+  const drawing=name.endsWith('_generate');
+  const title=drawing?`🎨 反推跑图 (${job.count+1}/${job.total})`:'✨ AI 反推中';
+  const detail=drawing?'NovelAI · 生成中':args[1]==='score'?'正在对照评分':'正在分析图片并写词';
+  if(job.handle)job.handle.update(title,detail);
+  else job.handle=window.taskNotify.start(title,detail);
+  let result;
+  try{result=await send();}
+  catch(error){
+    job.finished=true;
+    job.handle.fail('❌ '+(drawing?'跑图':'反推')+'失败',error.message);
+    throw error;
+  }
+  if(result.status==='retry_connection')job.handle.update(title,'等待重新连接');
+  else if(result.status==='cancelled')job.handle.dismiss();
+  else if(name==='reverse_research_run'){
+    job.handle.done('✅ AI 反推完成','已保存 V'+result.number+' · 查看原图',()=>viewTaskImage(id));
+  }else if(drawing&&result.status!=='generated'){
+    job.finished=true;
+    job.handle.fail('❌ 反推跑图失败',result.status==='insufficient'?'余额不足':'费用变更，需重新确认');
+  }else{
+    if(drawing){job.count++;job.latest=result.ids[0];}
+    if(!auto||job.single&&drawing||result.phase==='done'){
+      job.finished=true;
+      job.handle.done(`✅ 反推完成 · 共 ${job.count} 张`,'查看新图 ↗',()=>viewTaskImage(job.latest));
+    }
+  }
+  return result;
+}
+
+function showTaskWorkspace(){
+  hideLiveMangaBoard();
+  for(const dialog of document.querySelectorAll('dialog:modal'))dialog.close();
+  for(const menu of document.querySelectorAll(':popover-open'))menu.hidePopover();
+  closeEditorOverlays();
+  closeGalleryBrowse();
+  showLineageEditor();
+}
+async function viewTaskImage(id){
+  showTaskWorkspace();
+  await activateGalleryImage(id,false,false);
+  if(selected?.id!==id)return;
+  if(!galleryCards.has(id))await jumpToImageFolder(id);
+}
+async function viewTaskChat(id){
+  const request=aiRequests.get(id);
+  if(!request)throw Error('这条任务记录已清除');
+  const imageId=aiRequestImageId(request);
+  if(request.target?.kind==='workflow'){
+    showTaskWorkspace();
+    const {project_id,scene_id}=request.target;
+    if(!workflowActive||workflow.id!==project_id)await enterWorkflow({id:project_id},false);
+    if(workflow.scenes.some(scene=>scene.id===scene_id))await switchWorkflowScene(scene_id,false);
+  }else if(imageId)await viewTaskImage(imageId);
+  else showTaskWorkspace();
+  if(document.body.classList.contains('ai-hidden'))$('toggleAI').click();
+  showLeftPanel('chat');
+  await aiWorkspaceRestoring;
+  if(currentAIWorkspace()===request.workspaceId&&request.cid&&!request.conversationDeleted){
+    if(currentAI()!==request.pid)await selectAI(request.pid);
+    if(request.chat_mode)await switchAIChatMode(request.chat_mode);
+    if(chatConversations.items.some(item=>item.id===request.cid))await changeChatConversation(request.cid);
+  }
+  selectAIRequest(id);setAIRequestOpen(true);
+  const item=conciseModeEnabled&&[...$('concisePromptList').children].find(node=>node.dataset.requestId===id);
+  $('aiRequestPanel').classList.toggle('task-revealed',!item);
+  (item||$('aiRequestPanel')).scrollIntoView({block:'nearest'});
+}
+const AI_NOTICE_LABELS={prompt:'AI 写词',pure_chat:'AI 对话',workflow_core:'分镜核心识别',paste:'AI 分框',filter:'AI 筛词'};
+function trackAIRequest(request){
+  const name=request.reverseImages?'AI 反推':request.chat_mode==='strict'?'AI 改词':AI_NOTICE_LABELS[request.operation];
+  if(!name||!window.taskNotify)return;
+  const {id,model}=request;
+  const title='✨ '+name+'中';
+  const handle=window.taskNotify.start(title,model+' · '+aiActivityStatusText(request.activity),()=>viewTaskChat(id));
+  request.notice={name,title,handle};
+}
+function finishAIRequestNotice(request){
+  if(!request.notice)return;
+  const {handle,name}=request.notice,{status,message}=request.activity;
+  delete request.notice;
+  if(request.error||['error','empty','refused','needs_input','incomplete'].includes(status)){
+    handle.fail('❌ '+name+'失败',request.error?.message||message||AI_STATUS_LABELS[status]);
+  }else{
+    const detail=request.operation==='pure_chat'?'查看对话':request.applied&&request.operation==='prompt'
+      ?'已自动填入提示词':message||AI_STATUS_LABELS[status];
+    handle.done('✅ '+name+'完成',detail);
+  }
+}
+
 function aiActivityStatusText(state){
   if(state.pid==='local_agy'&&state.status==='receiving'&&state.received_chars===0)return '正在读取附图';
   const naming={ready:'名称已生成',applied:'已命名',not_applied:'建议名已保留',error:'命名失败'};
@@ -110,9 +360,11 @@ function workspaceHasActiveTask(workspaceId){
   }
   return false;
 }
-function galleryDisplayImages(){
-  const active=galleryTaskImageIds();
-  return [...images.filter(image=>active.has(image.id)),...images.filter(image=>!active.has(image.id))];
+function galleryDisplayImages(active=galleryTaskImageIds()){
+  if(!active.size)return images.slice();
+  const tasks=[],rest=[];
+  for(const image of images)(active.has(image.id)?tasks:rest).push(image);
+  return tasks.concat(rest);
 }
 function refreshGalleryTaskOrder(){
   const active=galleryTaskImageIds();
@@ -206,6 +458,7 @@ function renderAIRequests(){
   if(typeof renderConcisePromptFeed==='function')renderConcisePromptFeed();
 }
 function selectAIRequest(id){
+  if(aiSelectedRequestId!==id)$('aiRequestPanel').classList.toggle('task-revealed',false);
   aiSelectedRequestId=id;renderAIRequests();
   const task=selectedAIRequest();if(task)chatStatus(task.message||task.activity.message,!!task.error);
 }
@@ -241,6 +494,11 @@ function updateAIRequest(request,state){
     state={...state,status:previous.status,message:previous.message};
   }
   request.activity=state;request.activityRevision=(request.activityRevision||0)+1;
+  if(request.notice){
+    if(AI_LIVE_STATES.has(state.status)){
+      if(previous.status!==state.status)request.notice.handle.update(request.notice.title,state.model+' · '+aiActivityStatusText(state));
+    }else if(!request.owned)finishAIRequestNotice(request);
+  }
   if(onlyAIClockChanged(previous,state)){
     if(aiSelectedRequestId===request.id){
       aiActivity=state;
@@ -318,7 +576,7 @@ async function loadAIActivity(){
       conversationTitle:chatConversations.items.find(item=>item.id===cid)?.title||'',workspaceTitle:workspaceId,
       owned:false,running:AI_LIVE_STATES.has(state.status),watchEpoch:0,activityRevision:0,sequence:++aiRequestSequence};
     aiRequests.set(task.id,task);
-    if(task.running)watchAIRequest(task);
+    if(task.running){trackAIRequest(task);watchAIRequest(task);}
     if(canSelect)selectCurrentAIRequest();else renderAIRequests();
   }else if(canSelect)selectCurrentAIRequest();
 }
@@ -330,6 +588,7 @@ function beginAIRequest(selection,operation,snapshot={}){
     activity:{pid:selection.pid,request_id:id,workspace_id:workspaceId,model:selection.model,operation,status:'sending',message:'',elapsed:0,
       received_chars:0,summary:'',preview:'',usage:{},timeline:[{status:'sending'}]}};
   aiRequests.set(id,request);
+  trackAIRequest(request);
   if(workspaceId===currentAIWorkspace()&&selection.pid===currentAI()&&cid===chatConversations.active)selectAIRequest(id);else renderAIRequests();
   watchAIRequest(request);
   return request;
@@ -346,6 +605,7 @@ function endAIRequest(request,error=null){
     }
     void refreshFinishedAIRequest(request).catch(e=>toast('状态读取失败：'+(e.message||String(e)),true));
   }
+  finishAIRequestNotice(request);
   renderAIRequests();
 }
 async function refreshFinishedAIRequest(request){
@@ -370,7 +630,8 @@ async function saveAIApply(request,revision,applied,message){
   const result=await api.ai_applied(request.pid,request.id,applied,message,request.workspaceId);
   if(request.applyRevision===revision)updateAIRequest(request,result);
 }
-function bindAIStatus(){
+function bindAIStatus(saved){
+  window.taskNotify=createTaskNotify(saved);
   $('aiRequestToggle').onclick=()=>setAIRequestOpen($('aiRequestBody').hidden);
   $('aiRequestSelect').onchange=()=>selectAIRequest($('aiRequestSelect').value);
   $('aiRequestPaste').onclick=()=>openAIPasteRequest(selectedAIRequest());

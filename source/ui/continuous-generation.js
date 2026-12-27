@@ -576,6 +576,8 @@ async function prepareSequence(view,config,steps=null,source=null){
   const previousMessage=view.message,previousError=view.error;
   view.busy=true;view.pendingRun={id:null,pid:selection.pid,model:selection.model,options:selection.reasoning};
   view.stopRequested=false;view.imageId=sourceId;
+  const label=sequenceMeta(mode).label;
+  const planning=isRerun?null:window.taskNotify?.start('✨ '+label+' · 规划分镜中',selection.model);
   try{
     sequenceControls(view);sequenceStatus(steps?'正在载入本轮分镜准备重跑…':'正在准备分镜…',false,view);
     const skills=aiSkillSelection();
@@ -587,6 +589,7 @@ async function prepareSequence(view,config,steps=null,source=null){
     if(run.initial_source_id!==sourceId||run.workspace_id!==selection.workspace_id||(run.pid&&run.pid!==selection.pid))
       throw new Error('分镜任务与来源不一致，未开始生图');
     if(aborted()){
+      planning?.dismiss();
       if(view.stopRequested)await api.continuous_stop(run.id);
       sequenceStatus(isRerun&&!view.stopRequested?'操作已取消，未开始规划或生图':'已停止，原分镜已保留',false,view);return false;
     }
@@ -595,6 +598,7 @@ async function prepareSequence(view,config,steps=null,source=null){
       : `正在用 ${run.model} 规划 ${config.count} 张${mode==='novel'?'小说':''}分镜…`,false,view);
     const planned=steps?await api.continuous_apply_steps(run.id,steps):await api.continuous_plan(run.id);
     if(planned.status!=='planned'||aborted()){
+      planning?.dismiss();
       if(view.stopRequested&&planned.status==='planned')await api.continuous_stop(run.id);
       sequenceStatus('已停止，原分镜已保留',false,view);return false;
     }
@@ -621,11 +625,20 @@ async function prepareSequence(view,config,steps=null,source=null){
       ? `AI 未给出第 ${missing.join('、')} 张的有效内容。已保留其他分镜，补齐空白即可开始，不必重新规划。`
       : `已规划 ${planned.steps.length} 张 · ${planned.model}`,false,destination);
     renderSequenceView(destination);
-    if(!isRerun&&!sequencePanelVisible(destination)){
-      const label=sequenceMeta(mode).label;
-      toast(missing.length?`${label}已规划 ${planned.steps.length} 张（部分空白待补）`:`${label}已规划 ${planned.steps.length} 张 · ${planned.model}`);
-    }
+    planning?.done('✅ '+label+' · 分镜已规划',destination.message,async()=>{
+      if(sourceId)await viewTaskImage(sourceId);
+      else showTaskWorkspace();
+      await aiWorkspaceRestoring;
+      if(document.body.classList.contains('ai-hidden'))$('toggleAI').click();
+      showLeftPanel('chat');
+      if(currentAI()!==selection.pid)await selectAI(selection.pid);
+      if(sequenceActiveView(mode)!==destination)throw Error('当前工作区已切换，请返回原分镜查看');
+      setContinuousPanelVisible(true,mode);
+    });
     return true;
+  }catch(error){
+    planning?.fail('❌ '+label+' · 分镜规划失败',error.message);
+    throw error;
   }finally{view.pendingRun=null;view.busy=false;sequenceControls(view);}
 }
 async function planSequenceGeneration(mode='continuous'){
@@ -714,7 +727,9 @@ async function startSequenceGeneration(mode='continuous', options={}){
   const stillCurrent=()=>view===sequenceActiveView(mode)&&view.editRevision===revision&&(view.run||view.results)===record;
   view.busy=true;view.stopRequested=false;view.imageId=run.initial_source_id;
   if(resume)view.pendingRun=run;
-  let started=false;
+  const label=sequenceMeta(mode).label;
+  const progress=index=>`🎞 ${label} (${index}/${run.config.count})`;
+  let started=false,notice;
   try{
     sequenceControls(view);
     let sourceFilter=captureWorkspaceSendFilter(run.workspace_id||view.workspace);
@@ -746,6 +761,7 @@ async function startSequenceGeneration(mode='continuous', options={}){
       sequenceStatus('已取消，本轮未开始生图，分镜已保留',false,view);return;
     }
     const maxCost=quote.max_cost??quote.per_image;
+    notice=window.taskNotify?.start(progress(done+1),'准备中 · '+run.model);
     Object.assign(run,resume?await api.continuous_resume(run.id,steps,maxCost):await api.continuous_start(run.id,steps,maxCost));
     started=true;
     if(resume){
@@ -759,6 +775,7 @@ async function startSequenceGeneration(mode='continuous', options={}){
       const followStamp=view===sequenceActiveView(mode)?chatEditorStamp():null;
       const reference=run.config.use_prompt?(run.config.use_image?'正在参考图片与提示词编写':'正在参考提示词编写'):(run.config.use_image?'正在看图生成提示词':'正在按分镜生成提示词');
       sequenceStatus(`第 ${run.completed.length+1}/${steps.length} 张 · ${reference}…`,false,view);
+      notice?.update(progress(run.completed.length+1),reference+' · '+run.model);
       const prepared=await api.continuous_prompt(run.id);
       if(view.stopRequested||run.stopping||prepared.status==='stopped')break;
       const expected=prepared.index===0?run.initial_source_id:run.completed.at(-1).ids[0];
@@ -770,9 +787,11 @@ async function startSequenceGeneration(mode='continuous', options={}){
         maxCost:prepared.max_cost,characterSortOptions:null,resultIds:[],continuous:true,
         generateFrame:(value,approved,requestId)=>api.continuous_generate(run.id,value,requestId)};
       run.task=task;sequenceStatus(`第 ${prepared.index+1}/${steps.length} 张 · 正在生图…`+(prepared.notice?'\n'+prepared.notice:''),false,view);
+      notice?.update(progress(prepared.index+1),'NovelAI · 正在跑图');
       await runGenerationTask(task,false);
       if(reviewSettings&&!view.stopRequested&&!run.stopping&&task.resultIds.length===1){
         sequenceStatus(`第 ${prepared.index+1}/${steps.length} 张 · AI 正在看图审核…`,false,view);
+        notice?.update(progress(prepared.index+1),'AI 正在看图审核');
         await reviewSequenceFrame({view,run,prepared,task,settings:reviewSettings});
       }
       run.task=null;Object.assign(run,await api.continuous_state(run.id));sequenceResults(run,view);sequenceControls(view);
@@ -785,10 +804,16 @@ async function startSequenceGeneration(mode='continuous', options={}){
       }
     }
     Object.assign(run,await api.continuous_state(run.id));sequenceResults(run,view);
+    if(run.status==='completed'){
+      const last=run.completed.at(-1).ids[0];
+      notice?.done('✅ '+label+' · 全部完成',`共 ${run.completed.length} 张 · 查看新图 ↗`,()=>viewTaskImage(last));
+    }else if(view.stopRequested||run.status==='stopped')notice?.dismiss();
+    else notice?.fail('❌ '+label+'失败',run.notice||'分镜未全部完成');
     sequenceStatus(`${run.status==='completed'&&!view.stopRequested?'已完成':'已停止'} · 已保存 ${run.completed.length}/${run.config.count} 张`+(run.notice?'\n'+run.notice:''),false,view);
     await syncAfterSequenceRun(run);
   }catch(error){
     let detail=error.message||String(error);
+    notice?.fail('❌ '+label+'失败',detail);
     if(started){
       run.task=null;
       try{Object.assign(run,await api.continuous_state(run.id));}

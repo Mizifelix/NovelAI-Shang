@@ -10,6 +10,8 @@ let draftImageId = null;
 const galleryImageCache=new Map();
 const galleryCards=new Map(),galleryFolderSelections=new Map(),favoriteWrites=new Map();
 const GALLERY_PAGE_SIZE=150;
+let hideManga=true;
+const isMangaFolder=name=>/^漫画(?:\/|$)/.test(name);
 let galleryTotal=0, galleryLoadingMore=false, galleryLoadMoreError='';
 let galleryMoreSerial=0, galleryTailTarget=GALLERY_PAGE_SIZE;
 let activeGalleryButton=null, galleryHasMore=false, favoriteRevision=0;
@@ -55,16 +57,19 @@ function preloadAdjacentGalleryImages(id){
 // Invalidate both sides of the RPC, so an in-flight pre-write read cannot refill it.
 function galleryCacheAPI(bridge){
   const uploadingExamples=new Map();
+  const research=new Set(['reverse_research_run','reverse_trial_generate','reverse_auto_prepare','reverse_auto_step','reverse_auto_generate','reverse_auto_close']);
   const firstID=new Set(['favorite','rename_image','move_image','delete_image','auto_name_image_from_prompt','image_reverse_use','generated_character_sort_result']);
   const firstIDs=new Set(['move_images','delete_images','batch_auto_name_from_prompt','batch_unify_name_images','save_image_lineage_settings','set_image_parent']);
   const secondID=new Set(['ai_name_image','ai_organize_image','ai_sort_image_by_character','save_draft']);
   const imageTargets=new Set(['ai_apply_target','append_precise_references']);
   const folderChanges=new Set(['rename_folder','merge_folders','delete_folder','batch_rename_folder_character']);
-  const resultChanges=new Set(['generate','upscale_image','reverse_auto_generate','reverse_trial_generate','continuous_generate','import_images','import_bytes','image_reverse_import','artist_style_import_to_gallery','restore_image','unify_naming_from_reference','reclassify_by_first_character','apply_character_sort_groups','cleanup_redundant_image_sidecars']);
+  const resultChanges=new Set(['generate','upscale_image','run_director_tool','reverse_auto_generate','reverse_trial_generate','continuous_generate','import_images','import_bytes','image_reverse_import','artist_style_import_to_gallery','restore_image','unify_naming_from_reference','reclassify_by_first_character','apply_character_sort_groups','cleanup_redundant_image_sidecars']);
   const originalLoad=bridge.load_image_draft,originalSwitch=bridge.switch_image_prompt_version;
   return new Proxy(bridge,{get(target,name){
     if(name==='activate_image_draft'&&(target.load_image_draft!==originalLoad||target.switch_image_prompt_version!==originalSwitch))return undefined;
     const method=target[name];
+    // Empty-folder cleanup must retain the virtual destinations for new manga.
+    if(name==='folders')return ()=>method.call(target,true);
     // Artist examples use a single captured scope argument. A card removed while
     // reading still releases its late receipt in the original conversation.
     if(name==='ai_import_attachment_bytes')return async(file,data,scope,...rest)=>{
@@ -87,12 +92,17 @@ function galleryCacheAPI(bridge){
       await flushSendFilterWrites();
       return method.apply(target,args);
     };
-    if(!firstID.has(name)&&!firstIDs.has(name)&&!secondID.has(name)&&!folderChanges.has(name)&&!resultChanges.has(name)&&!imageTargets.has(name))return method;
+    if(!firstID.has(name)&&!firstIDs.has(name)&&!secondID.has(name)&&!folderChanges.has(name)&&!resultChanges.has(name)&&!imageTargets.has(name)&&!research.has(name))return method;
     return async(...args)=>{
       const ids=firstID.has(name)?[args[0]]:firstIDs.has(name)?args[0]:secondID.has(name)?[args[1]]:imageTargets.has(name)?[args[0].image_id]:folderChanges.has(name)?[...galleryImageCache].filter(([,entry])=>entry.image&&(entry.image.folder===args[0]||entry.image.folder.startsWith(args[0]+'/'))).map(([id])=>id):[];
       invalidateGalleryImages(ids);
       try{
-        const result=await method.apply(target,args);
+        const result=research.has(name)&&window.taskNotify
+          ?await observeReverseCall(name,args,()=>method.apply(target,args)):await method.apply(target,args);
+        if((name==='upscale_image'||name==='run_director_tool')&&result.status==='generated'){
+          const requestId=args[name==='upscale_image'?5:8];
+          for(const task of generationJobs.values())if(task.pending.has(requestId))task.resultIds=result.ids;
+        }
         if(resultChanges.has(name)||folderChanges.has(name)){
           const changed=typeof result==='string'?[result]:Array.isArray(result)?result:result?.ids||result?.items?.map(item=>item.id)||(result?.id?[result.id]:[]);
           invalidateGalleryImages(changed);
@@ -152,7 +162,7 @@ let batchSelecting = false, batchSelection = new Set(), switchingImage = false;
 let galleryRangeAnchor = null;
 const GALLERY_DRAG_MIME='application/x-novelai-gallery';
 let dragExportBase='';
-let galleryDrag=null, galleryOrderBusy=false, galleryLoadedView='', galleryRefreshSerial=0;
+let galleryDrag=null, galleryDropMark=null, galleryOrderBusy=false, galleryLoadedView='', galleryRefreshSerial=0;
 let galleryScrollFrame=0, galleryScrollStep=0, galleryIgnoreClickUntil=0;
 let galleryBrowseSerial=0, galleryFolderSave=Promise.resolve();
 let previewScale = 1, previewFit = true, previewDrag = null;
@@ -501,6 +511,7 @@ function copyAllEditorPrompts() {
 }
 
 function persist(promptsChanged=true) {
+  $('undoNewDraftBtn')?.remove();
   draftDirty=true;++draftDirtyRevision;
   ++chatEditorRevision;
   if(promptsChanged){
@@ -810,6 +821,7 @@ function canonicalImageModel(model) {
   return Object.hasOwn(imageModelAliases,key) ? imageModelAliases[key] : model;
 }
 function renderDraft() {
+  $('undoNewDraftBtn')?.remove();
   renderConciseAutoAudit();
   renderSendFilterBadges(false);
   syncImagePromptVersionUI();
@@ -876,7 +888,12 @@ async function loadImageParameters(item,scope) {
   if(!await flush())throw Error('原图参数已载入，但画稿未保存');
   toast(`已载入原图参数，${sizeNote}提示词和张数未改动`);
 }
+function renderStageSpec() {
+  $('stageSpec').textContent = selected?.missing ? '原图缺失 · 提示词与参数仍可载入'
+    : `${draft.width} × ${draft.height} · ${$('model').selectedOptions[0].textContent}`;
+}
 function renderSize() {
+  renderStageSpec();
   syncCharacterCoordsStage();
   syncImageEdit();
   const size = `${draft.width},${draft.height}`;
@@ -1050,11 +1067,12 @@ async function readGalleryThumbnails(){
   galleryThumbLoading=true;
   try{
     while(galleryThumbQueue.size){
-      const batch=[...galleryThumbQueue].slice(0,24);
-      for(const card of batch){
+      const batch=[];
+      for(const card of galleryThumbQueue){
         galleryThumbQueue.delete(card);
         galleryThumbObserver.unobserve(card.button);
         card.loading=true;
+        if(batch.push(card)===24)break;
       }
       let thumbs;
       try{thumbs=await api.image_lineage_thumbnails(batch.map(card=>card.image.id));}
@@ -1071,13 +1089,13 @@ async function readGalleryThumbnails(){
     }
   }finally{galleryThumbLoading=false;}
 }
+const thumbDeleteHTML='<button type="button" class="thumb-delete" title="永久删除图片 · Delete">×</button>';
 function createGalleryCard(id){
   const item=document.createElement('div');
   item.className='thumb-item';
   // Dynamic text and IDs are assigned through DOM properties, never interpolated.
   item.innerHTML='<button class="thumbnail" draggable="true"><img draggable="false"><small class="thumb-caption"></small></button>'+
-    '<button type="button" class="thumb-folder-jump" hidden></button>'+
-    '<button class="thumb-delete" title="永久删除图片"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button>';
+    '<button type="button" class="thumb-folder-jump" hidden></button>'+thumbDeleteHTML;
   const [button,jump,trash]=item.children,check=document.createElement('i');
   button.dataset.image=jump.dataset.jumpFolderImage=trash.dataset.deleteImage=id;
   check.className='thumb-check';check.setAttribute('aria-hidden','true');
@@ -1096,13 +1114,13 @@ function dropGalleryCard(id){
   card.item.remove();
 }
 function patchGalleryCheck(card){
-  const {item,button,check,trash,image}=card;
+  const {item,button,check,image}=card;
   const checked=batchSelecting&&batchSelection.has(image.id);
   syncGalleryFolderJump(card);
   if(batchSelecting!==card.batch){
     card.batch=batchSelecting;
-    if(batchSelecting){trash.remove();button.append(check);}
-    else{check.remove();button.removeAttribute('aria-pressed');if(!trash.parentNode)item.append(trash);}
+    if(batchSelecting)button.append(check);
+    else{check.remove();button.removeAttribute('aria-pressed');}
     card.checked=null;
   }
   if(card.checked!==checked){
@@ -1182,7 +1200,7 @@ function renderGallery(added=null){
     for(const id of galleryCards.keys())if(!visible.has(id))dropGalleryCard(id);
     for(const id of batchSelection)if(!visible.has(id))batchSelection.delete(id);
     let cursor=gallery.firstElementChild;
-    for(const image of galleryDisplayImages()){
+    for(const image of galleryDisplayImages(tasks)){
       const {item}=galleryCards.get(image.id)||createGalleryCard(image.id);
       if(cursor!==item){
         if(item.parentNode&&gallery.moveBefore)gallery.moveBefore(item,cursor);
@@ -1192,7 +1210,7 @@ function renderGallery(added=null){
       patchGalleryCard(image,tasks.has(image.id));
     }
   }
-  syncGalleryControls();syncGalleryActiveSelection();
+  syncGalleryControls(false,tasks);syncGalleryActiveSelection();
   if(previewMode==='gallery'&&$('imagePreviewDialog').open)syncPreviewNavigation(previewRequest?.id??selected?.id);
   syncArmedGalleryDelete();
   refreshContinuousResultsUI();
@@ -1228,7 +1246,7 @@ function syncGalleryChecks(changed=galleryCards.keys()){
   for(const id of changed)patchGalleryCheck(galleryCards.get(id));
   syncGalleryControls(true);
 }
-function syncGalleryControls(checksOnly=false) {
+function syncGalleryControls(checksOnly=false,taskImages=checksOnly?null:galleryTaskImageIds()) {
   const knownMore=galleryHasMore&&galleryTotal>images.length;
   if(!checksOnly){
     const count=$('imageCount'),loaded=images.length;
@@ -1242,29 +1260,24 @@ function syncGalleryControls(checksOnly=false) {
   $('batchSelectBtn').textContent = batchSelecting ? '取消多选' : '多选';
   $('batchSelectBtn').setAttribute('aria-pressed', String(batchSelecting));
   $('batchCount').textContent = `已选 ${batchSelection.size} / ${images.length}`+(knownMore?`（共 ${galleryTotal} 张）`:'');
-  $('batchSelectBtn').disabled = deletingImage || movingImages;
-  $('batchCompareBtn').disabled = batchSelection.size!==2 || deletingImage || movingImages;
-  $('batchMangaBtn').disabled = !images.length || deletingImage || movingImages;
-  $('moveBatchBtn').disabled = !batchSelection.size || deletingImage || movingImages;
-  $('deleteBatchBtn').disabled = !batchSelection.size || deletingImage || movingImages;
-  $('selectAllImages').disabled = !images.length || deletingImage || movingImages;
-  $('clearImageSelection').disabled = !batchSelection.size || deletingImage || movingImages;
-  $('cancelImageSelection').disabled = deletingImage || movingImages;
-  if(armedDelete?.button===$('deleteBatchBtn')&&(!batchSelecting||armedDelete.key!==JSON.stringify(['batch',images.filter(im=>batchSelection.has(im.id)).map(im=>im.id)])))clearArmedDelete('gallery');
-  if(armedDelete?.button!==$('deleteBatchBtn'))$('deleteBatchBtn').textContent = `永久删除${batchSelection.size ? '（'+batchSelection.size+'）' : ''}`;
+  const busy=deletingImage||movingImages;
+  $('batchSelectBtn').disabled=$('cancelImageSelection').disabled=busy;
+  $('batchCompareBtn').disabled=busy||batchSelection.size!==2;
+  $('batchMangaBtn').disabled=$('selectAllImages').disabled=busy||!images.length;
+  $('moveBatchBtn').disabled=$('deleteBatchBtn').disabled=$('clearImageSelection').disabled=busy||!batchSelection.size;
+  syncBatchDeleteLabel($('deleteBatchBtn'),batchSelection);
   syncImageNamingUI();
   if(checksOnly){
     $('manageImageLineage').disabled=lineageSaving||(!batchSelection.size&&!galleryCards.has(selected?.id));
     return;
   }
-  const taskImages=galleryTaskImageIds();
   const taskIds=images.filter(image=>taskImages.has(image.id)).map(image=>image.id),previousTaskIds=new Set(JSON.parse(galleryTaskOrderSignature));
   galleryTaskOrderSignature=JSON.stringify(taskIds);
   if(taskIds.some(id=>!previousTaskIds.has(id)))showGalleryPromotion();
   refreshV2WorkspaceTabs();
   renderImageLineageControls();renderGalleryNavigation();
 }
-function galleryView() {return {query:$('imageSearch').value.trim(),favorite:favoriteOnly,folder:galleryFolder,lineage:galleryLineage,character:galleryCharacter};}
+function galleryView() {return {query:$('imageSearch').value.trim(),favorite:favoriteOnly,folder:galleryFolder,lineage:galleryLineage,character:galleryCharacter,hideManga:galleryFolder===null&&hideManga};}
 function galleryDropOrder(ids,source,target,after) {
   if(source===target)return ids.slice();
   const next=ids.filter(id=>id!==source),index=next.indexOf(target);
@@ -1272,16 +1285,18 @@ function galleryDropOrder(ids,source,target,after) {
   return next;
 }
 function clearGalleryDropMark() {
-  $('gallery').querySelectorAll('.drop-before,.drop-after').forEach(node=>node.classList.remove('drop-before','drop-after'));
+  galleryDropMark?.classList.remove('drop-before','drop-after');
+  galleryDropMark=null;
 }
 function clearGalleryDrag() {
-  const wasDragging=!!galleryDrag;
+  const drag=galleryDrag;
   galleryDrag=null;galleryScrollStep=0;
   cancelAnimationFrame(galleryScrollFrame);galleryScrollFrame=0;
   clearGalleryDropMark();
-  $('gallery').querySelectorAll('.dragging').forEach(node=>node.classList.remove('dragging'));
   document.querySelectorAll('.folder-drop-hover').forEach(node=>node.classList.remove('folder-drop-hover'));
-  if(wasDragging){renderGalleryNavigation();resumeGalleryRefresh();}
+  if(!drag)return;
+  for(const id of drag.moveIds)galleryCards.get(id)?.item.classList.remove('dragging');
+  renderGalleryNavigation();resumeGalleryRefresh();
 }
 function scrollGalleryDrag() {
   galleryScrollFrame=0;
@@ -1293,12 +1308,12 @@ async function saveGalleryOrder(ids,view) {
   if(galleryOrderBusy)return;
   galleryOrderBusy=true;const serial=++galleryRefreshSerial,key=JSON.stringify(view),revision=favoriteRevision;
   try {
-    const ordered=await api.reorder_images(ids,view.query,view.favorite,view.folder,view.lineage,view.character);
+    const ordered=await api.reorder_images(ids,view.query,view.favorite,view.folder,view.lineage,view.character,view.hideManga);
     if(serial===galleryRefreshSerial&&key===JSON.stringify(galleryView())) {
       mergeGalleryRows(ordered,revision);galleryLoadedView=key;renderGallery();toast('顺序已保存');
     } else await refreshImages('view');
   } catch(error) {
-    toast(error.message||String(error));
+    toast(error.message||String(error),true);
   } finally {galleryOrderBusy=false;refreshGalleryTaskOrder();resumeGalleryRefresh();}
 }
 function galleryDragData(ids) {
@@ -1322,12 +1337,13 @@ async function copyImageFile(imageId){
 }
 function showGalleryDrag(drag) {
   galleryDrag=drag;
-  for(const item of $('gallery').querySelectorAll('[data-image]'))if(drag.moveIds.includes(item.dataset.image))item.closest('.thumb-item').classList.add('dragging');
+  for(const id of drag.moveIds)galleryCards.get(id)?.item.classList.add('dragging');
   renderGalleryNavigation();
 }
 function bindGalleryDrag() {
   const gallery=$('gallery');
-  gallery.addEventListener('dragstart',e=>{
+  if(gallery.ondragstart)return;
+  gallery.ondragstart=e=>{
     const button=e.target.closest('[data-image]'),view=galleryView();
     if(!button||galleryOrderBusy||movingImages||folderOperationBusy||deletingImage||switchingImage||JSON.stringify(view)!==galleryLoadedView){e.preventDefault();return;}
     const id=button.dataset.image,moveIds=batchSelection.has(id)?[...batchSelection]:[id];
@@ -1335,16 +1351,20 @@ function bindGalleryDrag() {
     const first=selected?.id===moveIds[0]?selected:galleryCards.get(moveIds[0])?.image;
     if(first&&!first.missing)attachExternalImageDrag(e.dataTransfer,first.id,first.title);
     showGalleryDrag({id,view,ids:images.map(im=>im.id),moveIds,reorder:!batchSelecting&&moveIds.length===1&&!galleryTaskImageIds().has(id)});
-  });
+  };
   gallery.addEventListener('dragover',e=>{
     if(!galleryDrag)return;
-    e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=galleryDrag.reorder?'move':'none';clearGalleryDropMark();
-    const button=e.target.closest('[data-image]');
-    if(galleryDrag.reorder&&button&&!galleryTaskImageIds().has(button.dataset.image)&&button.dataset.image!==galleryDrag.id) {
-      const rect=button.getBoundingClientRect();
-      button.closest('.thumb-item').classList.add(e.clientX<rect.left+rect.width/2?'drop-before':'drop-after');
-    }
-    const bounds=gallery.getBoundingClientRect();
+    e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect=galleryDrag.reorder?'move':'none';
+    const button=e.target.closest('[data-image]'),bounds=gallery.getBoundingClientRect();
+    if(galleryDrag.reorder&&button&&button.dataset.image!==galleryDrag.id&&!galleryTaskImageIds().has(button.dataset.image)) {
+      const rect=button.getBoundingClientRect(),item=button.closest('.thumb-item');
+      const side=e.clientX<rect.left+rect.width/2?'drop-before':'drop-after';
+      if(item!==galleryDropMark||!item.classList.contains(side)){
+        clearGalleryDropMark();
+        galleryDropMark=item;
+        item.classList.add(side);
+      }
+    }else clearGalleryDropMark();
     galleryScrollStep=e.clientY<bounds.top+28?-9:e.clientY>bounds.bottom-28?9:0;
     if(!galleryScrollFrame&&galleryScrollStep)galleryScrollFrame=requestAnimationFrame(scrollGalleryDrag);
   });
@@ -1371,20 +1391,25 @@ function renderFolders() {
   if($('moveDialog').open)renderMoveTargets();
   renderDraftContext();
 }
+function syncStageActions() {
+  const disabled = $('mainImage').hidden;
+  $('imageEditTools').disabled = disabled;
+  for (const button of $('stageOverlayBar').querySelectorAll('[data-stage-action]')) button.disabled = disabled;
+  renderStageSpec();
+}
 function clearImage() {
   clearArmedDelete('gallery');
-  stageManga.close();
+  stageManga.changeImage();
   ++gallerySelectionRevision;++reversePromptEpoch;++reversePreviewEpoch;
   selected = null;syncGalleryActiveSelection();
   syncFavoriteButton();
   renderDraftContext();
   if ($('imagePreviewDialog').open&&previewMode==='gallery') $('imagePreviewDialog').close();
-  $('zoomImageBtn').disabled = $('imageEditTools').disabled = true;
   syncImageEditSourceBadge();
   $('mainImage').draggable = false;
   $('mainImage').hidden = true; $('imageEmpty').hidden = false;
   syncCharacterCoordsStage();
-  $('imageEmpty').querySelector('h3').textContent = '把图片放进来';
+  syncStageActions();
   $('imageTitle').value = ''; $('imageTitle').title = '';
   syncImageTitleState();
   $('imageSummary').textContent = '—'; $('imageSummary').title = '';
@@ -1437,9 +1462,8 @@ async function refreshImages(mode='force',options=null){
   if(!background)foregroundGalleryRead=serial;
   try{
     const knownLineage=force?null:imageLineages.version??null;
-    const args=[view.query,view.favorite,view.folder,view.lineage,view.character,knownLineage,force];
-    if(full||limit>GALLERY_PAGE_SIZE)args.push(full,limit);
-    const state=await api.gallery_snapshot(...args);
+    const state=await api.gallery_snapshot(view.query,view.favorite,view.folder,view.lineage,view.character,
+      knownLineage,force,full,limit,view.hideManga);
     if(serial!==galleryRefreshSerial||key!==JSON.stringify(galleryView()))return false;
     if(background&&busyGalleryRefresh(options))return false;
     if(background&&sameView&&!full&&images.length>limit)return queueGalleryRefresh();
@@ -1458,7 +1482,7 @@ async function refreshImages(mode='force',options=null){
     renderFolders();
     if(!sameView)$('gallery').scrollTop=0;
     renderGallery();
-    if($('galleryTheaterDialog').open)await refreshTheater(mode==='favorite');
+    if($('galleryTheaterDialog').open&&mode!=='manga-filter')await refreshTheater(mode==='favorite');
     return true;
   }finally{
     if(foregroundGalleryRead===serial){foregroundGalleryRead=0;resumeGalleryRefresh();}
@@ -1499,7 +1523,7 @@ async function requestGalleryPage(all){
   try{
     if(typeof api.gallery_more!=='function')return await refreshImages('view',{full:all,limit});
     const next=await api.gallery_more(view.query,view.favorite,view.folder,view.lineage,view.character,
-      images.map(image=>image.id),GALLERY_PAGE_SIZE,all);
+      images.map(image=>image.id),GALLERY_PAGE_SIZE,all,view.hideManga);
     if(!currentGalleryPage(serial,key)||galleryPageBusy())return;
     if(!next)return await refreshImages(true,{limit:all?null:limit,full:all});
     appendGalleryPage(next);
@@ -1530,17 +1554,42 @@ async function refillGalleryTail(serial){
   if(galleryPageBusy()||galleryLoadingMore){scheduleGalleryTail(serial);return;}
   const target=galleryTailTarget,size=images.length;
   if(target>50000)return refreshImages(true,{full:true});
-  const args=[view.query,view.favorite,view.folder,view.lineage,view.character,images.map(im=>im.id)];
-  if(target>GALLERY_PAGE_SIZE)args.push(target);
-  const tail=await api.gallery_tail(...args);
+  const tail=await api.gallery_tail(view.query,view.favorite,view.folder,view.lineage,view.character,
+    images.map(im=>im.id),target,view.hideManga);
   if(!currentGalleryPage(serial,key)||size!==images.length)return;
   if(galleryPageBusy()||galleryLoadingMore){scheduleGalleryTail(serial);return;}
   if(!tail)return refreshImages(true,{limit:target});
   appendGalleryPage(tail);
 }
+function syncBatchDeleteLabel(button,chosen){
+  if(armedDelete?.button===button){
+    const ids=JSON.parse(armedDelete.key)[1];
+    if(ids.length===chosen.size&&ids.every(id=>chosen.has(id)))return;
+    clearArmedDelete('gallery');
+  }
+  button.textContent=`🗑️ 删除选中 (${chosen.size})`;
+}
+function isGalleryDeleteKey(event){
+  return event.key==='Delete'&&!event.defaultPrevented&&!event.repeat&&!event.isComposing&&event.keyCode!==229&&
+    !event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&
+    !isTextEntry(event.target)&&!isTextEntry(document.activeElement);
+}
 function deleteImage(id, button=$('deleteImageBtn')) {
-  const image = images.find(im => im.id === id) || selected;
-  requestPermanentDelete('image', id, image.title, button);
+  return requestPermanentDelete('image',id,button);
+}
+function syncQuickDelete(enabled,saving=false){
+  const preview=$('seamlessDirectDelete');
+  preview.checked=enabled;preview.disabled=saving;
+  for(const button of [$('galleryQuickDelete'),$('theaterQuickDelete')]){
+    button.setAttribute('aria-pressed',String(enabled));button.disabled=saving;
+  }
+}
+async function setQuickDelete(enabled){
+  clearArmedDelete();
+  syncQuickDelete(enabled,true);
+  try{await api.set_seamless_delete(enabled);}
+  catch(error){syncQuickDelete(!enabled);toast(error.message||String(error),true);return;}
+  syncQuickDelete(enabled);
 }
 let galleryQuickActionsBound=false;
 function bindGalleryQuickActions() {
@@ -1549,19 +1598,17 @@ function bindGalleryQuickActions() {
   if ($('promptAutoNameBtn')) $('promptAutoNameBtn').onclick=autoNameImageFromPrompt;
   if ($('seamlessDeleteConfirm')) $('seamlessDeleteConfirm').onclick=confirmPermanentDelete;
   if ($('seamlessDeleteCancel')) $('seamlessDeleteCancel').onclick=cancelSeamlessDelete;
-  if ($('seamlessDirectDelete')) $('seamlessDirectDelete').onchange=async event=>{
-    clearArmedDelete();
-    const control=event.target,enabled=control.checked;control.disabled=true;
-    try{await api.set_seamless_delete(enabled);}
-    catch(error){control.checked=!enabled;toast(error.message||String(error),true);}
-    finally{control.disabled=false;}
-  };
+  $('seamlessDirectDelete').onchange=event=>setQuickDelete(event.target.checked);
+  $('galleryQuickDelete').onclick=$('theaterQuickDelete').onclick=()=>setQuickDelete(!$('seamlessDirectDelete').checked);
   for(const type of ['pointerdown','click'])document.addEventListener(type,event=>{
     if(armedDelete&&!armedDelete.button.contains(event.target))clearArmedDelete();
   },true);
   document.addEventListener('keydown',event=>{if(event.key==='Escape')clearArmedDelete();},true);
   document.addEventListener('change',()=>clearArmedDelete(),true);
-  document.addEventListener('close',event=>{if(armedDelete&&event.target.contains(armedDelete.button))clearArmedDelete();},true);
+  // Native close is queued and can arrive after a dialog has reopened.
+  const disarm=panel=>{if(armedDelete&&panel.contains(armedDelete.button))clearArmedDelete();};
+  document.addEventListener('beforetoggle',e=>{if(e.newState==='closed')disarm(e.target);},true);
+  $('galleryBrowseDialog').addEventListener('close',e=>disarm(e.target));
 
 }
 // One physical trigger owns the armed state; no DOM replacement or confirmation UI.
@@ -1585,9 +1632,9 @@ function syncArmedGalleryDelete() {
   if(kind!=='image')return;
   const thumb=$('gallery').querySelector(`[data-delete-image="${CSS.escape(id)}"]`);
   if(button.matches('[data-delete-image]')){
-    if(!thumb||!images.some(image=>image.id===id)){clearArmedDelete('gallery');return;}
+    if(!thumb){clearArmedDelete('gallery');return;}
     // A redraw replaces the node, not the physical delete trigger's identity.
-    if(button!==thumb)armDeleteButton(thumb,'gallery',key,null,'再点一次永久删除');
+    if(button!==thumb)armDeleteButton(thumb,'gallery',key,'再点删','再点一次永久删除');
   }else if(button===$('deleteImageBtn')&&selected?.id===id&&thumb){
     thumb.classList.add('is-armed-mirror');
   }
@@ -1609,13 +1656,13 @@ function cancelSeamlessDelete() {
   $('seamlessDeleteBar').hidden=true;
   if($('deleteDialog').open&&!deletingImage)$('deleteDialog').close();
 }
-function requestPermanentDelete(kind, id, title, button, rows=images, requireConfirmation=false) {
-  if (deletingImage) return;
+function requestPermanentDelete(kind,id,button,rows=images,requireConfirmation=false) {
+  if (deletingImage||movingImages||folderOperationBusy) return;
   if (switchingImage) { toast('图片切换完成后再删除'); return; }
   $('seamlessDeleteBar').hidden=true;
   const direct=!requireConfirmation&&(kind==='image'||kind==='batch')&&$('seamlessDirectDelete').checked;
   const key=JSON.stringify([kind,id]);
-  const text=button.matches('[data-delete-image]')?null:kind==='batch'?`再点删除（${id.length}）`:kind==='all'?`再点清空（${$('trashList').querySelectorAll('[data-purge-image]').length}）`:'再点删除';
+  const text=kind==='batch'?`再点删除（${id.length}）`:kind==='all'?`再点清空（${$('trashList').querySelectorAll('[data-purge-image]').length}）`:'再点删';
   if(!direct&&!armDeleteButton(button,'gallery',key,text,'再点一次永久删除')){syncArmedGalleryDelete();return;}
   clearArmedDelete();
   pendingDelete={kind,id,rows};
@@ -1626,7 +1673,6 @@ async function confirmPermanentDelete() {
   if (switchingImage) { toast('图片切换完成后再删除'); return; }
   const action = pendingDelete;
   clearArmedDelete('gallery');
-  let cleanupNotice='';
   deletingImage = true;
   $('deleteConfirm').disabled = true;
   $('deleteCancel').disabled = true;
@@ -1635,19 +1681,20 @@ async function confirmPermanentDelete() {
   try {
     if (action.kind === 'image' || action.kind === 'batch') {
       const removed = action.kind === 'batch' ? action.id : [action.id];
-      const neighbor = nextGalleryImageId(removed);
       const removedIds=new Set(removed);
+      const neighbor=nextGalleryImageId(removedIds,selected?.id);
       const {rows=images}=action;
       const deleted = rows.filter(image=>removedIds.has(image.id));
-      if(selected&&removed.includes(selected.id)&&!deleted.some(image=>image.id===selected.id))deleted.push(selected);
+      if(selected&&removedIds.has(selected.id)&&!deleted.some(image=>image.id===selected.id))deleted.push(selected);
       const folderDeletes = new Map(),characterDeletes = new Map();
       for(const image of deleted){
         folderDeletes.set(image.folder,(folderDeletes.get(image.folder)||0)+1);
+        if(image.folder.startsWith('漫画/'))folderDeletes.set('漫画',(folderDeletes.get('漫画')||0)+1);
         for(const name of image.character_names)characterDeletes.set(name,(characterDeletes.get(name)||0)+1);
       }
       const cleanupNeeded=$('autoCleanupEmptyFolders').checked&&folders.some(folder=>folder.name&&folderDeletes.has(folder.name)&&folder.count<=folderDeletes.get(folder.name));
       ++galleryRefreshSerial;
-      if(workflowActive||!removed.includes(draftImageId))await flushPendingImageDraft();
+      if(workflowActive||!removedIds.has(draftImageId))await flushPendingImageDraft();
       else clearTimeout(saveTimer);
       invalidateGalleryImages(removed);
       const remove=async()=>{
@@ -1659,7 +1706,7 @@ async function confirmPermanentDelete() {
           workspaceSendFilters.delete('image:'+id);
           characterViews.delete(id);
         }
-        if(removed.includes(draftImageId)){
+        if(removedIds.has(draftImageId)){
           draftImageId=null;++ordinaryDraftRevision;draftDirty=false;clearTimeout(saveTimer);
           restoreImageAIWorkspace();
         }
@@ -1667,27 +1714,34 @@ async function confirmPermanentDelete() {
       await queueDocumentWrite(remove);
       forgetImageEdits(removed);
       refreshV2WorkspaceTabs(removed);
-      batchSelection.clear();galleryRangeAnchor=null;
+      for(const id of removed)batchSelection.delete(id);
+      galleryRangeAnchor=null;
       ++galleryRefreshSerial;
+      const focused=$('gallery').contains(document.activeElement)
+        ?document.activeElement.closest('.thumb-item')?.querySelector('[data-delete-image]')?.dataset.deleteImage:null;
+      const focusNext=focused===selected?.id?neighbor:nextGalleryImageId(removedIds,focused);
+      const loaded=images.length;
       images=images.filter(image=>!removedIds.has(image.id));
-      galleryTotal=Math.max(images.length,galleryTotal-removed.length);
-      if(galleryHasMore)galleryTailTarget=Math.max(galleryTailTarget,images.length+removed.length);
+      galleryTotal=Math.max(images.length,galleryTotal-(loaded-images.length));
+      if(galleryHasMore){
+        galleryTailTarget=Math.max(galleryTailTarget,loaded);
+        if(loaded-images.length<removed.length)galleryRefreshDeferred=true;
+      }
       removeGalleryImageNodes(removed);
       for(const folder of folders)folder.count-=folderDeletes.get(folder.name)||0;
       galleryCharacters=galleryCharacters.map(item=>({...item,count:item.count-(characterDeletes.get(item.name)||0)})).filter(item=>item.count>0);
       pruneDeletedLineages(removed);
       const previousFolder=galleryFolder;
-      const cleaned=cleanupNeeded?await syncAutoCleanedFolders():[];
+      if(cleanupNeeded)await syncAutoCleanedFolders();
       if(previousFolder!==galleryFolder)galleryRefreshDeferred=true;
       else galleryLoadedView=JSON.stringify(galleryView());
       renderFolders();
-      if(cleaned.length)cleanupNotice='；自动清理空文件夹：'+cleaned.join('、');
-      if (selected && removed.includes(selected.id)) {
-        deletingImage=false;
-        $('deleteConfirm').disabled=false;$('deleteCancel').disabled=false;
+      if($('galleryTheaterDialog').open)removeTheaterImages(removedIds);
+      if (selected && removedIds.has(selected.id)) {
         if (images.length) await activateGalleryImage(images.some(im=>im.id===neighbor)?neighbor:images[0].id);
         else clearImage();
       } else if (selected && $('imagePreviewDialog').open) updateImagePreview();
+      if(focusNext&&document.activeElement===document.body)galleryCards.get(focusNext)?.button.focus();
       if (!images.length) batchSelecting=false;
       const serial=galleryRefreshSerial;
       setTimeout(()=>{
@@ -1706,8 +1760,6 @@ async function confirmPermanentDelete() {
     if ($('seamlessDeleteBar')) $('seamlessDeleteBar').hidden = true;
     pendingDelete = null;
     if (workflowActive) await refreshWorkflowPreviews();
-    if($('galleryTheaterDialog').open)await refreshTheater();
-    toast(action.kind === 'all' ? '旧回收站已永久清空' : '图片和配套参数已永久删除'+cleanupNotice);
     return true;
   } catch(error) {
     // A failed filesystem/cleanup transaction may have changed disk state.
@@ -1818,7 +1870,7 @@ async function selectImage(id,keepContinuousWindow=false,revision=++gallerySelec
   const image = await cachedGalleryImage(id);
   if(revision!==gallerySelectionRevision)return false;
   const continuousPanel = $('continuousPanel'), novelPanel = $('novelGenPanel');
-  if(selected?.id!==id||image.missing)stageManga.close();
+  if(selected?.id!==id||image.missing)stageManga.changeImage();
   if(!keepContinuousWindow&&selected?.id!==id&&((continuousPanel&&!continuousPanel.hidden)||(novelPanel&&!novelPanel.hidden)))setContinuousPanelVisible(false);
   selected = image;
   if(favoriteWrites.has(id))selected.favorite=favoriteWrites.get(id).value;
@@ -1828,9 +1880,8 @@ async function selectImage(id,keepContinuousWindow=false,revision=++gallerySelec
   $('mainImage').draggable = !selected.missing && $('stageInpaintLayer').hidden && $('stageMangaLayer').hidden;
   $('mainImage').hidden = selected.missing; $('imageEmpty').hidden = !selected.missing;
   syncCharacterCoordsStage();
-  $('zoomImageBtn').disabled = $('imageEditTools').disabled = selected.missing;
+  syncStageActions();
   syncImageEditSourceBadge();
-  $('imageEmpty').querySelector('h3').textContent = selected.missing ? '原图缺失 · 提示词与参数仍可载入' : '把图片放进来';
   $('imageTitle').value = selected.title;
   $('imageTitle').title = selected.path;
   syncImageTitleState();
@@ -1871,7 +1922,7 @@ function finishEditorSwitch(revision){
 }
 function offerDraftUndo(revisionId){
   const current=draftEditBinding(),undo=document.createElement('button');
-  undo.type='button';undo.textContent='撤回';undo.title='取回上稿内容，仍作为独立画稿';
+  undo.type='button';undo.title='取回上稿内容，仍作为独立画稿';
   undo.onclick=async()=>{
     undo.disabled=true;
     const before=await api.revision(revisionId);
@@ -1881,9 +1932,8 @@ function offerDraftUndo(revisionId){
     renderDraft();renderPresets();persist();
     await flush();toast('已取回上稿内容');
   };
-  toast('已新建独立画稿');
-  $('toast').append(undo);
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,7000);
+  undo.id='undoNewDraftBtn';undo.className='quiet';undo.textContent='撤回新建';
+  $('newCopyDraftBtn').after(undo);
 }
 async function newDraft(mode){
   if(draftCreation)return draftCreation;
@@ -1914,7 +1964,7 @@ async function newDraft(mode){
     draftDirty=false;++draftDirtyRevision;++ordinaryDraftRevision;characterViews.delete(null);
     for(const key of presetUndoRecords.keys())if(key.startsWith('draft|'))presetUndoRecords.delete(key);
     forgetV2ParameterBaseline('draft');
-    renderDraft();renderPresets();$('saveStatus').textContent='● 已保存到本地';
+    renderDraft();renderPresets();$('saveStatus').textContent='● 已新建';
     restoreImageAIWorkspace();
     offerDraftUndo(result.revision_id);
     return true;
@@ -1979,14 +2029,11 @@ async function activateGalleryImage(id,keepContinuousWindow=false,original=true)
   }
 }
 
-function nextGalleryImageId(removed) {
-  if (!selected || !removed.includes(selected.id)) return null;
-  const index=images.findIndex(im=>im.id===selected.id);
-  for (let distance=1;distance<images.length;distance++) {
-    for (const neighbor of [index+distance,index-distance]) {
-      if (neighbor>=0 && neighbor<images.length && !removed.includes(images[neighbor].id)) return images[neighbor].id;
-    }
-  }
+function nextGalleryImageId(removed,id) {
+  if(!removed.has(id))return null;
+  const ordered=galleryDisplayImages(),index=ordered.findIndex(im=>im.id===id);
+  for(let i=index+1;i<ordered.length;i++)if(!removed.has(ordered[i].id))return ordered[i].id;
+  for(let i=index-1;i>=0;i--)if(!removed.has(ordered[i].id))return ordered[i].id;
   return null;
 }
 function toggleBatchImage(id, range=false) {
@@ -2012,9 +2059,8 @@ function cancelGallerySelection() {
   batchSelecting=false;batchSelection.clear();galleryRangeAnchor=null;syncGalleryChecks();
 }
 function deleteSelectedImages() {
-  const chosen = images.filter(im => batchSelection.has(im.id));
-  if (!chosen.length) return;
-  requestPermanentDelete('batch', chosen.map(im => im.id), chosen.map(im => im.title).join('、'), $('deleteBatchBtn'));
+  const ids=images.filter(image=>batchSelection.has(image.id)).map(image=>image.id);
+  if(ids.length)return requestPermanentDelete('batch',ids,$('deleteBatchBtn'));
 }
 let previewRequest=null, cancelPreviewDecode=null, finishPreviewClick=null;
 function syncPreviewNavigation(id) {
@@ -2186,6 +2232,10 @@ function bindStageBackdrops() {
 function bindImagePreview() {
   bindStageBackdrops();
   $('zoomImageBtn').onclick = openImagePreview;
+  const stageActions = {inpaint:'inpaintBtn', manga:'stageMangaToggleBtn', coords:'stageCoordsShortcutBtn', export:'exportBtn', copy:'copyImageFileBtn'};
+  for (const [action, id] of Object.entries(stageActions)) {
+    $('stageOverlayBar').querySelector(`[data-stage-action="${action}"]`).onclick = () => $(id).click();
+  }
   $('mainImage').onclick = () => { if($('stageInpaintLayer').hidden)openImagePreview(); };
   $('mainImage').tabIndex = 0;
   $('mainImage').setAttribute('role', 'button');
@@ -2279,7 +2329,7 @@ function bindImagePreview() {
   dialog.addEventListener('keydown', e => {
     e.stopPropagation();
     if(isTextEntry(e.target))return;
-    if (e.key==='Delete' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.isComposing) {e.preventDefault();deletePreviewImage();return;}
+    if(isGalleryDeleteKey(e)){e.preventDefault();deletePreviewImage();return;}
     const actions={ArrowLeft:()=>stepImagePreview(-1),ArrowRight:()=>stepImagePreview(1),'+':()=>zoomImagePreview(previewScale*1.25),'=':()=>zoomImagePreview(previewScale*1.25),'-':()=>zoomImagePreview(previewScale/1.25),'0':fitImagePreview,'1':()=>zoomImagePreview(1)};
     if(actions[e.key]){e.preventDefault();actions[e.key]();}
   });
@@ -2647,9 +2697,41 @@ async function confirmGenerationRetry() {
     renderFailedGenerationJobs();
   }
 }
+// Upscale and director jobs use the same queue, but finish outside runGenerationTask.
+// Match results by request ID, never by whichever image is currently selected.
+const generationNotices=new Map();
+function syncGenerationNotices(jobs,message){
+  if(!window.taskNotify)return;
+  for(const task of jobs){
+    if(task.continuous||task===mangaBoardTask)continue;
+    const name=task.upscaleSource?'放大':task.directorRequest?'导演工具':task.job.image_edit?'改图':'跑图';
+    const next=Math.min(task.completed+1,task.count);
+    const title=`🎨 正在${name==='导演工具'?'使用':''}${name} (${next}/${task.count})`;
+    const stages=Object.values(task.states).map(state=>state.status);
+    const stage=task.cancelled?'正在停止':task.completed===task.count?'已保存 · 正在收尾':
+      stages.includes('retrying')?'等待重试':stages.includes('running')?'生成中':task.pending.size?'排队中':'准备中';
+    const detail=`NovelAI · ${stage} · 已保存 ${task.completed} 张`;
+    const active=generationNotices.get(task);
+    if(active)active.handle.update(title,detail);
+    else generationNotices.set(task,{name,handle:window.taskNotify.start(title,detail)});
+  }
+  for(const [task,{name,handle}] of generationNotices){
+    if(generationJobs.has(task.id))continue;
+    generationNotices.delete(task);
+    const id=task.resultIds?.at(-1),view=id?()=>viewTaskImage(id):null;
+    if(task.generationError||(!task.completed&&!task.cancelled&&!message.includes('已取消'))){
+      handle.fail('❌ '+name+'失败',task.generationError||message,view);
+    }else if(!task.completed)handle.dismiss();
+    else{
+      const suffix=task.completed<task.count?' · 已停止':'';
+      handle.done(`✅ ${name}完成 · 共 ${task.completed} 张${suffix}`,id?'查看新图 ↗':message,view);
+    }
+  }
+}
 let renderedGenerationTasks='';
 function renderGenerationJobs(message = '') {
   const jobs = [...generationJobs.values()];
+  syncGenerationNotices(jobs,message);
   generating = jobs.length > 0;
   $('generateBtn').disabled = false;
   $('accountBtn').disabled = generating;
@@ -2748,6 +2830,14 @@ function generationSavedText(task) {
   return `已保存 ${task.completed} 张`+(task.balanceError?'，余额刷新失败：'+task.balanceError:'');
 }
 async function runGenerationTask(task,saveDraft) {
+  // The board shares the generation queue, not the editor's archive preference.
+  // Consume the dispatch-only field before quoting, retry capture or submission.
+  if(task===mangaBoardTask){
+    task.folder=task.job.mangaArchiveKind==='page'?'漫画/成品页':'漫画/分镜素材';
+    delete task.job.mangaArchiveKind;
+    for(const frame of task.frames)delete frame.mangaArchiveKind;
+  }
+  if(task.job.cast_bible)task.characterSortOptions=null;
   // Manual generation is bound to the displayed unit AND total. AI, retries
   // and sequences already carry their own per-image ceiling.
   const explicit = Object.hasOwn(task,'maxCost');
@@ -2805,12 +2895,13 @@ async function runGenerationTask(task,saveDraft) {
         generated=true;task.completed++;
         inheritWorkspaceSendFilter(task.sourceLocalFilter,result.ids);
         refreshConciseAuditTerms();
-        if(task.resultIds)task.resultIds.push(...result.ids);
+        (task.resultIds??=[]).push(...result.ids);
         queueGeneratedCharacterSort(result.character_sorts,frame.title||'生成图片');
         if(result.character_sort_error)toast('图片已生成；自动归档未提交：'+result.character_sort_error,true);
         void refreshReversePromptResults(task.imageId,result.ids).catch(error=>toast('图片已生成；对比更新失败：'+error.message,true));
         void queueGalleryRefresh().catch(error=>toast('图片已生成；图库刷新失败：'+error.message,true));
         if (projectId !== null) await refreshWorkflowOutputs(projectId).catch(error=>toast('图片已生成；分镜刷新失败：'+error.message,true));
+        if(task.onImage)await task.onImage(result.ids[0]);
         if(task.review&&!task.cancelled){
           for(const id of result.ids)await reviewGeneratedFrame(task,frame,id,approved);
         }
@@ -2829,8 +2920,9 @@ async function runGenerationTask(task,saveDraft) {
     message = task.completed
       ? `任务 ${task.id} · ${generationSavedText(task)}${task.cancelled ? ' · 已取消等待任务' : ''}`
       : `任务 ${task.id} · 已取消`;
-    toast(message,!!task.balanceError);
+    if(task.balanceError)toast(message,true);
   } catch (error) {
+    task.generationError=error.message;
     message = `任务 ${task.id} · 已保存 ${task.completed} 张 · ${error.message}`;
     throw new Error(message, {cause:error});
   } finally {
@@ -2903,6 +2995,22 @@ function workspacePaneMetrics(){
     pending=pending.filter(i=>!limited.includes(i));
   }
   return {keys,available,allWeights,weights,minima,widths,layout};
+}
+function syncChatDockLimits(){
+  const height=$('leftSidebar').clientHeight,handle=$('chatComposerResize'),input=$('chatInput');
+  if(!height||document.body.classList.contains('remote-web-client'))return;
+  const min=Math.max(150,Math.min(180,Math.round(height*.24)));
+  const max=Math.max(min,Math.min(460,Math.floor(height*.6)));
+  if(+handle.ariaValueMin===min&&+handle.ariaValueMax===max)return;
+  handle.ariaValueMin=min;handle.ariaValueMax=max;
+  input.style.setProperty('--chat-height-limit',max+'px');
+  // The shared dock captures its bounds at bind time. Keep the saved preference
+  // intact when a shorter window temporarily limits the visible height.
+  bindChatDock();
+  if(Number(localStorage.getItem('nai_chat_input_height'))>max){
+    input.style.setProperty('--chat-height',max+'px');
+    handle.ariaValueNow=max;
+  }
 }
 function renderWorkspaceLayout(){
   const workspace=document.querySelector('.workspace'),metrics=workspacePaneMetrics();
@@ -3122,7 +3230,7 @@ function bind() {
   $('draftTitle').addEventListener('input',()=>{draft.title=$('draftTitle').value;persist(false);});
   $('newDraftBtn').onclick=()=>newDraft('blank');
   $('newCopyDraftBtn').onclick=()=>newDraft('copy');
-  $('model').addEventListener('change',()=>{draft.model=$('model').value;persist();scheduleCost();renderPreciseReferences();});
+  $('model').addEventListener('change',()=>{draft.model=$('model').value;renderStageSpec();persist();scheduleCost();renderPreciseReferences();});
   $('size').addEventListener('change',()=>{
     if ($('size').value === 'custom') openAdvanced();
     else { [draft.width,draft.height]=$('size').value.split(',').map(Number);renderSize();persist();scheduleCost(); }
@@ -3158,7 +3266,7 @@ function bind() {
   $('saveDialog').querySelector('form').onsubmit=e=>{if(e.submitter && e.submitter.value==='cancel')return;e.preventDefault();savePreset(false);};
   document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=e=>{e.preventDefault();copyVariablePromptField(b.dataset.copy);});
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
-  document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){if((d.id==='deleteDialog'&&deletingImage)||(d.id==='chatDeleteDialog'&&chatBusy)||(d.id==='moveDialog'&&movingImages))return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));
+  document.querySelectorAll('dialog:not(#quickCommandDialog,#aiQuickSwitcherPopover)').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){if((d.id==='deleteDialog'&&deletingImage)||(d.id==='chatDeleteDialog'&&chatBusy)||(d.id==='moveDialog'&&movingImages))return;const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));
   $('advancedBtn').onclick=openAdvanced;
   $('swapSize').onclick=swapSize;
   $('advancedDialog').addEventListener('close',renderSize);
@@ -3205,8 +3313,8 @@ function bind() {
   $('locateImageBtn').onclick=()=>api.locate_image(selected.id);
   $('copyImageFileBtn').onclick=()=>copyImageFile(selected.id);
   $('trashBtn').onclick=showTrash;
-  $('trashList').onclick=e=>{const b=e.target.closest('[data-purge-image]');if(b)requestPermanentDelete('trash',b.dataset.purgeImage,b.dataset.title,b);};
-  $('emptyTrashBtn').onclick=()=>requestPermanentDelete('all',null,$('emptyTrashBtn').textContent,$('emptyTrashBtn'));
+  $('trashList').onclick=e=>{const b=e.target.closest('[data-purge-image]');if(b)requestPermanentDelete('trash',b.dataset.purgeImage,b);};
+  $('emptyTrashBtn').onclick=()=>requestPermanentDelete('all',null,$('emptyTrashBtn'));
   $('deleteConfirm').onclick=confirmPermanentDelete;
   $('deleteCancel').onclick=()=>$('deleteDialog').close();
   $('deleteDialog').addEventListener('cancel',e=>{if(deletingImage)e.preventDefault();});
@@ -3248,10 +3356,17 @@ function bind() {
   document.addEventListener('keydown',e=>{
     if(e.isComposing||e.defaultPrevented)return;
     if(e.key==='F2' && selected && !selected.missing && !e.target.closest('input,textarea,select,[contenteditable]') && !document.querySelector('dialog[open]')) {e.preventDefault();focusImageTitle();return;}
-    if(e.key==='Delete' && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (selected || batchSelection.size) &&
-       !isTextEntry(e.target) && !isTextEntry(document.activeElement) &&
-       !document.querySelector('dialog[open],:popover-open,#galleryBrowseDialog:not([hidden]),#conciseAuditPopover:not([hidden]),#appGuidePopover:not([hidden])')) {
-      e.preventDefault();if(batchSelecting)deleteSelectedImages();else deleteImage(selected.id);return;
+    if(isGalleryDeleteKey(e)&&!galleryDrag&&
+       !document.querySelector('dialog[open],:popover-open,:is(#galleryBrowseDialog,#conciseAuditPopover,#appGuidePopover,#liveMangaBoard):not([hidden])')) {
+      const focused=document.activeElement.closest('#gallery .thumb-item')?.querySelector('[data-delete-image]');
+      if(batchSelecting){
+        if(batchSelection.size){e.preventDefault();deleteSelectedImages();}
+      }else if(focused||selected){
+        e.preventDefault();
+        if(focused&&focused.dataset.deleteImage!==selected?.id)deleteImage(focused.dataset.deleteImage,focused);
+        else deleteImage(selected.id);
+      }
+      return;
     }
     if(e.ctrlKey&&e.key==='Enter'){
       if(e.defaultPrevented||e.repeat||document.querySelector('dialog[open]'))return;
@@ -3728,8 +3843,28 @@ window.addEventListener('pywebviewready',async()=>{
   api=galleryCacheAPI(window.pywebview.api);
   bindV2InputComposition();
   bindChatDraftInput();
-  const initial=await api.bootstrap();
-  if(!document.body.classList.contains('remote-web-client'))setMangaLanguage(initial.manga_language);
+  const remote=document.body.classList.contains('remote-web-client');
+  const initial=await api.bootstrap(remote?localStorage.getItem('nai_gallery_hide_manga')!=='false':'saved');
+  hideManga=initial.hide_manga!==false;
+  if(!remote)setMangaLanguage(initial.manga_language);
+  const themeBtn=$('themeToggleBtn');
+  function applyTheme(mode){
+    const dark=mode==='dark';
+    document.documentElement.dataset.theme=dark?'dark':'light';
+    themeBtn.textContent=dark?'暖暗':'暖亮';
+    themeBtn.setAttribute('aria-pressed',String(dark));
+  }
+  applyTheme(remote?localStorage.getItem('shang_desktop_theme'):initial.theme);
+  themeBtn.onclick=async()=>{
+    const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
+    themeBtn.disabled=true;
+    try{
+      if(remote)localStorage.setItem('shang_desktop_theme',next);
+      else await api.save_theme(next);
+      applyTheme(next);
+    }catch(error){toast('主题未保存：'+error.message,true);}
+    finally{themeBtn.disabled=false;}
+  };
   directorBudgetMode=initial.director_budget_mode;
   dragExportBase=initial.drag_export_base;
   DeskI18n.init(initial.ui_language,api);
@@ -3740,7 +3875,7 @@ window.addEventListener('pywebviewready',async()=>{
 
   applyAutoCleanupSetting(initial.auto_cleanup_empty_folders);
   if (typeof applyGeneratedAutoOrganize === 'function') applyGeneratedAutoOrganize(initial.generated_auto_organize);
-  if ($('seamlessDirectDelete')) $('seamlessDirectDelete').checked = !!initial.seamless_delete;
+  syncQuickDelete(!!initial.seamless_delete);
   bindAdvancedPrompts(initial.advanced_prompts_enabled);
   bindConciseMode(initial.concise_mode);
   bindConciseAutoAudit(initial.concise_auto_audit !== false);
@@ -3772,12 +3907,14 @@ window.addEventListener('pywebviewready',async()=>{
   bindPromptImport();
   bindWorkbench();
   bindV2EditorFocus();
-  bindAIStatus();
+  bindAIStatus(initial.task_notify);
   // Desktop loopback ports change on restart; rehydrate this origin's dock.
   if(initial.chat_dock&&!document.body.classList.contains('remote-web-client')){
     localStorage.setItem('nai_chat_input_height',initial.chat_dock.height);
   }
   bindV2AIComposer();
+  syncChatDockLimits();
+  new ResizeObserver(syncChatDockLimits).observe($('leftSidebar'));
   $('saveStatus').textContent='● 已保存到本地';
   const currentImage=draftImageId??images[0]?.id;
   if(currentImage)await safeInit('选中图片',()=>selectImage(currentImage));

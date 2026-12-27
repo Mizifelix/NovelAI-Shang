@@ -1610,16 +1610,19 @@ class OfflineTests(OfflinePromptTests):
         from ai_providers import MANGA_BUBBLE_TYPES, manga_bubble_schema, validate_manga_bubbles
         shape = manga_bubble_schema()['schema']['properties']['bubbles']
         self.assertEqual((shape['minItems'], shape['maxItems']), (1, 3))
-        self.assertEqual(len(shape['items']['properties']['type']['enum']), 10)
+        self.assertEqual(len(shape['items']['properties']['type']['enum']), 11)
+        self.assertIn('plain', shape['items']['properties']['type']['enum'])
         bubble = dict(type='round', text='近一点！', subtext='', x=.8, y=.2, w=.3, h=.2,
                       tail_x=0, tail_y=1, vertical=True)
         self.assertEqual(set(shape['items']['required']), set(bubble))
         for kind in MANGA_BUBBLE_TYPES:
             response = {'bubbles': [dict(bubble, type=kind)]}
             self.assertEqual(validate_manga_bubbles(response, 'zh'), response)
+        sound = dict(bubble, type='sfx', text='砰！')
+        self.assertEqual(validate_manga_bubbles({'bubbles': [sound]}, 'dual')['bubbles'][0]['subtext'], '')
         bad = [dict(bubble, **{k: v}) for k in ('x', 'y', 'w', 'h', 'tail_x', 'tail_y')
                for v in (-.001, 1.001, True, '0.4', float('nan'), float('inf'))]
-        bad += [dict(bubble, type='script'), dict(bubble, type='sfx'), dict(bubble, w=0),
+        bad += [dict(bubble, type='script'), dict(bubble, type='sfx', subtext='字' * 81), dict(bubble, w=0),
                 dict(bubble, h=0), dict(bubble, vertical=1), dict(bubble, text='  '),
                 dict(bubble, subtext=None), dict(bubble, unknown=1), {}, None]
         for response in [None, {}, {'bubbles': []}, {'bubbles': [bubble] * 4},
@@ -2922,24 +2925,44 @@ global.DeskI18n={translate:text=>text};
 global.renderFailureAnalysis=()=>{};
 for(const file of ['ai-integrations.js','ai-status.js'])
   vm.runInThisContext(fs.readFileSync(process.argv[2]+'/'+file,'utf8'));
-const presets=JSON.parse(process.argv[3]),base=presets.gemini.base_url;
+const presets=JSON.parse(process.argv[3]),base='https://generativelanguage.googleapis.com/v1beta';
+assert.equal(presets.gemini.base_url,base+'/openai');
 aiState={active:'relay',presets,profiles:[]};
 const url=$('aiConfigURL'),key=$('aiConfigKey'),provider=$('aiConfigProvider'),name=$('aiConfigName');
+const protocol=$('aiConfigProtocol'),model=$('aiConfigModel'),badge=$('aiSmartDetectBadge');
+model.oninput=renderAIConfigModels;
+bindSmartAIInput();
 for(const suffix of ['', '/v1','/v1beta','/v1beta/models','/v1beta/openai/models','/v1beta/openai/chat/completions/']){
-  url.value='https://generativelanguage.googleapis.com'+suffix;
-  provider.value='grok';name.value='Grok';autoDetectGoogleAPI('url');
+  applyAIConfigTemplate('grok');
+  url.value='https://generativelanguage.googleapis.com'+suffix;url.oninput();
   assert.equal(provider.value,'gemini');assert.equal(url.value,base);assert.equal(name.value,'Google Gemini');
+  assert.equal(protocol.value,'gemini');assert(!badge.hidden);assert.match(badge.textContent,/Google Gemini/);
 }
-provider.value='grok';url.value='https://generativelanguage.googleapis.com.invalid/v1';
-key.value='sk-offline';autoDetectGoogleAPI('url');autoDetectGoogleAPI('key');assert.equal(provider.value,'grok');
-key.value='AIza'+'offline';
+url.value='https://generativelanguage.googleapis.com.invalid/v1';url.oninput();
+key.value='sk-'+'offline';key.oninput();
+assert.equal(provider.value,'responses');assert.equal(protocol.value,'auto');assert.match(badge.textContent,/中转站/);
+const googleKey='AIza'+'offline';
 for(const [id,old,oldName,expectedName] of [['','','','Google Gemini'],['relay',presets.grok.base_url+'/','Grok','Google Gemini'],
                                            ['relay',presets.grok.base_url,'我的连接','我的连接']]){
-  aiConfigId=id;provider.value='grok';url.value=old;name.value=oldName;autoDetectGoogleAPI('key');
+  aiConfigId=id;applyAIConfigTemplate('grok');url.value=old;name.value=oldName;
+  if(oldName==='我的连接')name.oninput();
+  key.value='Bearer '+googleKey;key.oninput();
   assert.equal(provider.value,'gemini');assert.equal(url.value,base);assert.equal(name.value,expectedName);
+  assert.equal(key.value,googleKey);assert(model.value);assert(!badge.textContent.includes(googleKey));
 }
-provider.value='compatible';url.value='https://custom.invalid/v1';name.value='测试中转';autoDetectGoogleAPI('key');
-assert.equal(provider.value,'gemini');assert.equal(name.value,'测试中转');assert.equal(url.value,'https://custom.invalid/v1');
+applyAIConfigTemplate('compatible');name.value='测试中转';name.oninput();
+url.value='https://custom.invalid/v1';url.oninput();key.value=googleKey;key.oninput();
+assert.equal(provider.value,'responses');assert.equal(name.value,'测试中转');assert.equal(url.value,'https://custom.invalid/v1');
+const dummyKey='sk-'+'proj-'+'offline';
+for(const input of [$('aiSmartPaste'),url,key]){
+  applyAIConfigTemplate('openai');
+  let prevented=false;
+  input.onpaste({clipboardData:{getData:()=> 'API地址：relay.invalid/v1 密钥：'+dummyKey+' 模型：custom-v2'},
+                 preventDefault(){prevented=true;}});
+  assert(prevented);assert.equal(provider.value,'responses');assert.equal(url.value,'https://relay.invalid/v1');
+  assert.equal(key.value,dummyKey);assert.equal(model.value,'custom-v2');assert.equal($('aiSmartPaste').value,'');
+}
+applyAIConfigTemplate('openai');applySmartAIInput(googleKey,key);
 url.value=base+'/models';$('aiSettingsDialog').open=true;
 const ids=['gemini-4-pro','gemini-3-flash'];
 global.api={ai_test_profile:async v=>{
@@ -2949,10 +2972,12 @@ global.api={ai_test_profile:async v=>{
 (async()=>{
   await testAIConnection();
   assert.deepEqual($('aiConfigModels').children.map(b=>b.dataset.aiModel),ids);
+  assert.equal(model.value,ids[0]);
   assert.equal($('aiTestConnection').disabled,false);
   assert.equal($('aiConnectionTestStatus').dataset.level,'ok');
-  const stale=testAIConnection();resetAIConnectionTest();await stale;
-  assert.equal($('aiConfigModelPicker').hidden,true);
+  const stale=testAIConnection();applySmartAIInput('deepseek.com',url);await stale;
+  assert.equal($('aiConfigModelPicker').hidden,true);assert.equal(model.value,'deepseek-chat');
+  assert.match(badge.textContent,/DeepSeek/);
   const state={pid:'local_agy',status:'thinking',summary:'查看光线',received_chars:0,timeline:[],usage:{}};
   renderAIActivity(state);
   assert.equal($('aiRequestBrief').textContent,state.summary);
@@ -2980,7 +3005,9 @@ global.api={ai_test_profile:async v=>{
 
     def test_ui_labels_and_refresh_flow(self):
         page = (SOURCE/'ui/index.html').read_text(encoding='utf-8')
-        self.assertIn('自动协议 · 中转站',page)
+        self.assertEqual(PRESETS['responses']['label'],'自动协议 · 中转站')
+        self.assertIn('id="aiSmartPaste"',page)
+        self.assertIn('id="aiConnectionTemplates"',page)
         self.assertNotIn('合聚 API',page)
         self.assertIn('https://你的中转站/v1（勿填控制台）',page)
         self.assertIn('中转站可选自动协议或 OpenAI 兼容',page)
@@ -2991,27 +3018,58 @@ global.api={ai_test_profile:async v=>{
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const ui=process.argv[2],read=name=>fs.readFileSync(require('path').join(ui,name),'utf8');
 const source='class MutationObserver {}\n'+read('locale.js')+'\n'+read('ai-integrations.js');
-const elements=new Map();
-global.$=id=>{if(!elements.has(id))elements.set(id,{value:'',disabled:false,textContent:'',close(){}});return elements.get(id);};
+const elements=new Map(),presets=JSON.parse(process.argv[3]);
+function element(){return {value:'',dataset:{},children:[],setAttribute(){},close(){this.open=false;},
+  append(child){this.children.push(child);},get childElementCount(){return this.children.length;},
+  replaceChildren(fragment){this.children=fragment.children||[];}};}
+global.$=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);};
+global.document={createElement:element,createDocumentFragment:element};
+global.escapeHTML=text=>text;
 vm.runInThisContext(source);
-let refreshes=0, savedProvider='', statuses=[];
+const statuses=[],calls=[],dialog=$('aiSettingsDialog'),model=$('aiConfigModel');
+model.oninput=renderAIConfigModels;
+const ids=['opaque','text-embedding-3-small','gpt-4o-2024-10-11','gpt-4o','whisper-1'];
+const report=sample_models=>({ok:true,latency_ms:7,protocol_hint:'auto',message:'OK',model_count:sample_models.length,sample_models});
+const submit=id=>saveAIConnection({preventDefault(){},submitter:{id}});
 global.aiWorkspaceRevision=0;global.currentAIWorkspace=()=>null;global.isAIWorkspaceCurrent=()=>true;
 global.chatState={};global.chatStatus=(text)=>statuses.push(text);
 renderAPIModelPicker=()=>{};renderAIControls=()=>{};global.renderChatState=()=>{};
-loadAIModelOptions=async()=>{};
-selectAI=async pid=>{aiState.active=pid;await loadSelectedAIModels();};
-global.api={ai_save_profile:async value=>{savedProvider=value.provider;return {active:'relay',profiles:[{id:'relay',model:''}]};},
- ai_models:async pid=>{assert.equal(pid,'relay');refreshes++;return [{id:'opaque',name:'opaque'}];}};
+loadAIModelOptions=async()=>{aiOptions={pid:currentAI(),model:currentAIModel()};};
+selectAI=async (pid,id)=>{calls.push(['select',pid,id]);aiState.active=pid;$('apiModel').value=id;await loadSelectedAIModels();};
+global.api={
+ ai_test_profile:async value=>{calls.push(['probe',value.provider,value.model]);return report(ids);},
+ ai_save_profile:async ({key,...value})=>{
+   calls.push(['save',value.provider,value.model]);return {active:'relay',profiles:[value],presets};
+ },
+ ai_models:async pid=>{calls.push(['models',pid]);return ids.map(id=>({id,name:id}));}
+};
 (async()=>{
- for(const provider of ['responses','compatible']){
-  aiState={active:'relay',profiles:[{id:'relay',model:''}]};aiConfigId='relay';
-  $('aiConfigProvider').value=provider;$('apiModel').value='';aiModelCatalogs.set('relay',[{id:'stale'}]);
-  await saveAIConnection({preventDefault(){}});
-  assert.equal(savedProvider,provider);assert.equal(aiModelCatalogs.get('relay')[0].id,'opaque');
-  assert.equal($('aiSaveConnection').disabled,false);
+ for(const [provider,button] of [['responses','aiSaveConnection'],['compatible','aiSaveFetchModels']]){
+  calls.length=0;dialog.open=true;
+  aiState={active:'chatgpt',profiles:[{id:'relay',model:''}],presets};aiConfigId='relay';
+  applyAIConfigTemplate(provider);$('aiConfigURL').value='https://relay.invalid/v1';$('aiConfigKey').value='offline';
+  $('apiModel').value='';aiModelCatalogs.set('relay',[{id:'stale'}]);
+  await submit(button);
+  assert.deepEqual(calls,[['probe',provider,''],['save',provider,'gpt-4o'],['select','relay','gpt-4o'],['models','relay']]);
+  assert.equal(currentAI(),'relay');assert.equal(currentAIModel(),'gpt-4o');
+  assert.equal(aiModelCatalogs.get('relay')[0].id,'opaque');
+  assert.equal(model.value,'gpt-4o');assert.equal($('aiConfigKey').value,'');
+  assert.equal(dialog.open,button==='aiSaveFetchModels');
+  assert.deepEqual($('aiConfigModels').children.map(b=>b.dataset.aiModel),['gpt-4o','opaque','gpt-4o-2024-10-11']);
+  assert.equal($('aiSaveConnection').disabled,false);assert.equal($('aiSettingsStatus').textContent,'');
   await refreshAPIModels(true);
+  assert.deepEqual(calls.slice(3),[['models','relay'],['models','relay']]);
  }
- assert.equal(refreshes,4);assert(statuses.some(s=>s.includes('自动协议、思考选项与看图能力以接口声明为准')));
+ assert(statuses.some(s=>s.includes('自动协议、思考选项与看图能力以接口声明为准')));
+ calls.length=0;model.value='';
+ api.ai_test_profile=async()=>report(['text-embedding-3-large','whisper-1','tts-1','moderation','dall-e-3']);
+ await submit('aiSaveConnection');
+ assert.deepEqual(calls,[]);assert(dialog.open);assert.equal(model.value,'');assert($('aiConfigModelPicker').hidden);
+ assert.equal($('aiConnectionTestStatus').dataset.level,'error');assert.match($('aiConnectionTestStatus').textContent,/对话模型/);
+ api.ai_test_profile=async()=>report(ids);
+ const pending=submit('aiSaveConnection');resetAIConnectionTest();model.value='typed-later';await pending;
+ assert.deepEqual(calls,[]);assert(dialog.open);assert.equal(model.value,'typed-later');assert($('aiConfigModelPicker').hidden);
+ assert.equal($('aiConnectionFields').disabled,false);assert.equal($('aiConnectionList').inert,false);
  api.ai_models=async()=>{throw new Error('offline fixture');};await refreshAPIModels(true);
  assert.equal(aiModelsLoading,false);assert.equal(aiModelsError,true);
  assert(statuses.some(s=>s.includes('模型列表读取失败：offline fixture')));
@@ -3021,7 +3079,7 @@ global.api={ai_save_profile:async value=>{savedProvider=value.provider;return {a
         with tempfile.TemporaryDirectory(prefix='relay_ui_') as directory:
             path = Path(directory)/'check.js'
             path.write_text(script,encoding='utf-8')
-            for command in (['node','--check',str(path)], ['node',str(path),str(SOURCE/'ui')]):
+            for command in (['node','--check',str(path)], ['node',str(path),str(SOURCE/'ui'),json.dumps(PRESETS)]):
                 result = subprocess.run(command,capture_output=True,text=True,encoding='utf-8')
                 self.assertEqual(result.returncode,0,result.stderr)
 

@@ -1,8 +1,35 @@
 'use strict';
 let galleryCharacter=null,galleryCharacters=[],galleryBrowseKind='character',galleryRecentFilters=[],galleryContextFolderSynced=null;
 let galleryBrowseManaging=false,galleryBrowseTrigger=null;
+function syncMangaFilter(){
+  for(const b of [$('galleryHideManga'),$('theaterHideManga')]){
+    b.setAttribute('aria-pressed',String(hideManga));
+    b.textContent=hideManga?'🙈 隐漫画':'👁 含漫画';
+    b.title=hideManga?'「全部」已隐藏漫画；点击一并显示，或直接进入漫画夹':'「全部」包含漫画；点击隐藏漫画及其子夹';
+  }
+  $('galleryHideManga').hidden=galleryFolder!==null;
+}
+async function toggleMangaFilter(){
+  if(deletingImage||movingImages||galleryOrderBusy)return;
+  clearArmedDelete('gallery');
+  const buttons=[$('galleryHideManga'),$('theaterHideManga')],next=!hideManga;
+  for(const b of buttons)b.disabled=true;
+  try{
+    if(document.body.classList.contains('remote-web-client'))localStorage.setItem('nai_gallery_hide_manga',String(next));
+    else await api.set_hide_manga(next);
+    hideManga=next;
+    syncMangaFilter();
+    if($('galleryTheaterDialog').open){
+      renderTheaterNavigation({folders,characters:galleryCharacters});
+      renderTheaterGrid(true);
+    }
+    await refreshImages('manga-filter');
+  }catch(error){toast('切换漫画筛选失败：'+error.message,true);}
+  finally{for(const b of buttons)b.disabled=false;}
+}
 function galleryFilterLabel(kind,name){return name===null?'全部':kind==='folder'&&name===''?'未分类':name;}
 function renderGalleryNavigation(){
+  syncMangaFilter();
   for(const [kind,id,value] of [['character','galleryCharacterBrowse',galleryCharacter],['folder','galleryFolderBrowse',galleryFolder]]){
     const button=$(id),type=kind==='character'?'角色':'文件夹',name=galleryFilterLabel(kind,value);
     button.lastElementChild.textContent=value===null?type:name;
@@ -46,31 +73,33 @@ function renderGalleryBrowseList(){
   sort.querySelector('[value=custom]').hidden=!galleryFolderOrder.length;
   sort.value=galleryFolderOrder.length?'custom':galleryFolderPreferences.sort;
   $('cleanupImageSidecars').disabled=folderOperationBusy;
-  $('cleanupFoldersBtn').disabled=folderOperationBusy||!folders.some(item=>item.empty);
-  $('cleanupFoldersBtn').hidden=!folders.some(item=>item.empty);
+  const cleanup=$('cleanupFoldersBtn');
+  cleanup.hidden=!folders.some(item=>item.empty);
+  cleanup.disabled=folderOperationBusy||cleanup.hidden;
   $('galleryBrowseList').classList.toggle('folder-management-list',managing);
   const options=[{name:null,count:null},...source].filter(item=>!query||item.name!==null&&galleryFilterLabel(kind,item.name).toLocaleLowerCase().includes(query));
-  const list=$('galleryBrowseList');list.replaceChildren();
+  const list=document.createDocumentFragment();
   for(const item of options){
     const button=document.createElement('button');button.type='button';button.className='gallery-browse-option';button.dataset.value=JSON.stringify(item.name);
     button.setAttribute('aria-pressed',String(item.name===current));
     const name=document.createElement('span');
     name.textContent=name.title=item.name||DeskI18n.translate(galleryFilterLabel(kind,item.name));
-    const count=document.createElement('small');count.textContent=item.count===null?'':item.count+' 张'+(item.empty?' · 空':item.name&&item.count===0?' · 含其他文件':'');count.title='整库图片数';
+    const count=document.createElement('small');count.textContent=item.count===null?'':item.count+' 张'+(item.virtual?'':item.empty?' · 空':item.name&&item.count===0?' · 含其他文件':'');count.title='整库图片数';
     if(kind==='folder'&&galleryFolderPreferences.pinned.includes(item.name))name.textContent='★ '+name.textContent;
     button.append(name,count);button.onclick=event=>chooseGalleryFilter(kind,item.name,event.detail===0).catch(error=>toast(error.message,true));
     let entry=button;
-    if(managing&&item.name!==null){
+    if(managing&&item.name!==null&&!item.virtual){
       const row=document.createElement('div');row.className='folder-management-row';row.dataset.folderLocation=item.name;
       row.append(button,folderRowActions(item));entry=row;
     }else if(kind==='folder')button.dataset.folderLocation=item.name??'';
     if(kind==='folder'&&item.name!==null){
       bindFolderDropTarget(entry,()=>item.name);
-      if(item.name&&!query&&!folderInlineEdit)makeFolderDraggable(entry,item.name);
+      if(item.name&&!item.virtual&&!query&&!folderInlineEdit)makeFolderDraggable(entry,item.name);
     }
     list.append(entry);
   }
   if(!options.length){const empty=document.createElement('p');empty.className='empty-small';empty.textContent=kind==='character'?'没有匹配的已保存角色名，可切换文件夹查找':'没有匹配的文件夹';list.append(empty);}
+  $('galleryBrowseList').replaceChildren(list);
 }
 function openGalleryBrowse(kind,toggle=false){
   if(toggle&&$('galleryBrowseDialog').open&&galleryBrowseKind===kind){closeGalleryBrowse();return;}
@@ -98,8 +127,8 @@ async function resetGalleryFilters(){
 function positionGalleryBrowse(){
   const panel=$('galleryBrowseDialog'),anchor=$('galleryQuickFilters').getBoundingClientRect();
   const available=Math.max(0,Math.floor(innerHeight-anchor.bottom-8));
-  panel.style.left=Math.max(4,anchor.left)+'px';
-  panel.style.top=anchor.bottom+'px';panel.style.width=Math.min($('galleryFastActions').clientWidth,innerWidth-Math.max(4,anchor.left)-4)+'px';
+  const left=Math.max(4,anchor.left),width=Math.min($('galleryFastActions').clientWidth,innerWidth-left-4);
+  panel.style.left=left+'px';panel.style.top=anchor.bottom+'px';panel.style.width=width+'px';
   panel.style.maxHeight=available+'px';
   panel.classList.toggle('gallery-browse-short',available<240);
 }
@@ -140,10 +169,11 @@ function bindGalleryArtistMenu(){
   },true);
 }
 function bindGalleryNavigation(){
+  const panel=$('galleryBrowseDialog');
+  if(panel.close===closeGalleryBrowse)return renderGalleryNavigation();
   bindGalleryArtistMenu();
   bindGalleryFolderMenu();
   bindFolderOrderDrag($('galleryBrowseList'),'browse');
-  const panel=$('galleryBrowseDialog');
   // Preserve the old internal open/close interface without modal/top-layer behavior.
   Object.defineProperty(panel,'open',{get:()=>!panel.hidden,configurable:true});panel.close=closeGalleryBrowse;
   // Folder names are user data; refresh only this picker for its built-in labels and rename hints.
@@ -168,6 +198,7 @@ function bindGalleryNavigation(){
   window.addEventListener('resize',reposition);
   document.addEventListener('scroll',event=>{if(!panel.contains(event.target))reposition();},true);
   $('galleryCharacterBrowse').onclick=()=>openGalleryBrowse('character',true);
+  $('galleryHideManga').onclick=$('theaterHideManga').onclick=toggleMangaFilter;
   $('galleryFolderBrowse').onclick=()=>openGalleryBrowse('folder',true);
   if($('renameFolderRoleBtn'))$('renameFolderRoleBtn').onclick=()=>applyFolderRoleRename(galleryFolder,$('folderRoleInlineInput').value);
   if($('folderRoleInlineInput'))$('folderRoleInlineInput').onkeydown=event=>{
@@ -188,6 +219,7 @@ function bindGalleryNavigation(){
 }
 let galleryPromotionTimer;
 function showGalleryPromotion(){
+  if(!$('taskNotifyEnabled').checked||!$('gallery').scrollTop)return;
   const hint=$('galleryPromotion');
   hint.hidden=false;
   clearTimeout(galleryPromotionTimer);
@@ -239,7 +271,7 @@ async function bindGalleryLayout(){
   const sizeReadout=document.createElement('em');sizeReadout.id='galleryThumbSizeLabel';
   label.append(size,sizeReadout);
   $('galleryFastActions').append(label);
-  gallery.title='拖动图片排序；点击载入；Ctrl+点击多选，Shift+点击连选';
+  gallery.title='拖动图片排序；点击载入；Ctrl+点击多选，Shift+点击连选；Delete 删除';
   const settings=await api.gallery_view(),content=$('viewerContent');
   let saving=Promise.resolve(),drag=null,dragFrame=0,wheelSaveTimer;
   const clampThumb=px=>Math.max(64,Math.min(280,Math.round(px/4)*4));

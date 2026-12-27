@@ -1,51 +1,40 @@
-.workspace-v2 .workflow-core-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 16px;padding:10px 0;border-bottom:1px solid var(--border)}
-.workspace-v2 .workflow-core-tools>label,.workspace-v2 .workflow-core-review-actions>label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.workspace-v2 #workflowCoreModel{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.workspace-v2 #workflowCoreStatus{flex-basis:100%;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.workspace-v2 #workflowCoreStatus:empty{display:none}
-.workspace-v2 #workflowCoreStatus.error{color:var(--danger)}
-.workspace-v2 .workflow-core-dialog{width:min(760px,calc(100vw - 40px));max-height:85vh;padding:20px}
-.workspace-v2 .workflow-core-dialog .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.workspace-v2 #workflowCoreReviewContent{max-height:58vh;overflow:auto;margin:12px 0;padding-right:4px}
-.workspace-v2 #workflowCoreReviewContent section{padding:12px 0;border-top:1px solid var(--border)}
-.workspace-v2 #workflowCoreReviewContent h3{margin:0 0 8px;font-size:14px}
-.workspace-v2 #workflowCoreReviewContent label{display:block;margin-top:8px;font-size:12px;color:var(--muted)}
-.workspace-v2 #workflowCoreReviewContent textarea{display:block;width:100%;min-height:76px;margin-top:5px;resize:vertical}
-.workspace-v2 .workflow-core-review-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
-.workspace-v2 #workflowCoreApply{margin-left:auto}
-
-/* The page shortcut lives beside the preview metadata, not in the five-action row. */
-body.workspace26.workspace-v2.ui-polish :is(#topMangaBtn,#viewerMangaBtn,#workflowMangaBtn){
-  color:var(--gold);background:var(--gold-soft);border:1px solid var(--gold-line);font-weight:600;white-space:nowrap
+/* 流程编辑 */
+.workspace-v2{
+  & .workflow-core-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+  & .workflow-core-tools>label,& .workflow-core-review-actions>label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  & #workflowCoreModel{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  & #workflowCoreStatus{flex-basis:100%;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+  & #workflowCoreStatus:empty{display:none}
+  & #workflowCoreStatus.error{color:var(--danger)}
+  & .workflow-core-dialog{width:min(760px,calc(100vw - 40px));max-height:85vh;padding:20px}
+  & .workflow-core-dialog .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  & #workflowCoreReviewContent{max-height:58vh;overflow:auto;margin:12px 0;padding-right:4px}
+  & #workflowCoreReviewContent section{padding:12px 0;border-top:1px solid var(--line)}
+  & #workflowCoreReviewContent h3{margin:0 0 8px;font-size:14px}
+  & #workflowCoreReviewContent label{display:block;margin-top:8px;font-size:12px;color:var(--muted)}
+  & #workflowCoreReviewContent textarea{display:block;width:100%;min-height:76px;margin-top:5px;resize:vertical}
+  & .workflow-core-review-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+  & #workflowCoreApply{margin-left:auto}
 }
+body.workspace26.workspace-v2.ui-polish :is(#viewerMangaBtn,#workflowMangaBtn){color:var(--gold);background:var(--gold-soft);border:1px solid var(--gold-line);font-weight:600;white-space:nowrap}
 body.ui-polish #viewerPreview #viewerMangaBtn{flex:none;min-height:23px;padding:2px 8px;font-size:11.5px}
 @media (min-width:1025px) and (max-width:1220px){
-  body.workspace26.workspace-v2.ui-polish .topbar .brand strong{display:none}
+body.workspace26.workspace-v2.ui-polish .topbar .brand strong{display:none}
 }
 @media (min-width:1025px) and (max-width:1340px){
-  body.workspace26.workspace-v2.ui-polish .topbar .top-actions #saveStatus{display:none}
+body.workspace26.workspace-v2.ui-polish .topbar .top-actions #saveStatus{display:none}
 }
 body.ui-polish #workflowPanel{overflow-y:auto;scrollbar-width:thin}
 #workflowPanel .scene-list{min-height:55px}
-#workflowEditor .manga-views{
-  display:grid;grid-template-columns:4fr 5fr;gap:3px;padding:3px;border:1px solid var(--line);
-  border-radius:13px;background:var(--field);box-shadow:inset 0 1px 3px #0001
-}
-#workflowEditor .manga-views button{
-  min-width:0;min-height:31px;padding:4px 2px;line-height:1.35;font-size:12px;
-  border:1px solid transparent;border-radius:10px;color:var(--muted);background:none
-}
-#workflowEditor .manga-views button:is([aria-pressed=true],:hover){
-  color:var(--text);background:var(--panel);border-color:var(--line);box-shadow:var(--shadow-1)
-}
+#workflowEditor .manga-views{display:grid;grid-template-columns:4fr 5fr;gap:3px;padding:3px;border:1px solid var(--line);border-radius:13px;background:var(--field);box-shadow:inset 0 1px 3px #0001}
+#workflowEditor .manga-views button{min-width:0;min-height:31px;padding:4px 2px;line-height:1.35;font-size:12px;border:1px solid transparent;border-radius:10px;color:var(--muted);background:none}
+#workflowEditor .manga-views button:is([aria-pressed=true],:hover){color:var(--text);background:var(--panel);border-color:var(--line);box-shadow:var(--shadow-1)}
 #workflowEditor .manga-views button[aria-pressed=true]{color:var(--gold);font-weight:650}
 @container editorpane (width < 405px){
-  #workflowEditor .manga-views span{display:block;font-size:10px}
+#workflowEditor .manga-views span{display:block;font-size:10px}
 }
 #mangaLooks{padding:9px 10px;background:var(--field);border:1px solid var(--line);border-radius:12px;font-size:11.5px}
-#mangaLooks :is(header,label,.manga-frame-job),#mangaStylePresets{
-  display:flex;align-items:center;gap:5px;flex-wrap:wrap
-}
+#mangaLooks :is(header,label,.manga-frame-job),#mangaStylePresets{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 #mangaLooks :is(header,.manga-frame-job){justify-content:space-between}
 #mangaLooks label{cursor:pointer}
 #mangaLooks output{color:var(--muted);overflow-wrap:anywhere}
@@ -54,26 +43,17 @@ body.ui-polish #workflowPanel{overflow-y:auto;scrollbar-width:thin}
 #mangaLooks button[aria-pressed=true]{border-color:var(--gold-line);background:var(--gold-soft);color:var(--gold)}
 #mangaLooks #mangaGenerateFrame{flex:none}
 #mangaLooks input{margin:0;accent-color:var(--gold)}
-
-#mangaCastBible{
-  min-width:0;padding:9px 10px;background:var(--field);border:1px solid var(--gold-line);
-  border-radius:12px;font-size:12px;overflow-wrap:anywhere
-}
+#mangaCastBible{min-width:0;padding:9px 10px;background:var(--field);border:1px solid var(--gold-line);border-radius:12px;font-size:12px;overflow-wrap:anywhere}
 #mangaCastBible summary{color:var(--gold);font-weight:650;cursor:pointer;line-height:1.65}
 #mangaCastBible summary small{font-weight:500;color:var(--muted)}
-#mangaCastBible .cast-tools,#mangaCastBible label:has(input[type=checkbox]){
-  display:flex;align-items:center;gap:6px;flex-wrap:wrap
-}
+#mangaCastBible .cast-tools,#mangaCastBible label:has(input[type=checkbox]){display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #mangaCastBible .cast-tools{margin-top:9px}
 #mangaCastBible :is(button,select){max-width:100%;min-height:28px;padding:4px 7px;font-size:11.5px;white-space:normal}
 #mangaCastBible :is(#mangaCastLock,#mangaCastAlign){flex:1 auto}
 #mangaCastBible p{font-size:11px;color:var(--muted);margin:5px 0;line-height:1.55}
 #mangaCastBible .cast-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:7px}
 #mangaCastBible label{font-size:11.5px;color:var(--text);min-width:0}
-#mangaCastBible :is(textarea,input[type=text]){
-  display:block;margin-top:4px;padding:6px 8px;background:var(--panel);border:1px solid var(--line);
-  border-radius:8px;width:100%;min-width:0;font-size:12px;line-height:1.55
-}
+#mangaCastBible :is(textarea,input[type=text]){display:block;margin-top:4px;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;width:100%;min-width:0;font-size:12px;line-height:1.55}
 #mangaCastBible textarea{height:54px;resize:vertical}
 #mangaCastBible .cast-actor{margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}
 #mangaCastBible .cast-actor .cast-tools{margin:0 0 7px}
@@ -87,5 +67,5 @@ body.ui-polish #workflowPanel{overflow-y:auto;scrollbar-width:thin}
 #sceneList .scene-card .cast-health{grid-column:2/-1;justify-self:start;margin:0;white-space:normal}
 #sceneList .scene-card .cast-health:empty{display:none}
 @container editorpane (width < 365px){
-  #mangaCastBible .cast-fields{grid-template-columns:minmax(0,1fr)}
+#mangaCastBible .cast-fields{grid-template-columns:minmax(0,1fr)}
 }

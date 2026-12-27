@@ -10,7 +10,8 @@ const DeskI18n = (() => {
     '#promptAutocomplete [data-match]', '#directorSummary', '.precise-reference-enabled span',
     '.reference-tile-name', '#preciseReferencePanel img', '#imageEditFavPicker button[title]',
     '#characterCoordsGrid [data-cell]', '[data-coord-pin]', '#artistRollText', '.roll-source > span', '[data-roll-image] > span',
-    '#mangaFolder option:not([value=""])', '#mangaSource option', '.compare-info > :first-child', '.compare-prompts mark',
+    '#mangaFolder option:not([value=""],[value="漫画/分镜素材"],[value="漫画/成品页"])',
+    '#mangaActor option:not([value=""])', '#mangaSource option', '.compare-info > :first-child', '.compare-prompts mark',
     '#postGenReviewCard > p:not(.review-warning)', '#postGenReviewCard > ul',
     '.prompt-tag-label', '.prompt-tag-body', '.prompt-tag-zh', '.prompt-tags-inline-input',
     '.prompt-tags-raw', '.prompt-chunk-text',
@@ -93,6 +94,11 @@ const DeskI18n = (() => {
       if (tiers.index) return original.split(' · ').map(translate).join(' · ');
       const effort = ['高', '关闭'].includes(tiers[1]) ? '推理档位 ' + tiers[1] : tiers[1];
       return format(effort) + ' / ' + format(tiers[2]);
+    }
+    // Keep shortcuts outside provider patterns whose last slot is a model or tier.
+    const shortcut = ' · Alt+M 切换模型';
+    if (original.endsWith(shortcut)) {
+      return translate(original.slice(0, -shortcut.length)) + ' · ' + format('Alt+M 切换模型');
     }
     // A bilingual Antigravity effort label is one unit, even in a longer model summary.
     const key = /^(?:思考 |(?:跟随 AI 助手 · |本轮已锁定：|逐张用 )?本机 Antigravity · )/.test(original)

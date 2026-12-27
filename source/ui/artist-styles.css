@@ -1,4 +1,4 @@
-/* 画师串库（跟随工作台明暗色板） */
+/* 画师资料 */
 .artist-sections{display:flex;flex-wrap:wrap;gap:5px;flex-shrink:0;max-height:150px;overflow:auto}
 .artist-sections button{font-size:11px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--text);box-shadow:var(--shadow-1)}
 .artist-sections button.is-empty:not([aria-pressed=true]){background:var(--panel-2);border-style:dashed}
@@ -20,7 +20,7 @@
 .artist-panel .artist-card{height:max-content}
 .artist-panel .artist-card .artist-thumb{height:auto;min-height:140px;flex-shrink:0;aspect-ratio:4/5}
 .artist-panel .artist-thumb img{object-fit:contain}
-.artist-preview-panel{flex:1;max-height:none;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--panel-2)}
+.artist-preview-panel{flex:1;max-height:none;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px}
 .artist-preview-heading{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .artist-preview-heading strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .artist-preview-heading button{flex-shrink:0}
@@ -31,38 +31,36 @@
 .artist-preview-controls details{font-size:12px;color:var(--muted)}
 .artist-preview-controls #artistPreviewText{display:block;white-space:normal;overflow:auto;max-height:min(45vh,360px);margin:8px 0 0;font:11px/1.6 Consolas,monospace;color:var(--text)}
 .gallery-library-tools{font-size:11px;color:var(--muted)}
-.gallery-library-tools>.library-footer{margin-top:6px;display:flex;gap:6px}
-
+.gallery-library-tools>.library-footer{margin-top:6px;display:flex}
 .artist-panel .panel-heading{margin:0}
 .artist-panel>input{width:100%;flex-shrink:0}
 .artist-list{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));align-content:start;gap:8px;padding:2px 2px 8px;scrollbar-gutter:stable}
 .artist-empty{grid-column:1/-1;padding:28px 0;text-align:center;color:var(--muted);font-size:12px}
-.artist-card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden;box-shadow:0 1px 2px #3c2d140d;transition:border-color .15s,box-shadow .15s,transform .15s}
-.artist-card:hover{border-color:var(--gold-line);box-shadow:0 8px 18px -10px #3c2d1440;transform:translateY(-1px)}
+.artist-card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);overflow:hidden}
+.artist-card:hover{border-color:var(--gold-line);box-shadow:0 8px 18px -10px #3c2d1440}
 .artist-card button{border:0;border-radius:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.artist-thumb{display:block;aspect-ratio:4/5;width:100%;background-color:var(--tile);background-image:conic-gradient(var(--tile-alt) 25%,transparent 0 50%,var(--tile-alt) 0 75%,transparent 0);background-size:16px 16px;overflow:hidden}
-.artist-thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
-.artist-card:hover .artist-thumb img{transform:scale(1.03)}
+.artist-thumb{display:block;aspect-ratio:4/5;width:100%;background-color:var(--panel-2);background-image:conic-gradient(var(--field) 25%,transparent 0 50%,var(--field) 0 75%,transparent 0);background-size:16px 16px;overflow:hidden}
+.artist-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .artist-thumb span{display:grid;place-items:center;height:100%;font-size:11px;color:var(--muted)}
 .artist-card .artist-body{display:flex;flex-direction:column;gap:3px;padding:7px 9px 4px;min-width:0}
 .artist-body strong{font-size:12.5px;font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .artist-body code{font:11px/1.45 'Cascadia Mono',Consolas,'Microsoft YaHei UI',monospace;color:var(--gold);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all;white-space:normal}
 .artist-card .artist-body:hover strong{color:var(--gold)}
-.artist-actions{display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:3px;padding:4px 5px 8px}
-.artist-card .artist-actions button{white-space:nowrap;text-align:center}
-.artist-card .artist-actions button[data-artist-ai]{flex:2;min-width:48px;height:26px;border:1px solid var(--gold-line);border-radius:6px;font-size:12px}
-#artistPanel :is([data-artist-ai],#artistPreviewAI){font-weight:650}
-.artist-card .artist-actions button.artist-delete-x{flex:0 0 22px;height:26px;padding:0;text-align:center;font-size:18px;border-radius:5px;box-sizing:border-box}
-.artist-card .artist-actions button.artist-delete-x.is-armed,#artistDelete.is-armed{color:#fff;background:#a52c24;box-shadow:inset 0 0 0 2px #ffbf69}
-.artist-card:has(.artist-delete-x.is-armed){border-color:#c95536}
-.artist-card .artist-actions button.artist-delete-x:disabled{opacity:.5;cursor:wait}
-.artist-card .artist-actions button.quiet{flex:1;min-width:27px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;text-align:center;font-size:11.5px;background:var(--field)}
-.artist-card .artist-actions button.quiet:hover{border-color:var(--gold-line);background:var(--accent-soft);color:var(--gold)}
-.artist-card .artist-actions button.text-btn{height:26px;padding:0;font-size:11.5px;color:var(--text);border:1px solid var(--line);background:var(--field);border-radius:6px}
-.artist-card .artist-actions button.text-btn:hover{color:var(--gold)}
+.artist-actions{display:grid;grid-template-columns:2fr 2fr 1fr 1fr;border-top:1px solid var(--line);margin-top:4px}
+.artist-actions:not(:has([data-artist-reference])){grid-template-columns:2fr 1fr 1fr}
+#artistPanel .artist-actions button{padding:0;min-width:0;height:32px;white-space:nowrap;text-align:center;font-size:11.5px;background:none;border:0;border-radius:0}
+#artistPanel .artist-actions :is([data-artist-reference],[data-artist-edit]){border-left:1px solid var(--line)}
+#artistPanel :is([data-artist-ai],#artistPreviewAI){color:var(--gold);font-weight:600}
+#artistPanel .artist-actions [data-artist-edit]{font-size:14px}
+#artistPanel .artist-actions [data-artist-delete]{font-size:18px;color:var(--muted)}
+#artistPanel .artist-actions button:enabled:not(.is-armed):hover{background:var(--panel-2)}
+#artistPanel .artist-actions .artist-delete-x:enabled:not(.is-armed):hover{background:var(--error-bg);color:var(--danger)}
+#artistPanel .artist-actions .artist-delete-x.is-armed,#artistDelete.is-armed{background:var(--armed-bg);color:var(--armed-fg)}
+.artist-card:has(.artist-delete-x.is-armed){border-color:var(--danger)}
+.artist-delete-x:disabled{opacity:.5;cursor:wait}
 .artist-dialog{width:min(760px,94vw)}
 .artist-edit{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;margin-top:6px}
-.artist-drop{position:relative;aspect-ratio:4/5;border:1.5px dashed var(--line);border-radius:12px;display:grid;place-items:center;overflow:hidden;cursor:pointer;background:var(--panel-2);transition:border-color .15s,background .15s}
+.artist-drop{position:relative;aspect-ratio:4/5;border:1.5px dashed var(--line);border-radius:12px;display:grid;place-items:center;overflow:hidden;cursor:pointer;background:var(--panel-2);transition:background-color .18s var(--spring),border-color .18s var(--spring)}
 .artist-drop:hover,.artist-drop.dragover{border-color:#d3a14d;background:var(--accent-soft)}
 .artist-drop img{width:100%;height:100%;object-fit:contain}
 .artist-drop span{color:var(--muted);font-size:13px}
@@ -72,25 +70,27 @@
 .artist-edit-fields textarea{min-height:150px;resize:vertical;font:12.5px/1.7 'Cascadia Mono',Consolas,'Microsoft YaHei UI',monospace;padding:9px 11px}
 .artist-edit-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .artist-edit-tools button{height:30px}
-.artist-preview-dialog{width:min(720px,94vw)}
-.artist-preview-dialog .modal-content{display:flex;flex-direction:column;gap:12px}
 #artistPreviewImage{max-width:100%;max-height:62vh;object-fit:contain;align-self:center;border-radius:10px;box-shadow:0 10px 30px -12px #3c2d1466}
 #artistPreviewText{-webkit-line-clamp:6;padding:10px 12px;background:var(--panel-2);border:1px solid var(--line-soft);border-radius:8px;user-select:text}
-@media(max-width:700px){.artist-edit{grid-template-columns:1fr}.artist-drop{max-height:240px}}
-.artist-card .artist-actions button.text-btn[data-artist-edit]{flex:0 0 22px;font-size:13px}
+@media(max-width:700px){
+.artist-edit{grid-template-columns:1fr}
+.artist-drop{max-height:240px}
+}
 .quicktag-dialog{width:min(980px,95vw)}
 .quicktag-dialog .modal-heading{align-items:flex-start}
 .qt-heading{display:flex;flex-direction:column;gap:2px;min-width:0}
 .qt-heading .subtle{font-size:12px}
 .qt-body{display:grid;grid-template-columns:minmax(220px,34%) minmax(0,1fr);gap:16px;margin-top:8px;min-height:0}
-#qtImage{width:100%;max-height:64vh;object-fit:contain;border-radius:10px;background:var(--tile);box-shadow:0 10px 26px -14px #3c2d1466}
-.qt-blocks{display:flex;flex-direction:column;gap:10px;max-height:64vh;overflow:auto;padding-right:4px}
+#qtImage{width:100%;max-height:64vh;object-fit:contain;border-radius:10px;background:var(--panel-2);box-shadow:0 10px 26px -14px #3c2d1466}
+.qt-blocks{display:flex;flex-direction:column;gap:10px;overflow:auto;padding-right:4px}
 .qt-block{border:1px solid var(--line);border-radius:10px;background:var(--field);overflow:hidden}
 .qt-block header{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:var(--panel-2);border-bottom:1px solid var(--line-soft);font-size:12px}
 .qt-block pre,.qt-note pre{margin:0;padding:9px 11px;white-space:pre-wrap;word-break:break-word;font:12px/1.65 'Cascadia Mono',Consolas,'Microsoft YaHei UI',monospace;color:var(--text);user-select:text;max-height:220px;overflow:auto}
 .qt-note{font-size:12px;color:var(--muted)}
 .qt-note summary{padding:4px 2px}
-@media(max-width:760px){.qt-body{grid-template-columns:1fr}}
+@media(max-width:760px){
+.qt-body{grid-template-columns:1fr}
+}
 .qt-side{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
 .qt-pickbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .qt-pickbar span{font-size:12px;color:var(--muted);margin-right:auto}
@@ -104,9 +104,7 @@
 .qt-artist pre{color:var(--gold)}
 .qt-negative header,.qt-charNegative header{background:var(--error-bg)}
 .qt-blocks{max-height:58vh}
-
 .artist-panel.artist-preview-open>.artist-list{display:none}
-
 .artist-prompt-region+ .artist-prompt-region{border-top:1px solid var(--line-soft);padding-top:8px;margin-top:8px}
 .artist-prompt-region strong{font:600 11px/1.5 system-ui;color:var(--text)}
 .artist-prompt-region pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:4px 0 0;color:var(--text)}
@@ -115,13 +113,11 @@
 .artist-draggable .artist-thumb,#artistPreviewImage[draggable=true]{cursor:zoom-in}
 #artistPreviewImage.dragging{cursor:grabbing;opacity:.62}
 section.viewer{position:relative}
-section.viewer.artist-drop-ready{outline:2px dashed var(--gold-line,#d3a14d);outline-offset:-3px}
-section.viewer.artist-drop-hover{outline:3px solid var(--accent,#d8a956);outline-offset:-3px;box-shadow:inset 0 0 0 999px rgba(216,169,86,.09)}
-section.viewer .folder-capsule.artist-folder-hover{border-color:var(--accent,#d8a956);background:rgba(216,169,86,.22);transform:scale(1.03)}
-.artist-gallery-drop-hint{position:sticky;bottom:10px;z-index:20;margin:8px 10px 0;padding:8px 12px;border-radius:8px;border:1.5px solid var(--accent,#d8a956);background:rgba(34,29,21,.92);color:#fff6dc;font-size:12.5px;font-weight:600;text-align:center;pointer-events:none;box-shadow:0 8px 20px rgba(0,0,0,.28)}
+section.viewer.artist-drop-ready{outline:2px dashed var(--gold-line);outline-offset:-3px}
+section.viewer.artist-drop-hover{outline:3px solid var(--accent);outline-offset:-3px;box-shadow:inset 0 0 0 999px rgba(216,169,86,.09)}
+section.viewer .folder-capsule.artist-folder-hover{border-color:var(--accent);background:rgba(216,169,86,.22);transform:scale(1.03)}
+.artist-gallery-drop-hint{position:sticky;bottom:10px;z-index:20;margin:8px 10px 0;padding:8px 12px;border-radius:8px;border:1.5px solid var(--accent);background:rgba(34,29,21,.92);color:#fff6dc;font-size:12.5px;font-weight:600;text-align:center;pointer-events:none;box-shadow:0 8px 20px rgba(0,0,0,.28)}
 .artist-gallery-drop-hint[hidden]{display:none!important}
-
-/* Flex/grid children must shrink to the concise editor's actual width. */
 .editor>.artist-panel{min-width:0;max-width:100%;box-sizing:border-box;container-type:inline-size}
 .artist-panel :is(.panel-heading,.inline-actions,.artist-search-row,.artist-sections,.artist-list,.artist-preview-panel){min-width:0;max-width:100%;box-sizing:border-box}
 .artist-panel .artist-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr))}
@@ -131,7 +127,7 @@ section.viewer .folder-capsule.artist-folder-hover{border-color:var(--accent,#d8
 .artist-preview-panel{background:var(--panel)}
 .artist-preview-controls #artistPreviewText{overflow-wrap:anywhere}
 @container (max-width:320px){
-  .artist-preview-content{grid-template-columns:minmax(0,1fr);gap:8px}
-  .artist-panel>.panel-heading .inline-actions{gap:4px}
-  .artist-panel>.panel-heading button{padding:3px 6px;font-size:11px}
+.artist-preview-content{grid-template-columns:minmax(0,1fr);gap:8px}
+.artist-panel>.panel-heading .inline-actions{gap:4px}
+.artist-panel>.panel-heading button{padding:3px 6px;font-size:11px}
 }

@@ -1111,10 +1111,6 @@ function bindChatEvents(){
     button.type='button';button.className='quiet';button.hidden=true;
     $(id).after(button);agyStopButtons.push(button);
   }
-  new MutationObserver(()=>{
-    $('leftStoryTab').disabled=!workflowActive;
-    if(!workflowActive&&chatLeftTab==='story')showLeftPanel('chat');
-  }).observe(document.body,{attributes:true,attributeFilter:['class']});
   $('chatInput').addEventListener('keydown',event=>{
     if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing){
       event.preventDefault();event.stopPropagation();
@@ -1133,8 +1129,7 @@ async function bindChatGPT() {
   if(chatPendingRestore&&isPureChat())preparePendingChatInput(true);
   for(const button of $('aiChatMode').children)button.onclick=()=>switchAIChatMode(button.dataset.chatMode);
   renderChatState(state);showLeftPanel(chatLeftTab);
-  for(const button of document.querySelectorAll('[data-left-tab]'))button.onclick=()=>showLeftPanel(button.dataset.leftTab);
-  $('leftStoryTab').disabled=!workflowActive;
+  document.querySelector('[data-left-tab=chat]').onclick=()=>showLeftPanel('chat');
   $('chatSignIn').onclick=()=>connectChatGPT();
   $('chatAddAccount').onclick=()=>connectChatGPT(true);
   const accountError=error=>toast('ChatGPT 账号操作失败：'+(error.message||String(error)),true);

@@ -293,7 +293,7 @@ class WorkflowTests(OfflinePromptTests):
   renderWorkflowEditor=()=>{draft=composeWorkflowDraft();};
   renderWorkflowTimeline=restoreWorkflowAI=()=>{};
   const previews=[];
-  renderWorkflowOutputs=select=>previews.push(select);
+  refreshWorkflowPreviews=(local=false,select=false)=>previews.push([local,select]);
   globalThis.syncWorkflowCoreUI=()=>{};
   globalThis.requestWorkflowCore=()=>assert.fail('wrong scene recognition');
   clearImage=()=>{selected=null;++gallerySelectionRevision;};
@@ -323,7 +323,7 @@ class WorkflowTests(OfflinePromptTests):
     assert.equal(project.scenes[0].status,remote.scenes[0].status);
     assert.deepEqual(project.scenes.map(s=>s.id),remote.scenes.map(s=>s.id));
     assert.equal(writes.at(-1).active,second.id);
-    assert.deepEqual(previews,action==='finish'?[true]:[true,false]);
+    assert.deepEqual(previews,action==='finish'?[[true,true]]:[[true,true],[true,false]]);
     if(action==='next')assert.ok(writes.slice(1).every(p=>p.scenes[1].id==='created'));
   }
   await useWorkflowImage();assert.match(messages.at(-1),/选择.*图片/);
@@ -340,8 +340,8 @@ class WorkflowTests(OfflinePromptTests):
   const [first,second]=initial.scenes,old=Promise.withResolvers(),previews=[];
   workflowActive=true;workflow=clone(initial);workflow.active=first.id;
   renderWorkflowEditor=()=>{draft=composeWorkflowDraft();};
-  renderWorkflowTimeline=restoreWorkflowAI=refreshWorkflowPreviews=()=>{};
-  renderWorkflowOutputs=select=>previews.push(select);
+  renderWorkflowTimeline=restoreWorkflowAI=()=>{};
+  refreshWorkflowPreviews=(local=false,select=false)=>previews.push([local,select]);
   $('scenePositive').focus=()=>{};
   renderWorkflowEditor();
   api={save_workflow:async p=>p,workflow:()=>old.promise,
@@ -360,7 +360,7 @@ class WorkflowTests(OfflinePromptTests):
   await nextWorkflowScene();
   assert.equal(workflow.scenes[0],source);assert.equal(source.status,'done');
   assert.equal(workflowScene().id,'added');assert.equal(workflow.scenes[2].image_id,'other');
-  assert.deepEqual(previews,[true]);assert.equal($('nextScene').disabled,false);
+  assert.deepEqual(previews,[[false,false],[true,true]]);assert.equal($('nextScene').disabled,false);
 """, 'prompt-chunks.js', 'prompt-core.js', 'workflow.js')
 
     def test_cannot_finish_unillustrated_scene(self):

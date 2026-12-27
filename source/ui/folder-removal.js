@@ -459,7 +459,7 @@ renderGalleryBrowseList=function(){
     const label=button.querySelector('span');
     label.textContent=(galleryFolderPreferences.pinned.includes(name)?'★ ':'')+folderLabel(name, true);
     label.title=folderLabel(name);button.classList.toggle('folder-child-option',name.includes('/'));
-    if(galleryBrowseManaging){
+    if(galleryBrowseManaging&&button.closest('.folder-management-row')){
       label.classList.add('folder-inline-label');label.title=DeskI18n.translate('点击改名')+' · '+folderLabel(name);
       label.onclick=event=>{event.preventDefault();event.stopPropagation();beginFolderInlineEdit(button,name);};
     }

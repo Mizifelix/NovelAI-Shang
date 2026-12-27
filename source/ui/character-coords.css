@@ -1,129 +1,69 @@
+/* 角色站位 */
 .character-name:has(#characterCoordsToggle){gap:5px}
 .editor :is(.character-section,.workflow-action-input)>.section-heading{flex-wrap:wrap}
-body.workspace26.workspace-v2.ui-polish :is(#characterCoordsQuickBtn,#workflowCoordsBtn,#conciseCoordsBtn,#stageMangaCoordsBtn,#mangaCoordsBtn,#stageCoordsToggleBtn,#stageCoordsShortcutBtn){
-  flex:none;min-height:25px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1.4;
-  border:1px solid var(--gold-line);color:var(--gold);background:var(--apple-gloss),var(--accent-soft);
-  box-shadow:var(--apple-shadow-soft);white-space:nowrap
+body.workspace26.workspace-v2.ui-polish{
+  & :is(#characterCoordsQuickBtn,#workflowCoordsBtn,#conciseCoordsBtn,#stageMangaCoordsBtn,#mangaCoordsBtn,#stageCoordsToggleBtn,#stageCoordsShortcutBtn){flex:none;min-height:25px;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1.4;border:1px solid var(--gold-line);color:var(--gold);background:var(--apple-gloss),var(--accent-soft);box-shadow:var(--apple-shadow-soft);white-space:nowrap}
+  & :is(#stageCoordsToggleBtn,#stageCoordsShortcutBtn)[aria-pressed=true]{color:var(--bg);background:var(--gold)}
+  & #viewerPreview #stageCoordsShortcutBtn{font-size:11px;padding-inline:5px;min-height:23px}
 }
-body.workspace26.workspace-v2.ui-polish :is(#stageCoordsToggleBtn,#stageCoordsShortcutBtn)[aria-pressed=true]{
-  color:var(--bg);background:var(--gold)
-}
-body.workspace26.workspace-v2.ui-polish #viewerPreview #stageCoordsShortcutBtn{font-size:11px;padding-inline:5px;min-height:23px}
 #viewerPreview .image-edit-row:has(#stageCoordsPreset:not([hidden])) #imageSummary{display:none}
 #viewerPreview #stageCoordsPreset{min-width:0;flex:1 1 0;padding:2px;font-size:11px}
 #leftSidebar #concisePromptFeed .manga-assist-compact{min-width:0;max-width:100%}
 #leftSidebar #concisePromptFeed .manga-assist-compact #conciseCoordsBtn{display:inline-flex;align-items:center;font-size:11px;padding-inline:5px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel #concisePromptFeed .manga-assist-compact strong{
-  min-width:0;flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
-}
+body.workspace26.workspace-v2.concise-mode-on #chatPanel #concisePromptFeed .manga-assist-compact strong{min-width:0;flex:1 1 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #imageStage #stageMangaBar .stage-manga-actions{flex-wrap:wrap}
 @container viewerpane (max-width:430px){
-  #imageStage #stageMangaBar .stage-manga-actions button{flex:1 0 45%}
-  body.workspace26.workspace-v2.ui-polish #viewerPreview .image-edit-row :is(#stageMangaToggleBtn,#viewerMangaBtn){
-    padding-inline:3px;font-size:10.5px
-  }
+#imageStage #stageMangaBar .stage-manga-actions button{flex:1 0 45%}
+body.workspace26.workspace-v2.ui-polish #viewerPreview .image-edit-row :is(#stageMangaToggleBtn,#viewerMangaBtn){padding-inline:3px;font-size:10.5px}
 }
 .character-name #characterName{flex:1 1 0;min-width:0}
 #characterCoordsToggle,.character-name #saveCharacter{flex:none;white-space:nowrap}
 #characterCoordsToggle{max-width:56%;overflow:hidden;text-overflow:ellipsis}
 #characterCoordsToggle[data-crowd]::after{content:" · " attr(data-crowd)}
-#characterCoordsToggle,#characterCoordsPanel button{
-  min-width:0;min-height:23px;height:auto;padding:2px 6px;
-  color:var(--muted);background:var(--field);border:1px solid var(--line);
-  border-radius:6px;font-size:11px;line-height:1.4
-}
-#characterCoordsToggle.manual,#characterCoordsPanel button[aria-pressed=true]{
-  background:var(--accent-soft);border-color:var(--gold-line);color:var(--gold);font-weight:600
-}
+#characterCoordsToggle,#characterCoordsPanel button{min-width:0;min-height:23px;height:auto;padding:2px 6px;color:var(--muted);background:var(--field);border:1px solid var(--line);border-radius:6px;font-size:11px;line-height:1.4}
+#characterCoordsToggle.manual,#characterCoordsPanel button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--gold-line);color:var(--gold);font-weight:600}
 #characterCoordsToggle:hover,#characterCoordsPanel button:hover{border-color:var(--gold);color:var(--gold)}
-#characterCoordsPanel:not([hidden]){
-  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;flex:none;margin:0 0 10px;padding:8px;
-  background:var(--panel-2);border:1px solid var(--line-soft);border-radius:var(--r-md)
-}
-#characterCoordsPanel .coords-modes,#characterCoordsPanel .coords-presets{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px
-}
+#characterCoordsPanel:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;flex:none;margin:0 0 10px;padding:8px;background:var(--panel-2);border:1px solid var(--line-soft);border-radius:var(--r-md)}
+#characterCoordsPanel .coords-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#characterCoordsPanel .coords-presets{display:grid;gap:4px}
 .editor-scroll #characterCoordsPanel.coords-expanded{max-height:min(55vh,540px)}
 #characterCoordsPanel .coords-header{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
 #characterCoordsPanel .coords-presets{grid-template-columns:repeat(6,minmax(0,1fr))}
 #characterCoordsPanel .coords-presets button{grid-column:span 2;padding-inline:2px;white-space:normal;text-wrap:balance}
 #characterCoordsPanel .coords-presets [data-space]{grid-column:span 3;color:var(--gold);background:var(--accent-soft)}
-#characterCoordsPanel .coords-reference{
-  display:flex;align-items:center;justify-content:center;gap:5px;
-  font-size:11px;color:var(--muted);cursor:pointer
-}
+#characterCoordsPanel .coords-reference{display:flex;align-items:center;justify-content:center;gap:5px;font-size:11px;color:var(--muted);cursor:pointer}
 #characterCoordsShowPreview{margin:0;accent-color:var(--gold)}
-#characterCoordsStage{
-  position:relative;justify-self:center;align-self:center;isolation:isolate;container-type:size;
-  width:min(100%,calc(min(21vh,210px) * var(--frame-ratio)));
-  background:var(--field);border-radius:7px;outline:1px solid var(--line);
-  overflow:clip;user-select:none;touch-action:none;cursor:crosshair
-}
-#characterCoordsPreview,#characterCoordsStage::before{
-  position:absolute;inset:0;width:100%;height:100%;pointer-events:none
-}
+#characterCoordsStage{position:relative;justify-self:center;align-self:center;isolation:isolate;container-type:size;width:min(100%,calc(min(21vh,210px) * var(--frame-ratio)));background:var(--field);border-radius:7px;outline:1px solid var(--line);overflow:clip;user-select:none;cursor:crosshair}
+#characterCoordsPreview,#characterCoordsStage::before{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #characterCoordsPreview{opacity:.3;object-fit:fill;z-index:-1}
-#characterCoordsStage::before{
-  content:"";--third:color-mix(in srgb,var(--gold) 55%,transparent);
-  --fifth:color-mix(in srgb,var(--muted) 28%,transparent);
-  background:
-    linear-gradient(to right,var(--third) 1px,transparent 1px) 0 0/33.3333% 100%,
+#characterCoordsStage::before{content:"";--third:color-mix(in srgb,var(--gold) 55%,transparent);--fifth:color-mix(in srgb,var(--muted) 28%,transparent);background:linear-gradient(to right,var(--third) 1px,transparent 1px) 0 0/33.3333% 100%,
     linear-gradient(to bottom,var(--third) 1px,transparent 1px) 0 0/100% 33.3333%,
     linear-gradient(to right,var(--fifth) 1px,transparent 1px) 0 0/20% 100%,
-    linear-gradient(to bottom,var(--fifth) 1px,transparent 1px) 0 0/100% 20%
-}
-/* Match object-fit:contain exactly; letterboxing never becomes a coordinate. */
+    linear-gradient(to bottom,var(--fifth) 1px,transparent 1px) 0 0/100% 20%}
 #imageStage:has(#stageCoordsLayer:not([hidden])){container-type:size}
 #imageStage:has(#stageCoordsLayer:not([hidden])) #stageOverlayBar{display:none}
 #imageStage:has(#stageCoordsLayer:not([hidden])) #mainImage{pointer-events:none}
-#stageCoordsLayer{
-  position:absolute;inset:0;margin:auto;z-index:2;container-type:size;cursor:crosshair;
-  user-select:none;touch-action:none;overflow:clip;outline:1px solid var(--gold-line);
-  width:min(100%,100cqh * var(--photo-ratio));height:min(100%,100cqw / var(--photo-ratio))
-}
-.coords-safe-space:not([hidden]),.coords-safe-space[data-space=sides]::after{
-  position:absolute;inset:4% auto auto 4%;width:42%;height:34%;pointer-events:none;
-  border:1.5px dashed #f7c875;border-radius:9px;background:#f9bf5d30;box-shadow:inset 0 0 0 1px #7544074d;
-  display:grid;place-items:center;text-align:center;font-size:clamp(9px,6cqw,13px);font-weight:600;
-  color:#fff7dd;text-shadow:0 1px 3px #442803,0 0 3px #442803;line-height:1.25
-}
+#stageCoordsLayer{position:absolute;inset:0;margin:auto;z-index:2;container-type:size;cursor:crosshair;user-select:none;touch-action:none;overflow:clip;outline:1px solid var(--gold-line);width:min(100%,100cqh * var(--photo-ratio));height:min(100%,100cqw / var(--photo-ratio))}
+.coords-safe-space:not([hidden]){position:absolute;inset:4% auto auto 4%;width:42%;height:34%;pointer-events:none;border:1.5px dashed #f7c875;border-radius:9px;background:#f9bf5d30;box-shadow:inset 0 0 0 1px #7544074d;display:grid;place-items:center;text-align:center;font-size:clamp(9px,6cqw,13px);font-weight:600;color:#fff7dd;text-shadow:0 1px 3px #442803,0 0 3px #442803;line-height:1.25}
+.coords-safe-space[data-space=sides]::after{position:absolute;pointer-events:none;border:1.5px dashed #f7c875;border-radius:9px;background:#f9bf5d30;box-shadow:inset 0 0 0 1px #7544074d;display:grid;place-items:center;text-align:center;font-size:clamp(9px,6cqw,13px);font-weight:600;color:#fff7dd;text-shadow:0 1px 3px #442803,0 0 3px #442803;line-height:1.25}
 .coords-safe-space[data-space=upper_right]:not([hidden]){left:auto;right:4%}
 .coords-safe-space:is([data-space=top],[data-space=bottom]):not([hidden]){width:92%;height:24%}
 .coords-safe-space[data-space=bottom]:not([hidden]){top:auto;bottom:4%}
 .coords-safe-space[data-space=sides]:not([hidden]){width:22%;height:92%}
-.coords-safe-space[data-space=sides]::after{content:attr(aria-label);inset:-1.5px auto -1.5px calc(70cqw - 1.5px);width:calc(100% + 3px);height:auto}
-:is(#characterCoordsStage,#stageCoordsLayer) button[data-coord-pin]{
-  position:absolute;transform:translate(-50%,-50%);min-height:0;width:16px;height:16px;
-  border:2px solid white;border-radius:50%;background:var(--pin-color);padding:0;
-  box-shadow:0 1px 5px #0006;cursor:grab;touch-action:none
-}
+.coords-safe-space[data-space=sides]::after{content:"💬 气泡留白区";inset:-1.5px auto -1.5px calc(70cqw - 1.5px);width:calc(100% + 3px);height:auto}
+:is(#characterCoordsStage,#stageCoordsLayer) button[data-coord-pin]{position:absolute;transform:translate(-50%,-50%);min-height:0;width:16px;height:16px;border:2px solid white;border-radius:50%;background:var(--pin-color);padding:0;box-shadow:0 1px 5px #0006;cursor:grab;touch-action:none}
 #stageCoordsLayer button[data-coord-pin]{width:22px;height:22px}
 :is(#characterCoordsStage,#stageCoordsLayer) [data-coord-pin]:active{cursor:grabbing}
-:is(#characterCoordsStage,#stageCoordsLayer) [data-coord-pin] span{
-  position:absolute;left:50%;top:calc(50% + var(--label-shift));transform:translate(-50%,-50%);
-  display:block;width:max-content;max-width:min(92px,40cqw);padding:1px 5px;border-radius:10px;
-  background:var(--pin-color);color:white;font-weight:600;box-shadow:0 1px 3px #0004;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap
-}
+:is(#characterCoordsStage,#stageCoordsLayer) [data-coord-pin] span{position:absolute;left:50%;top:calc(50% + var(--label-shift));transform:translate(-50%,-50%);display:block;width:max-content;max-width:min(92px,40cqw);padding:1px 5px;border-radius:10px;background:var(--pin-color);color:white;font-weight:600;box-shadow:0 1px 3px #0004;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #stageCoordsLayer [data-coord-pin] span{font-size:12px;line-height:1.5;max-width:min(140px,40cqw)}
 :is(#characterCoordsStage,#stageCoordsLayer) .near-left span{transform:translateY(-50%)}
 :is(#characterCoordsStage,#stageCoordsLayer) .near-right span{transform:translate(-100%,-50%)}
-:is(#characterCoordsStage,#stageCoordsLayer) button[data-coord-pin][aria-pressed=true],
-:is(#characterCoordsStage,#stageCoordsLayer) button[data-coord-pin]:focus-visible{
-  z-index:1;outline:2px solid var(--pin-color);outline-offset:2px
-}
+:is(#characterCoordsStage,#stageCoordsLayer) button[data-coord-pin][aria-pressed=true],:is(#characterCoordsStage,#stageCoordsLayer) button[data-coord-pin]:focus-visible{z-index:1;outline:2px solid var(--pin-color);outline-offset:2px}
 :is(#characterCoordsStage,#stageCoordsLayer) [data-coord-pin]:hover{z-index:2}
-#characterCoordsGrid{
-  display:grid;grid-template-columns:14px repeat(5,minmax(0,1fr));gap:3px;
-  width:100%;max-width:365px;margin:auto;text-align:center;font-size:11px;color:var(--muted)
-}
+#characterCoordsGrid{display:grid;grid-template-columns:14px repeat(5,minmax(0,1fr));gap:3px;width:100%;max-width:365px;margin:auto;text-align:center;font-size:11px;color:var(--muted)}
 #characterCoordsGrid>span{align-self:center}
-#characterCoordsPanel #characterCoordsGrid button{
-  display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;min-height:28px;padding:3px 1px
-}
+#characterCoordsPanel #characterCoordsGrid button{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px;min-height:28px;padding:3px 1px}
 #characterCoordsGrid button:empty::after{content:"";width:4px;height:4px;border-radius:50%;background:var(--line)}
-#characterCoordsGrid button span{
-  width:17px;line-height:17px;border-radius:50%;background:var(--line-soft);color:var(--text);font-weight:600
-}
+#characterCoordsGrid button span{width:17px;line-height:17px;border-radius:50%;background:var(--line-soft);color:var(--text);font-weight:600}
 #characterCoordsGrid button .current{background:var(--primary-bg);color:var(--primary-fg)}
 #characterCoordsReadout{font-size:11px;color:var(--muted);text-align:center;overflow-wrap:anywhere}
