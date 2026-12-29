@@ -5106,13 +5106,19 @@ class AppTests(OfflinePromptTests):
     document.dispatchEvent(new MouseEvent('mousemove',{clientX:x,clientY:y}));
     frame();
   };
+  const startup=Promise.withResolvers();
+  let refreshes=0;
   const bridge={
-    saved_sources:async()=>['codex:pack/two.png'],
+    saved_sources:async()=>{
+      if(++refreshes===2)startup.resolve();
+      return ['codex:pack/two.png'];
+    },
     entry_data:async src=>{reads.push(src);return {source_key:'codex:pack/two.png'};},
     import_entry:()=>new Promise(()=>{}),send_entry:async()=>{}
   };
   window.pywebview={api:bridge};
-  dispatchEvent(new Event('pywebviewready'));await wait(0);
+  // Both the ready event and the 800 ms startup refresh restart the hover debounce.
+  dispatchEvent(new Event('pywebviewready'));await startup.promise;await wait(0);
   move(160,110);
   const box=bar.getBoundingClientRect(),r=img.getBoundingClientRect();
   check(box.left===r.left+8&&Math.abs(box.bottom-r.bottom+8)<1,'bottom left of linked image');

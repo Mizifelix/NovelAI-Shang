@@ -95,6 +95,12 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
   // Chrome clamps nested timers to 4 ms. Keep the full interaction suite inside
   // its 15 s virtual-time budget; await longer operations explicitly.
   const settle=async()=>{for(let i=0;i<3;i++)await tick();};
+  const openReference=async()=>{
+    const details=$('aiReferenceCards').querySelector('details');
+    const opened=new Promise(resolve=>details.addEventListener('toggle',resolve,{once:true}));
+    details.querySelector('summary').click();
+    await opened;
+  };
   let allImages=[],folderNames=[],taskIds=new Set(),rejectMove=false,releaseMove=null;
   const thumb='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const photoFile=id=>({id,kind:'image',name:'sample.png',preview:thumb,size:140,mode:'info',
@@ -2248,7 +2254,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         'reference preview shows only the backend outbound copy');
       $('sendFilterPreviewTarget').value='context';$('sendFilterPreview').open=false;
       $('sendFilterDialogClose').click();await settle();api.preview_send_filter=previewAPI;
-      $('aiReferenceCards').querySelector('summary').click();await settle();
+      await openReference();
       const explicit=$('aiReferenceCards').querySelector('.reference-choices input');
       ok(explicit&&!explicit.checked&&!previewRequest.references[0].adopt.positive.length,'style changes do not opt into protected reference tokens');
       explicit.click();
@@ -2278,7 +2284,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       aiOptions.image_input=true;api.ai_remove_attachment=async id=>release.push(id);
       receiveQuickTagForAI({...scene,image_notice:'',attachment:{id:'retry',name:'reference.jpg',preview:thumb,kind:'image'}},scope);
       const staged=chatReferenceDrafts.get(scope)[0];
-      $('chatInput').value='不要改变画风，只换背景';refs.querySelector('summary').click();await settle();
+      $('chatInput').value='不要改变画风，只换背景';await openReference();
       const auto=refs.querySelector('input[data-auto-artist]');
       ok(auto&&!auto.checked&&referenceSnapshot(staged,chatContext(),draft,effectiveSendFilter(),$('chatInput').value).adopt.positive.length===0,
         'negative style command does not adopt protected tags');
@@ -2330,7 +2336,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         await drop(input,dragStart('b'));
         ok(!input.value&&chatReferenceDrafts.get(quicktagAIScope())?.[0].title==='湖畔','drop supplies material only for '+action);
         document.querySelector('[data-v2-ai-action="'+action+'"]').click();
-        $('aiReferenceCards').querySelector('summary').click();await settle();
+        await openReference();
         $('aiReferenceCards').querySelector('.reference-choices input').click();
         await sendChatPrompt();
         const args=requests.at(-1),ref=args?.[15][0],hero=draft.characters[0];
@@ -10022,9 +10028,13 @@ async function testStudioRoll(ok,settle,thumb){
     drag(panel,'dragenter',dt);
     ok(notice.checkVisibility()&&notice.textContent.includes('松手加入混搭素材池')&&panel.scrollHeight===panelHeight,
       'Studio roll drop notice is visible without changing the scroll layout');
+    // dispatchEvent returns a boolean, not the async handler's FileReader completion.
+    const dropFiles=panel.ondrop;
+    let imported;
+    panel.ondrop=event=>{panel.ondrop=dropFiles;imported=dropFiles(event);};
     ok(!drag(panel,'dragover',dt)&&panel.classList.contains('is-dragover')&&!drag(panel,'drop',dt),
       'Studio roll owns local image drop, not main gallery import');
-    for(let i=0;i<20&&!imports.length;i++)await settle();
+    await imported;
     ok(imports.length===1&&imports[0][0]==='青.png'&&imports[0][1]===png&&own.children.length===3&&
       !panel.classList.contains('is-dragover'),'Studio roll reads local PNG bytes');
     ok(!notice.checkVisibility()&&own.lastElementChild.classList.contains('is-changed')&&
