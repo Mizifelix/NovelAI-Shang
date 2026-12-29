@@ -53,7 +53,7 @@ async function installRelay({ota,quickTopup} = {}) {
   window.confirm = text => { state.dialogs.push(text); return state.confirm }
   Object.defineProperty(navigator,'clipboard',{value:{writeText:async text => {state.copied = text}}})
   window.ShangAndroid = {
-    haptic() {}, setSystemBars() {}, cancelRequest() {}, getAppInfo:() => JSON.stringify({version:'2.0.160'}),
+    haptic() {}, setSystemBars() {}, cancelRequest() {}, getAppInfo:() => JSON.stringify({version:'2.0.162'}),
     openPaymentUrl(url) {
       check(arguments.length === 1 && ![access,refresh,official,proxy].some(token => url.includes(token)),'URL only, no credentials')
       state.opened = url
@@ -74,7 +74,11 @@ async function installRelay({ota,quickTopup} = {}) {
         check(headers.authorization === 'Bearer ' + state.ownKey && data.model === 'own-model','Own API credentials')
         return send({choices:[{message:{content:'Prompt: autumn forest'}}]})
       }
-      if (route === 'GET /user/subscription') {
+      if (route === 'GET /nai/user/subscription') {
+        check(origin === 'https://proxy.invalid' && auth === 'Bearer ' + proxy,'Dedicated key at compatible prefix')
+        return send({tier:3,active:true,shang_relay:{available:93}})
+      }
+      if (route === 'GET /user/subscription' || route === 'GET /user/data') {
         if (origin === 'https://image.novelai.net') {
           check(auth === 'Bearer ' + official,'Official token isolation')
           return send({active:true,tier:3,trainingStepsLeft:{fixedTrainingStepsLeft:100,purchasedTrainingSteps:23}})
@@ -107,10 +111,10 @@ async function installRelay({ota,quickTopup} = {}) {
       }
       switch (route) {
         case 'POST /v1/jobs/quote':
-          check(data.operation === 'generate' && data.pool_mode === 'economy','Generation route')
+          check(data.operation === 'generate' && data.pool_mode === 'auto','Automatic quote')
           return send({pool_mode:'economy',quoted_credits:50})
         case 'POST /v1/jobs':
-          check(data.max_approved_credits === 50 && data.idempotency_key,'Capped job')
+          check(data.max_approved_credits === 50 && data.idempotency_key && data.pool_mode === 'auto','Capped automatic job')
           state.jobs.push(data)
           return send({job_id:'job_' + state.jobs.length})
         case 'GET /v1/jobs/job_1':
@@ -179,8 +183,8 @@ async function installRelay({ota,quickTopup} = {}) {
           state.credits += 50
           return send({balance:state.credits+15})
         case 'POST /v1/api-keys': {
-          check(data.credit_limit === 80,'API Key credit limit')
-          const key = {id:'key_1',name:data.name,prefix:downstream.slice(0,17),status:'ACTIVE',credit_limit:80,credit_used:0}
+          check(data.credit_limit === 80 && data.daily_credit_limit === 15,'Independent API key limits')
+          const key = {id:'key_1',name:data.name,prefix:downstream.slice(0,17),status:'ACTIVE',credit_limit:80,daily_credit_limit:15,credit_used:0}
           state.keys.push(key)
           return send({...key,key:downstream})
         }
@@ -190,10 +194,10 @@ async function installRelay({ota,quickTopup} = {}) {
           return send(state.keys[0])
         case 'GET /v1/artists/sync?since=0': return send({sequence:3,items:[{id:1,seq:3,name:'Dawn',tags:'sunrise'}]})
         case 'GET /v1/artists/sync?since=3': return send({sequence:4,items:[{id:1,seq:4,deleted:1}]})
-        case 'GET /v1/ota/manifest':
+        case 'GET /v1/ota/mobile/manifest':
           check(responseType === 'base64','Manifest exact bytes')
           return send(ota.manifest)
-        case 'GET /v1/ota/manifest.sig': return send(ota.sig)
+        case 'GET /v1/ota/mobile/manifest.sig': return send(ota.sig)
         default: throw new Error('Unexpected route: ' + route)
       }
     }
@@ -241,7 +245,9 @@ async function layout(signedIn) {
         check($('#relayShop').open && cards.length === 2 && left.width > 0 && left.top === right.top && left.right < right.left,
           label + ' two columns')
         if (!signedIn) {
-          check(!$('#relayUrl').offsetWidth && $('#relayEdit').offsetWidth && $('#relayHost').textContent === 'nai.shangworlds.com',
+          check(!$('#relayUrl').offsetWidth && $('#relayEdit').offsetWidth && $('#relayHost').textContent === t('relayDefaultHost') &&
+            !$('#relayUrl').value && !$('#relayApiUrl').value.includes('nai.shangworlds.com') &&
+            !$('#config').innerText.includes('nai.shangworlds.com') && $('#relayPool').hidden && !$('#relayPool').offsetWidth,
             label + ' compact station')
           check(!cards[0].disabled && !$('#relayOrders').offsetWidth && !$('#relayCdk').offsetWidth &&
             !$('#relayAccount').offsetWidth && $('#relayAuth').offsetWidth,label + ' anonymous purchase controls')
@@ -278,27 +284,46 @@ async function connect() {
   await wait(() => $('#status').textContent.includes('123'),'Official balance')
   click('[data-channel=third_party]')
   check(!$('#thirdToken').value && $('#credentials').hidden,'Separate credentials')
+  const start = state.calls.length
+  input('#thirdPaste','BASE_URL=https://proxy.invalid\nAPI_KEY=Bearer ' + proxy)
+  check(!$('#thirdPaste').value && $('#thirdToken').value === proxy && state.calls.length === start,'Offline paste, clear and split')
+  input('#thirdPaste','https://different.invalid')
+  check(!$('#thirdToken').value,'Different host clears previous key')
   input('#thirdUrl','https://proxy.invalid')
+  input('#thirdName','Studio')
   input('#thirdToken',proxy)
-  click('#thirdCredentials button')
-  await wait(() => $('#thirdStatus').textContent.includes(t('noSubscription')),'Compatible relay 404')
+  click('#thirdTest')
+  await wait(() => $('#thirdProbe').textContent.includes(t('noSubscription')),'Compatible relay 404')
+  const client = await import('./relay-client.js')
+  check(!client.getRelayConfig().thirdToken && $('#thirdSaveAnyway').offsetWidth,'Test does not persist on 404')
+  click('#thirdSave')
+  await wait(() => !client.getRelayConfig().thirdToken,'No implicit save for missing endpoints')
+  click('#thirdSaveAnyway')
+  check(client.getRelayConfig().thirdToken === proxy && $('#channelChip').textContent.includes('Studio'),'Explicit activation')
+  check(state.calls.slice(start).join() === 'GET /user/subscription,GET /user/data','Exactly two read-only probes')
   click('[data-channel=shang_relay]')
   click('#relayEdit')
-  check($('#relayUrl').offsetWidth && $('#relayDefault').offsetWidth,'Edit address')
+  check($('#relayUrl').offsetWidth && $('#relayDefault').offsetWidth && !$('#relayUrl').value &&
+    $('#relayUrl').placeholder === t('relayPlaceholder'),'Blank default with a localized placeholder')
   input('#relayUrl','http://relay.invalid')
   click('#relayApply')
   await wait(() => $('#toast').textContent === t('relayUrlError') && $('#relayUrl').offsetWidth,'Invalid address stays editable')
   input('#relayUrl','https://other.invalid')
   click('#relayDefault')
   await wait(() => !$('#relaySite').hidden,'Restore public station')
-  check($('#relayUrl').value === 'https://nai.shangworlds.com','Public station shortcut')
+  check(!$('#relayUrl').value && $('#relayHost').textContent === 'Shang 云端（默认）','Public station shortcut')
   click('#relayEdit')
   input('#relayUrl','https://relay.invalid')
   click('#relayApply')
   await wait(() => !$('#relaySite').hidden && $('#relayHost').textContent === 'relay.invalid','Apply relay URL')
-  click('#relayPool [data-value=paid]')
-  check($('#relayPool [data-value=paid]').ariaPressed === 'true','Paid pool')
-  click('#relayPool [data-value=economy]')
+  check($('#relayPool').hidden && !$('#relayPool button') && client.getRelayConfig().poolMode === 'auto','No manual routing')
+  input('#relayUrl','')
+  click('#relayApply')
+  await wait(() => !$('#relaySite').hidden && $('#relayHost').textContent === t('relayDefaultHost'),'Clear to restore default')
+  click('#relayEdit')
+  input('#relayUrl','https://relay.invalid')
+  click('#relayApply')
+  await wait(() => !$('#relaySite').hidden && $('#relayHost').textContent === 'relay.invalid','Reapply custom URL')
   click('#relayTabs [data-value=register]')
   input('#relayEmail',email)
   click('#relaySend')
@@ -316,7 +341,7 @@ async function connect() {
   await wait(() => !$('#relayAccount').hidden && $('#relayCredits').textContent === '720','Registration and login')
   check(state.login === 1 && state.refreshes === 1 && state.calls.includes('POST /v1/auth/email/register'),'Login + refresh')
   check($('#relayReserved').textContent === '15' && $('#relayLimit').textContent === '5 / 8' &&
-    $('#balance').textContent.includes('720'),'Wallet and quota')
+    $('#balance').textContent === 'Shang 云端 · 720 点','Wallet and quota')
 }
 
 async function ordersAndKeys() {
@@ -402,9 +427,17 @@ async function ordersAndKeys() {
   await wait(() => $('#relayCredits').textContent === '770','Credits refreshed after redemption')
   click('#relayKeys summary')
   input('#relayKeyBudget','80')
+  input('#relayKeyDaily','15')
   input('#relayKeyName','Studio')
   click('#relayCreate')
   await wait(() => $('#relayNewKey').value === downstream,'Key creation')
+  check($('#relayNewKey').type === 'password' && state.copied !== downstream,'Masked without auto-copy')
+  click('#relayReveal')
+  check($('#relayNewKey').type === 'text','Reveal explicitly')
+  click('#relayCopyUrl')
+  await wait(() => state.copied === 'https://relay.invalid/nai','Copy actual compatible URL')
+  click('#relayCopyConfig')
+  await wait(() => state.copied === 'BASE_URL=https://relay.invalid/nai\nAPI_KEY=' + downstream,'Copy both fields')
   click('#relayCopy')
   await wait(() => state.copied === downstream,'Clipboard copy')
   check(!JSON.stringify(localStorage).includes(downstream),'Secret not persisted')
@@ -577,7 +610,7 @@ async function quickTopup() {
   check($('#relaySite').hidden && $('#relayPendingTopup').hidden && !catalog().length,'An edit clears the old selection and prices')
   click('#relayEdit')
   await wait(ready,'Cancel address change and reload the original station')
-  check($('#relayUrl').value === 'https://nai.shangworlds.com' && !$('#relayUrl').offsetWidth,'Cancel restores the active address')
+  check(!$('#relayUrl').value && !$('#relayUrl').offsetWidth,'Cancel keeps the default hidden')
   click('#relayRemember')
   for (const [mode,index,price] of [['login',2,'¥1.00'],['register',0,'¥10.00']]) {
     await wait(ready,'Catalog before ' + mode)
@@ -628,6 +661,67 @@ test('Relay UI: public plans, selected SKU, sign-in or registration and one dire
     await browser.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,mobile:true,deviceScaleFactor:2})
     await openRelay(browser,{quickTopup:true})
     await browser.evalJS('(' + quickTopup + ')()')
+    assert.deepEqual(browser.errors,[])
+  }))
+
+async function changedPlanAndProfiles() {
+  const {getRelayConfig} = await import('./relay-client.js')
+  await wait(() => $('#relayOrderList .relay-product'),'Public catalog')
+  click('#relayOrderList .relay-product')
+  state.products[0].price_fen++
+  input('#relayUser','studio')
+  input('#relayPassword',password)
+  click('#relaySignIn')
+  await wait(() => $('#toast').textContent === t('relayPlanChanged'),'Price change stops resumed checkout')
+  check(!state.orders.length && !state.opened && $('#relayPendingTopup').hidden,'No payment or stale selection')
+  click('[data-channel=official]')
+  check($('#relayPanel').hidden && $('#relayKeys').offsetWidth,'API key management without changing image mode')
+  click('#relayKeys summary')
+  input('#relayKeyName','Station')
+  input('#relayKeyBudget','80')
+  input('#relayKeyDaily','15')
+  click('#relayCreate')
+  await wait(() => $('#relayNewKey').value === downstream,'Cross-channel creation')
+  check(getRelayConfig().mode === 'official' && $('#relayKeyList').textContent.includes('15'),'Daily usage on official channel')
+  click('#relayDismiss')
+  check(!$('#relayNewKey').value && $('#relaySecret').hidden,'Dismiss clears the key')
+  click('[data-channel=third_party]')
+  click('#relayKeys summary')
+  click('#relayListKeys')
+  await wait(() => $('#relayKeyList button')?.offsetWidth,'List keys on third-party channel')
+  click('#relayKeyList button')
+  await wait(() => state.keys[0].status === 'REVOKED','Revoke without switching image mode')
+  const before = state.calls.length
+  for (const name of ['First','Second']) {
+    click('#thirdNew')
+    input('#thirdPaste',JSON.stringify({apiKey:proxy,base_url:'https://proxy.invalid/nai/'}))
+    input('#thirdName',name)
+    if (!$('#thirdRemember').checked) click('#thirdRemember')
+    click('#thirdSave')
+    await wait(() => $('#channelChip').textContent === '🌐 自定义服务 · ' + name,'Activate ' + name)
+    check($('#thirdStatus').textContent.includes('93 尚积分') && !$('#balance').title.includes('Anlas') &&
+      !$('#opusSize').textContent.includes('Opus') && !$('#priceDetail').textContent.includes('免费'),'No official entitlement')
+  }
+  check(JSON.stringify(localStorage).includes(proxy),'Explicit plaintext opt-in')
+  click('#thirdRemember')
+  check(!JSON.stringify(localStorage).includes(proxy),'Immediately scrub old keys on opt-out')
+  click('#thirdProfiles button')
+  check($('#channelChip').textContent.includes('First') && !$('#thirdStatus').textContent,'Local switch clears balance')
+  state.confirm = false
+  click('#thirdProfiles button:last-child')
+  check(getRelayConfig().thirdProfiles.length === 2,'Cannot delete active profile by accident')
+  state.confirm = true
+  click('#thirdProfiles .row:last-child button:last-child')
+  check(getRelayConfig().thirdProfiles.length === 1,'Remove inactive profile')
+  check(state.calls.slice(before).join() === 'GET /nai/user/subscription,GET /nai/user/subscription','No requests on local switch or delete')
+  check(document.documentElement.scrollWidth <= innerWidth,'Narrow active-profile layout')
+}
+
+test('Relay UI: reject changed top-up, manage keys across modes, switch profiles offline and forget credentials', () =>
+  withChrome(async browser => {
+    await browser.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,mobile:true,deviceScaleFactor:2})
+    await openRelay(browser,{quickTopup:true})
+    await browser.evalJS('(' + changedPlanAndProfiles + ')()')
     assert.deepEqual(browser.errors,[])
   }))
 
@@ -697,7 +791,6 @@ async function paymentTiming() {
   state.hosted = true
   state.alreadySettled = false
   state.paymentReceived = false
-  click('#relayPool [data-value=paid]')
   await buy()
   await advance(5100)
   state.rateLimited = true
@@ -714,8 +807,8 @@ async function paymentTiming() {
   state.paymentReceived = true
   await advance(1)
   await wait(() => $('#relayUseAI').offsetWidth,'Resume after backoff and offer hosted writing')
-  check(getRelayConfig().mode === 'shang_relay' && getRelayConfig().poolMode === 'economy' &&
-    $('#relayPaidCredits').textContent === '123' && $('#settingsHostedAI').ariaPressed === 'false','Activate economy, not AI')
+  check(getRelayConfig().mode === 'shang_relay' && getRelayConfig().poolMode === 'auto' &&
+    $('#relayPaidCredits').textContent === '123' && $('#settingsHostedAI').ariaPressed === 'false','Keep auto routing without enabling AI')
   click('#relayUseAI')
   check($('#writeHostedAI').ariaPressed === 'true' && !localStorage.provider,'Explicit hosted opt-in')
   const paid = checks()

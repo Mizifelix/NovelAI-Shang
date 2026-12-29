@@ -4,8 +4,8 @@ import { checkOta, DEFAULT_OTA_PUBLIC_KEY } from '../web/ota-client.js'
 
 const baseUrl = 'https://relay.invalid/suite'
 const manifest = {
-  algorithm:'ed25519', channel:'stable', bundle_version:'1.3.0', sequence:12, min_shell_version:'2.0.99',
-  files:{'app.js':{sha256:'a'.repeat(64), size:1, path:'app.aaaaaaaa.js'}}, sources:[]
+  algorithm:'ed25519', channel:'stable', bundle_version:'1.3.0', sequence:12, min_shell_version:'2.0.162',
+  files:{'index.html':{sha256:'a'.repeat(64), size:1}}
 }
 
 test('OTA: verify exact bytes, reject bad signatures and enforce the per-site sequence and shell version', async t => {
@@ -52,7 +52,7 @@ test('OTA: verify exact bytes, reject bad signatures and enforce the per-site se
   await assert.rejects(check({signal:AbortSignal.abort()}),{name:'AbortError'})
   assert.deepEqual(calls,[])
   assert.equal((await checkOta({baseUrl})).status,'otaBadSignature')
-  assert.deepEqual(calls,[baseUrl + '/v1/ota/manifest', baseUrl + '/v1/ota/manifest.sig'])
+  assert.deepEqual(calls,[baseUrl + '/v1/ota/mobile/manifest', baseUrl + '/v1/ota/mobile/manifest.sig'])
   bytes = Buffer.concat([bytes,Buffer.from(' ')])
   assert.equal((await check()).status,'otaBadSignature')
   signature = 'invalid'
@@ -62,8 +62,8 @@ test('OTA: verify exact bytes, reject bad signatures and enforce the per-site se
     await publish(invalid)
     assert.equal((await check()).status,'otaInvalid')
   }
-  await publish({sequence:20, min_shell_version:'2.0.161'})
-  assert.deepEqual(await check(),{status:'otaShellOld', minShellVersion:'2.0.161'})
+  await publish({sequence:20, min_shell_version:'2.0.163'})
+  assert.deepEqual(await check(),{status:'otaShellOld', minShellVersion:'2.0.163'})
   assert.equal(storage.size,0)
   await publish()
   assert.deepEqual(await check(),{status:'otaVerified', sequence:12, bundleVersion:'1.3.0'})
@@ -75,6 +75,30 @@ test('OTA: verify exact bytes, reject bad signatures and enforce the per-site se
   assert.equal((await check({baseUrl:'https://other.invalid'})).status,'otaVerified')
   await publish({sequence:13})
   assert.equal((await check()).status,'otaVerified')
+})
+
+test('OTA: native verifier owns downloads; callbacks bind to the request and ignore cancelled checks',async t => {
+  const calls = []
+  globalThis.ShangAndroid = {applyMobileOta(id,json) { calls.push({id,options:JSON.parse(json)}) }}
+  t.after(() => { delete globalThis.ShangAndroid })
+  t.mock.method(globalThis,'fetch',() => assert.fail('Native updates must not use browser fetch'))
+  t.mock.method(crypto.subtle,'importKey',() => assert.fail('Native verification must not depend on Web Crypto'))
+  const publicKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64')
+  const first = checkOta({baseUrl:baseUrl+'/'})
+  const second = checkOta({baseUrl,publicKey})
+  assert.deepEqual(calls.map(c => c.options),[{baseUrl,publicKey:DEFAULT_OTA_PUBLIC_KEY},{baseUrl,publicKey}])
+  assert.notEqual(calls[0].id,calls[1].id)
+  const reply = (index,status) => globalThis.__shangOtaCallback(calls[index].id,JSON.stringify(status))
+  const applied = {status:'otaApplied',sequence:15,bundleVersion:'2.0.163'}
+  reply(1,applied)
+  reply(0,{status:'otaBadSignature'})
+  assert.deepEqual(await first,{status:'otaBadSignature'})
+  assert.deepEqual(await second,applied)
+  const controller = new AbortController()
+  const cancelled = checkOta({baseUrl,signal:controller.signal})
+  controller.abort()
+  await assert.rejects(cancelled,{name:'AbortError'})
+  reply(2,applied)
 })
 
 test('OTA: old WebView cannot claim a successful check', async t => {

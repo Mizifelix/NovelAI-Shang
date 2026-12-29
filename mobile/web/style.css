@@ -773,6 +773,21 @@ form,#appearance {padding:12px 14px 4px; margin-top:8px}
 #channels button {font-size:13px; border-radius:var(--capsule)}
 #thirdCredentials,#relayPanel,#relayPanel .stack,#relayPanel .cols {gap:8px}
 #thirdCredentials {padding-bottom:12px}
+#thirdProfiles:empty,#thirdProbe:empty {display:none}
+#thirdProfiles .row {gap:5px}
+#thirdProfiles button,#thirdNew,#thirdCredentials .cols button,#relayKeys button {font-size:13px; padding-inline:8px}
+#thirdProfiles button:first-child {flex:1; justify-content:flex-start; text-align:left}
+#thirdProfiles button[aria-pressed=true] {background:var(--tint); color:var(--selected-ink); font-weight:650}
+#thirdPaste {border:1px dashed var(--gold-line); font-size:13px; -webkit-text-security:disc}
+#thirdProbe {color:var(--selected-ink)}
+#thirdProbe[data-error] {color:var(--danger)}
+#channelChip[data-profile] {max-width:clamp(76px,26vw,175px); overflow:hidden; text-overflow:ellipsis}
+#balance:has([data-profile]) {background:var(--tint); border-radius:var(--capsule)}
+#relayKeys {margin-top:10px; overflow-wrap:anywhere}
+#relayKeys summary {color:var(--selected-ink); font-weight:600}
+#relayKeys .row button {flex:none}
+#relayKeys .stack,#relayKeys .cols {gap:8px}
+#relayApiUrl {font:12px var(--mono)}
 #thirdStatus:empty,#relayPanel .stack:empty {display:none}
 #thirdStatus,#relayReport {color:var(--accent)}
 #relayPanel {margin-top:8px; overflow-wrap:anywhere}
@@ -842,7 +857,7 @@ form,#appearance {padding:12px 14px 4px; margin-top:8px}
 #relaySecret,.relay-order {padding:10px; background:var(--field); border:1px solid var(--line); border-radius:var(--panel)}
 #relayNewKey,#otaKey {font:12px var(--mono)}
 #otaKey {margin-bottom:6px}
-#relayKeyBudget {width:32%}
+#relayKeyBudget,#relayKeyDaily {width:32%}
 #relayKeyList button {color:var(--danger)}
 #relayPanel .primary {width:100%}
 #providerForm {display:grid; gap:6px; padding-bottom:12px}
@@ -1077,6 +1092,7 @@ body>#quicktagPaste {
 #backStudio {flex:none; color:var(--selected-ink); border-radius:var(--capsule); background:var(--tint); font-size:12px; padding:0 9px}
 .bar {gap:2px}
 #balance span {max-width:4.8em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#balance[data-cloud] span {max-width:26vw; font:500 10px/1.2 system-ui,sans-serif}
 @media (max-width:389px) {
   #modelBadge {display:none}
   #balance {padding-inline:4px}

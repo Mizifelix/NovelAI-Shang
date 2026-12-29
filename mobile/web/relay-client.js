@@ -1,18 +1,28 @@
-import { decodeBase64, relayFailure, request } from './http.js'
+import { DEFAULT_RELAY, decodeBase64, relayFailure, request } from './http.js'
 import { t } from './i18n.js'
 
-export { decodeBase64 }
-export const DEFAULT_RELAY = 'https://nai.shangworlds.com'
+export { DEFAULT_RELAY, decodeBase64 }
 const STORE = 'shang.relay.v1'
 const JOB = STORE + '.lastJob'
 const saved = JSON.parse(globalThis.localStorage?.getItem(STORE) || '{}')
 // A pre-channel installation with a saved NovelAI token is already connected.
 const defaultMode = globalThis.localStorage && !localStorage.getItem('nai') ? 'shang_relay' : 'official'
-let config = {
-  mode:defaultMode, thirdUrl:'', thirdToken:'', thirdRemember:false,
-  relayUrl:DEFAULT_RELAY, poolMode:'economy', relayRemember:true, ...saved.config
+const {mode = defaultMode, relayUrl = DEFAULT_RELAY,
+  relayRemember = true, thirdRemember = false} = saved.config || {}
+let config = {mode, relayUrl, poolMode:'auto', relayRemember, thirdRemember, thirdUrl:'', thirdToken:'',
+  thirdProfiles:[], thirdActiveId:''}
+let session = relayRemember ? saved.session : undefined
+if (saved.config) {
+  if (thirdRemember) {
+    const {thirdProfiles = [], thirdActiveId, thirdUrl, thirdToken} = saved.config
+    config.thirdProfiles = thirdProfiles.map(profileFields)
+    if (thirdProfiles.length && thirdActiveId) activateProfile(thirdActiveId)
+    else if (thirdUrl && thirdToken) storeProfile('', '', thirdUrl, thirdToken)
+    else config.thirdUrl = thirdUrl || ''
+  }
+  // Migrate single credentials and scrub obsolete fields, including opted-out secrets.
+  persist()
 }
-let session = saved.session
 const invalid = () => new Error(t('invalidReply'))
 const cancelled = () => new DOMException('', 'AbortError')
 
@@ -41,31 +51,134 @@ export function paymentUrl(input) {
   return url.href
 }
 
+export function thirdBaseURL(input) {
+  if (/[@\x00-\x1f\x7f]/.test(input.trim())) throw new Error(t('relayUrlError'))
+  return normalizeRelayUrl(input).replace(/\/(?:ai\/(?:generate-image|augment-image|upscale)|user\/(?:subscription|data))$/i,'')
+}
+
+export function thirdKey(input) {
+  const token = input.trim().replace(/^(?:Bearer\s+)+/i,'')
+  if (!token || /^Bearer$/i.test(token) || /[\s:,;，；\x00-\x1f\x7f]/.test(token)) throw new Error(t('thirdKeyError'))
+  return token
+}
+
+// No network or clipboard access. Collect candidates first so an ambiguous paste is atomic.
+export function parseThirdPartyPaste(source) {
+  const urls = new Set(), keys = new Set()
+  const text = source.trim()
+  function field(label,value) {
+    const name = label.toLowerCase().replace(/[\s_-]/g,'').replace(/^(?:novelai|nai|openai)/,'')
+    if (/^(?:url|baseurl|apibase|apibaseurl|apiurl|endpoint|apiendpoint|地址|网址|接口地址|中转(?:站)?地址|自定义服务地址|兼容地址|api地址|服务器地址)$/.test(name)) {
+      urls.add(thirdBaseURL(value))
+    } else if (/^(?:key|apikey|token|apitoken|authorization|密钥|api密钥|令牌)$/.test(name)) {
+      keys.add(thirdKey(value))
+    }
+  }
+  if (text.startsWith('{') || text.startsWith('[')) {
+    // Validate JSON, then read string pairs without silently discarding duplicate keys.
+    try { JSON.parse(text) } catch { throw new Error(t('thirdParseError')) }
+    for (const [,name,value] of text.matchAll(/("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*")/g)) {
+      field(JSON.parse(name),JSON.parse(value))
+    }
+  } else {
+    if (/^[a-z0-9._~+/-]+={1,2}$/i.test(text)) return {url:undefined,token:thirdKey(text)}
+    const lines = text.replace(/(^|[ \t])#.*$/gm,'')
+    const rest = lines.replace(/(?:^|[\s,;，；])(?:export\s+)?(?!https?:)([\w\u4e00-\u9fff-]+(?: +(?:url|key|token|地址))?)\s*[:：=]\s*["']?((?:Bearer[ \t]+)*[^\s"',;，；]+)["']?/gi,
+      (_,name,value) => { field(name,value); return ' ' })
+    for (const word of rest.replace(/\bBearer[ \t]+/ig,'').split(/[\s,;，；]+/)) {
+      if (/^https?:\/\//i.test(word)) urls.add(thirdBaseURL(word))
+      else if (word && word !== '/' && /^[a-z0-9._~+/=-]+$/i.test(word)) keys.add(thirdKey(word))
+    }
+  }
+  if (urls.size > 1 || keys.size > 1) throw new Error(t('thirdAmbiguous'))
+  if (!urls.size && !keys.size) throw new Error(t('thirdParseError'))
+  return {url:[...urls][0],token:[...keys][0]}
+}
+
+function profileFields({id,name,url,token}) {
+  return {id,name,url,token}
+}
+
 function persist() {
-  localStorage.setItem(STORE, JSON.stringify({
-    config:{...config,thirdToken:config.thirdRemember ? config.thirdToken : ''},
-    session:config.relayRemember ? session : undefined
-  }))
+  const {mode,relayUrl,poolMode,relayRemember,thirdRemember,thirdUrl,thirdToken,thirdProfiles,thirdActiveId} = config
+  const fields = {mode,relayUrl,poolMode,relayRemember,thirdRemember}
+  if (thirdRemember) {
+    fields.thirdUrl = thirdUrl
+    fields.thirdToken = thirdToken
+    fields.thirdActiveId = thirdActiveId
+    fields.thirdProfiles = thirdProfiles.map(profileFields)
+  }
+  const data = {config:fields}
+  if (relayRemember && session) {
+    const {base,uid,access,refresh,expires} = session
+    data.session = {base,uid,access,refresh,expires}
+  }
+  localStorage.setItem(STORE,JSON.stringify(data))
 }
 
 export function getRelayConfig() {
-  return {...config,remember:config.mode === 'third_party' ? config.thirdRemember : config.relayRemember}
+  return {...config,thirdProfiles:config.thirdProfiles.map(profileFields),
+    remember:config.mode === 'third_party' ? config.thirdRemember : config.relayRemember}
 }
 
-export function saveRelayConfig({ mode = config.mode, thirdUrl = config.thirdUrl, thirdToken,
-  relayUrl = config.relayUrl, poolMode = config.poolMode, remember }) {
-  if (!['official','third_party','shang_relay'].includes(mode) || !['economy','paid'].includes(poolMode)) {
+function activateProfile(id) {
+  const profile = config.thirdProfiles.find(row => row.id === id)
+  if (!profile) throw new Error(t('badRequest'))
+  config.thirdActiveId = id
+  config.thirdUrl = profile.url
+  config.thirdToken = profile.token
+}
+
+function storeProfile(id,name,input,key) {
+  const url = thirdBaseURL(input), token = thirdKey(key)
+  const profile = {id:id || crypto.randomUUID(),name:name.trim() || new URL(url).host,url,token}
+  if (id) {
+    const index = config.thirdProfiles.findIndex(row => row.id === id)
+    if (index === -1) throw new Error(t('badRequest'))
+    config.thirdProfiles[index] = profile
+  } else config.thirdProfiles.push(profile)
+  activateProfile(profile.id)
+}
+
+export function saveThirdProfile({id,name,url,token},remember) {
+  storeProfile(id,name,url,token)
+  config.thirdRemember = remember
+  persist()
+}
+
+export function switchThirdProfile(id) {
+  activateProfile(id)
+  persist()
+}
+
+export function deleteThirdProfile(id) {
+  if (id === config.thirdActiveId && config.mode === 'third_party') throw new Error(t('thirdActiveError'))
+  config.thirdProfiles = config.thirdProfiles.filter(row => row.id !== id)
+  if (id === config.thirdActiveId) config.thirdActiveId = config.thirdUrl = config.thirdToken = ''
+  persist()
+}
+
+export function saveRelayConfig({ mode = config.mode, thirdUrl, thirdToken,
+  relayUrl = config.relayUrl, remember }) {
+  if (!['official','third_party','shang_relay'].includes(mode)) {
     throw new Error(t('badRequest'))
   }
-  thirdUrl = thirdUrl.trim() && normalizeRelayUrl(thirdUrl)
-  relayUrl = normalizeRelayUrl(relayUrl)
-  if (relayUrl !== config.relayUrl) session = undefined
-  config = {
-    mode, thirdUrl, relayUrl, poolMode,
-    thirdToken:thirdToken?.trim() ?? (thirdUrl === config.thirdUrl ? config.thirdToken : ''),
-    thirdRemember:mode === 'third_party' && remember !== undefined ? remember : config.thirdRemember,
-    relayRemember:mode === 'shang_relay' && remember !== undefined ? remember : config.relayRemember
+  relayUrl = normalizeRelayUrl(relayUrl.trim() || DEFAULT_RELAY)
+  if (thirdUrl !== undefined || thirdToken !== undefined) {
+    const url = thirdUrl === undefined ? config.thirdUrl : thirdUrl.trim() && thirdBaseURL(thirdUrl)
+    const key = thirdToken?.trim() ?? (url === config.thirdUrl ? config.thirdToken : '')
+    if (url && key) {
+      const current = config.thirdProfiles.find(row => row.id === config.thirdActiveId && row.url === url)
+      storeProfile(current?.id,current?.name || '',url,key)
+    } else {
+      config.thirdActiveId = config.thirdToken = ''
+      config.thirdUrl = url
+    }
   }
+  if (relayUrl !== config.relayUrl) session = undefined
+  Object.assign(config,{mode,relayUrl})
+  if (remember !== undefined && mode === 'third_party') config.thirdRemember = remember
+  if (remember !== undefined && mode === 'shang_relay') config.relayRemember = remember
   persist()
   return getRelayConfig()
 }
@@ -306,7 +419,10 @@ export const relay = {
   proof:(orderId,proof,signal) => api('payments/orders/' + id(orderId) + '/proof',signal,proof),
   redeem:(code,signal) => api('cdk/redeem',signal,{code}),
   keys:signal => api('api-keys',signal),
-  createKey:(name,signal,credit_limit = 0) => api('api-keys',signal,{name,credit_limit}),
+  createKey(name,signal,credit_limit = 0,daily_credit_limit = 0) {
+    if (!name.trim() || !credits(credit_limit) || !credits(daily_credit_limit)) throw new Error(t('badRequest'))
+    return api('api-keys',signal,{name,credit_limit,daily_credit_limit})
+  },
   revokeKey:(keyId,signal) => api('api-keys/' + id(keyId) + '/revoke',signal,{}),
   artists:(since,signal) => json(config.relayUrl,'artists/sync?since=' + encodeURIComponent(since),signal)
 }
@@ -407,13 +523,13 @@ export function setQuoteApproval(handler) {
 export async function relayImages(payload, metadata, signal) {
   if (!approve) throw new Error(t('relayApproval'))
   const owner = session
-  const input = {...metadata,pool_mode:config.poolMode}
+  const input = {...metadata,pool_mode:'auto'}
   const quote = await api('jobs/quote',signal,input,owner)
   const {quoted_credits,pool_mode} = quote
-  if (!Number.isSafeInteger(quoted_credits) || quoted_credits < 0 || !['economy','paid'].includes(pool_mode)) throw invalid()
+  if (!Number.isSafeInteger(quoted_credits) || quoted_credits < 0 || !['auto','economy','paid'].includes(pool_mode)) throw invalid()
   if (!await approve({quoted_credits,pool_mode,operation:input.operation},signal)) throw cancelled()
   const data = await resolveAssets(owner,payload,signal)
-  const result = await api('jobs',signal,{...input,...data,pool_mode,
+  const result = await api('jobs',signal,{...input,...data,
     idempotency_key:crypto.randomUUID(),max_approved_credits:quoted_credits},owner)
   const job = id(result.job_id)
   localStorage.setItem(JOB,JSON.stringify({base:owner.base,uid:owner.uid,job}))

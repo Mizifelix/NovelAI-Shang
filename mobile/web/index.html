@@ -232,7 +232,7 @@
       <article id="essentials" class="stack">
         <strong id="modelLabel" data-i="imageModel"></strong>
         <div id="model" role="group" aria-labelledby="modelLabel" class="choices"></div>
-        <small data-i="modelHint"></small>
+        <small id="modelHint" data-i="modelHint"></small>
         <div class="row spread">
           <strong id="sizeLabel" data-i="resolution"></strong>
           <small id="pixelInfo" role="status"></small>
@@ -326,8 +326,8 @@
       </article>
       <article class="glass stack" id="director" hidden>
         <div id="directorType" class="choices" role="group" data-tip="director"></div>
-        <label class="row"><input type="checkbox" id="saver" checked><span data-i="saver"></span></label>
-        <p data-i="cutCost"></p>
+        <label class="row"><input type="checkbox" id="saver" checked><span id="saverLabel" data-i="saver"></span></label>
+        <p id="cutCost" data-i="cutCost"></p>
         <label class="row" id="saveAllRow"><input type="checkbox" id="saveAll"><span data-i="saveAll"></span></label>
         <input type="search" id="emotionSearch" data-p="emotionSearch" data-tip="emotionSearch" hidden>
         <div id="emotion" class="choices" role="group" data-tip="emotion" hidden></div>
@@ -590,15 +590,22 @@
       <label class="row"><input type="checkbox" id="remember"><span data-i="remember"></span></label>
     </form>
     <form id="thirdCredentials" class="stack" hidden>
+      <div class="row spread"><strong data-i="thirdProfiles"></strong><button type="button" id="thirdNew" data-i="thirdNew"></button></div>
+      <div class="stack" id="thirdProfiles"></div>
+      <textarea id="thirdPaste" rows="2" data-p="thirdPaste" data-tip="thirdPaste" autocapitalize="none" autocomplete="off" spellcheck="false"></textarea>
+      <input id="thirdName" maxlength="48" data-p="thirdName" data-tip="thirdName" autocomplete="off">
       <label><span data-i="serverUrl"></span>
         <input id="thirdUrl" type="url" required placeholder="https://" autocomplete="off" autocapitalize="none" spellcheck="false">
       </label>
-      <input id="thirdToken" type="password" data-p="key" data-tip="key" autocomplete="off">
+      <input id="thirdToken" required type="password" data-p="key" data-tip="key" autocomplete="off">
       <p data-i="thirdHelp"></p>
-      <div class="row spread">
-        <label class="row"><input type="checkbox" id="thirdRemember"><span data-i="remember"></span></label>
-        <button class="sub" data-i="connect"></button>
+      <label class="row"><input type="checkbox" id="thirdRemember"><span data-i="remember"></span></label>
+      <div class="cols">
+        <button type="button" class="sub" id="thirdTest" data-i="thirdTest"></button>
+        <button type="submit" id="thirdSave" class="primary" data-i="thirdSave"></button>
       </div>
+      <small role="status" id="thirdProbe"></small>
+      <button type="button" id="thirdSaveAnyway" data-i="thirdSaveAnyway" hidden></button>
       <small role="status" id="thirdStatus"></small>
     </form>
     <article class="stack" id="relayPanel" hidden>
@@ -607,7 +614,7 @@
         <button id="relayEdit" aria-controls="relayAddress" aria-expanded="false" data-i="relayEdit"></button>
       </div>
       <div class="stack" id="relayAddress" hidden>
-        <input id="relayUrl" type="url" data-tip="serverUrl" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <input id="relayUrl" type="url" data-tip="serverUrl" data-p="relayPlaceholder" autocomplete="off" autocapitalize="none" spellcheck="false">
         <div class="cols">
           <button class="sub" id="relayDefault" data-i="relayDefault"></button>
           <button id="relayApply" class="primary" data-i="useServer" hidden></button>
@@ -682,32 +689,8 @@
           </div>
           <p data-i="relayRememberHint"></p>
         </form>
-        <div class="seg row" id="relayPool" role="group">
-          <button data-value="economy" data-i="economy"></button>
-          <button data-value="paid" data-i="paidPool"></button>
-        </div>
+        <div id="relayPool" hidden></div>
         <div class="stack" id="relayAccountTools" hidden>
-          <details id="relayKeys">
-            <summary data-i="relayKeys"></summary>
-            <div class="stack">
-              <label class="row spread"><span data-i="relayKeyBudget"></span>
-                <input id="relayKeyBudget" type="number" value="0" min="0" step="1" inputmode="numeric" required>
-              </label>
-              <div class="row">
-                <input id="relayKeyName" data-p="relayKeyName" data-tip="relayKeyName" maxlength="100" autocomplete="off" required>
-                <button class="sub" id="relayCreate" data-i="relayCreate"></button>
-              </div>
-              <div class="stack" id="relaySecret" hidden>
-                <p data-i="relayOneTime"></p>
-                <div class="row">
-                  <input id="relayNewKey" readonly autocomplete="off" data-tip="relayKeys" spellcheck="false">
-                  <button class="sub" id="relayCopy" data-i="copy"></button>
-                </div>
-              </div>
-              <button id="relayListKeys" data-i="relayRefresh"></button>
-              <div class="stack" id="relayKeyList"></div>
-            </div>
-          </details>
           <button id="relayLogout" class="danger" data-i="relayLogout"></button>
         </div>
         <div class="cols" id="relayUtilities">
@@ -719,6 +702,7 @@
           <button id="relayPricingShortcut" type="button"><i data-icon="gem"></i><span data-i="relayPricing"></span></button>
         </div>
         <small id="relayReport" role="status" hidden></small>
+        <button id="otaRestart" class="primary" data-i="otaRestart" hidden></button>
         <details>
           <summary data-i="otaKey"></summary>
           <input id="otaKey" autocomplete="off" autocapitalize="none" data-tip="otaKey" spellcheck="false">
@@ -726,6 +710,39 @@
         </details>
       </div>
     </article>
+    <details id="relayKeys" hidden>
+      <summary data-i="relayKeys"></summary>
+      <div class="stack">
+        <label data-i="relayApiUrl" for="relayApiUrl"></label>
+        <div class="row">
+          <input id="relayApiUrl" readonly autocomplete="off" spellcheck="false">
+          <button type="button" class="sub" id="relayCopyUrl" data-i="copy"></button>
+        </div>
+        <label class="row spread"><span data-i="relayKeyDaily"></span>
+          <input id="relayKeyDaily" type="number" value="0" min="0" step="1" inputmode="numeric" required>
+        </label>
+        <label class="row spread"><span data-i="relayKeyBudget"></span>
+          <input id="relayKeyBudget" type="number" value="0" min="0" step="1" inputmode="numeric" required>
+        </label>
+        <small data-i="relayKeyZero"></small>
+        <div class="row">
+          <input id="relayKeyName" data-p="relayKeyName" data-tip="relayKeyName" maxlength="100" autocomplete="off" required>
+          <button class="sub" id="relayCreate" data-i="relayCreate"></button>
+        </div>
+        <div class="stack" id="relaySecret" hidden>
+          <p data-i="relayOneTime"></p>
+          <input id="relayNewKey" type="password" readonly autocomplete="off" data-tip="relayKeys" spellcheck="false">
+          <div class="cols">
+            <button id="relayReveal" data-i="relayReveal"></button>
+            <button class="sub" id="relayCopy" data-i="relayCopyKey"></button>
+          </div>
+          <button id="relayCopyConfig" class="primary" data-i="relayCopyConfig"></button>
+          <button id="relayDismiss" data-i="close"></button>
+        </div>
+        <button id="relayListKeys" data-i="relayRefresh"></button>
+        <div class="stack" id="relayKeyList"></div>
+      </div>
+    </details>
     <form id="providerForm">
       <strong data-i="assistant"></strong>
       <button type="button" id="settingsHostedAI" class="hosted-ai" hidden></button>

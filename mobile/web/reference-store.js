@@ -83,7 +83,7 @@ const initial = record => ({
 })
 const original = id => transaction('blobs', 'readonly', tx => tx.objectStore('blobs').get(id))
 
-export function initReferences({ changed, notify, exportJSON, openImages }) {
+export function initReferences({ changed, notify, exportJSON, openImages, thirdParty }) {
   const root = $('references')
   root.innerHTML = `
     <article id="refDeck">
@@ -135,7 +135,7 @@ export function initReferences({ changed, notify, exportJSON, openImages }) {
   }
 
   function syncModel() {
-    $('reference').hidden = !compatible()
+    $('reference').hidden = !compatible() || thirdParty()
     $('refModel').hidden = compatible()
     const cost = '+' + count() * REFERENCE_POINTS + ' ' + t('points')
     if ($('refCost').textContent !== cost) $('refCost').textContent = cost
@@ -196,7 +196,7 @@ export function initReferences({ changed, notify, exportJSON, openImages }) {
     if (catalog.get(ref.id)?.slot) await update(ref,{enabled:true})
     else if (mounted.length === MAX_REFERENCES) return notify(t('limit'))
     else await attach(ref)
-    notify(t('attached') + ' · ' + t('rate'))
+    notify(t('attached') + ' · ' + (thirdParty() ? ui('thirdBilling') : t('rate')))
   }
 
   function star(row) {

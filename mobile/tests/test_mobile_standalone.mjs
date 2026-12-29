@@ -36,6 +36,11 @@ test('Studio: warm brand, empty canvas, no seed plates and no fixed layers', () 
   assert.doesNotMatch(all,/成本缓冲|渠道手续费|不重复扣点|cost buffer|channel fee|no double charge/i)
   assert.doesNotMatch(all,/\b(?:autoNameOnGenerate|organizeGenerated|autoName|nameMain|namingInput|nameImage|taskDoneName|autoNaming|nameShort)\b/)
   assert.doesNotMatch(read('i18n.js'),/^  (?:naming|named):/m)
+  assert.doesNotMatch(all,/尚?中转站|经济池|付费池|第三方中转|官方直连/)
+  const ids = [...read('index.html').matchAll(/\sid="([^"]+)"/g)].map(match => match[1])
+  assert.ok(ids.length >= 468)
+  assert.equal(new Set(ids).size,ids.length)
+  assert.match(read('index.html'),/id="relayPool" hidden/)
   assert.match(read('index.html'),/name="theme-color" content="#F7F4EE"/)
   assert.match(read('style.css'),/linear-gradient\(115deg, #B9803B, #9A6529\)/)
   assert.match(read('style.css'),/stroke:currentColor; stroke-width:1\.5;/)
@@ -534,7 +539,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.160','Android version')
+  check($('.brand').title === brand + ' · 2.0.162','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -1599,6 +1604,44 @@ async function switchModels() {
   return Math.max(...timings).toFixed(2)
 }
 
+test('Chrome: Android confirms after render, checks once in the background and restarts only on demand',async () => {
+  await withChrome(async ({evalJS,send,errors,url}) => {
+    function installOta() {
+      calls.ota = []
+      ShangAndroid.confirmOtaReady = () => {
+        check(document.body.dataset.ready === 'true','Never confirm an incomplete startup')
+        calls.ota.push('ready')
+      }
+      ShangAndroid.applyMobileOta = (id,json) => {
+        calls.ota.push(JSON.parse(json))
+        const reply = calls.ota.length === 2 ? {status:'otaUnchanged'} :
+          {status:'otaApplied',sequence:2,bundleVersion:'2.0.163'}
+        queueMicrotask(() => window.__shangOtaCallback(id,JSON.stringify(reply)))
+      }
+      ShangAndroid.reloadApp = () => calls.ota.push('reload')
+    }
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + installMock + ')("");(' + installOta + ')()'})
+    await send('Page.navigate',{url})
+    await evalJS(`(async () => {
+      await until(() => calls.ota.length === 2,'Startup check')
+      const {DEFAULT_OTA_PUBLIC_KEY} = await import('./ota-client.js')
+      const {DEFAULT_RELAY} = await import('./relay-client.js')
+      const {t} = await import('./i18n.js')
+      check(calls.ota[0] === 'ready' && calls.ota[1].baseUrl === DEFAULT_RELAY &&
+        calls.ota[1].publicKey === DEFAULT_OTA_PUBLIC_KEY && $('#toast').hidden,'Native background check is silent')
+      click('#settings')
+      check($('#otaRestart').hidden,'No unverified restart')
+      click('#relayCheck')
+      await until(() => !$('#otaRestart').hidden && $('#cancel').hidden,'Update staged')
+      check($('#relayReport').innerText === t('otaApplied').replace('{n}','2.0.163') &&
+        calls.ota.length === 3 && calls.ota[2].baseUrl === DEFAULT_RELAY,'Native result and version')
+      click('#otaRestart')
+      check(calls.ota.length === 4 && calls.ota[3] === 'reload','Explicit restart only')
+    })()`)
+    assert.deepEqual(errors,[])
+  })
+})
+
 test('Chrome: public relay top-ups fit all phone widths and languages without sharing credentials', async () => {
   await withChrome(async ({evalJS,send,errors,url}) => {
     const call = fn => evalJS('(' + fn + ')()')
@@ -1614,7 +1657,8 @@ test('Chrome: public relay top-ups fit all phone widths and languages without sh
         await until(() => $('#relayOrderList .relay-product')?.offsetWidth,'Public tiers on settings open')
         await fit('Public relay ' + innerWidth)
         check(calls.catalog.sort().join() === '/v1/pricing,/v1/products','One public GET per endpoint')
-        check(!$('#relayUrl').offsetWidth && $('#relayHost').innerText === 'nai.shangworlds.com' &&
+        check(!$('#relayUrl').offsetWidth && !$('#relayUrl').value && $('#relayHost').innerText === t('relayDefaultHost') &&
+          !$('#config').innerText.includes('nai.shangworlds.com') && $('#relayPool').hidden && !$('#relayPool').offsetWidth &&
           $('#relayShop').open && $('#relayAccount').hidden && $('#relayRemember').checked,'Compact guest layout')
         const cards = [...document.querySelectorAll('#relayOrderList > .relay-product')]
         const [first,second,third] = cards.map(card => card.getBoundingClientRect())
@@ -1629,6 +1673,8 @@ test('Chrome: public relay top-ups fit all phone widths and languages without sh
         for (const lang of ['zh-CN','en','ja']) {
           click('#language [lang="' + lang + '"]')
           await fit('Relay ' + innerWidth + ' ' + lang)
+          check($('#relayHost').innerText === t('relayDefaultHost') && $('#relayUrl').placeholder === t('relayPlaceholder') &&
+            $('#channelChip').textContent === t('shang_relay'),'Localized cloud identity')
           const notice = $('#relayPendingTopup').innerText
           const starter = $('#relayOrderList .relay-product')
           check($('#relayEdit').innerText === t('relayEdit') && $('#relayPendingTopup').offsetWidth &&

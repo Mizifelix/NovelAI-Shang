@@ -51,7 +51,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.160'
+VERSION = '2.0.162'
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
@@ -406,7 +406,9 @@ def estimate_cost(draft, account):
     v5 = draft['model'].startswith('nai-diffusion-5-')
     edit = image_edit.settings(draft)
     paid = max(math.ceil(base * (1.5 if v5 else 1) * (edit['strength'] if edit else 1)), 2)
-    eligible = account['active'] and account['tier'] >= 3 and pixels <= 1048576 and steps <= 28
+    opus = (account.get('mode', 'official') == 'official' and account['active'] and account['tier'] >= 3
+            and account.get('official_free_entitlement', True))
+    eligible = opus and pixels <= 1048576 and steps <= 28
     mode, price, reason = 'paid', paid, '按当前模型、尺寸和步数计点'
     usage = account['usage']
     if edit:
@@ -420,9 +422,9 @@ def estimate_cost(draft, account):
         mode, reason = 'uncertain', 'V5 额度未返回 · 按扣点上限预估'
     elif eligible:
         reason = 'V5 额度已耗尽'
-    elif steps > 28 and account['active'] and account['tier'] >= 3:
+    elif steps > 28 and opus:
         reason = '超过 28 Steps' + (' · 同时超出标准尺寸' if pixels > 1048576 else '')
-    elif pixels > 1048576 and account['active'] and account['tier'] >= 3:
+    elif pixels > 1048576 and opus:
         reason = '超出标准尺寸'
     if reference_count:
         price += reference_cost
@@ -434,6 +436,8 @@ def estimate_cost(draft, account):
         reason += ' · V5 局部重绘可能不支持精确参考，可改用 V4.5'
     if pixels > 3 * 1024 * 1024:
         reason += ' · 超过官网 3,145,728 像素范围，建议调小尺寸'
+    if account.get('balance_unit') == 'credits' and account.get('mode') == 'third_party':
+        reason = '自定义服务 · 尚积分，实际费用以服务商结算为准'
     total = price * int(count)
     return {'known': True, 'model': draft['model'], 'mode': mode, 'reason': reason, 'per_image': price, 'total': total,
             'paid_per_image': paid, 'reference_count': reference_count, 'reference_cost_per_image': reference_cost,
@@ -460,10 +464,9 @@ def _credit_quote(quote, price):
     account = quote['account']
     total = price * quote.get('count', 1)
     balance = account['anlas']
-    pool = '经济池' if account['pool_mode'] == 'economy' else '付费池'
     quote.update(mode='paid', per_image=price, paid_per_image=price, total=total,
                  balance=balance, after=balance - total, affordable=balance >= total,
-                 reason=f'尚中转站 · {pool} · 积分计费')
+                 reason='Shang 云端 · 积分计费')
     if 'reference_count' in quote:
         quote['reference_cost_per_image'] = 70 * quote['reference_count']
 
@@ -2349,6 +2352,7 @@ class Api:
         self._workflows = Workflows(self._store)
         self._window = None
         self._account = None
+        self._account_lock = threading.Lock()
         self._relay = RelayClient(self._store.root, crypt)
         self._ota = OTAUpdater(self._store.root, VERSION)
         self._artist_sync_lock = threading.Lock()
@@ -2390,6 +2394,8 @@ class Api:
         self._store.close()
 
     def bootstrap(self, hide_manga=None):
+        relay = self._relay.state()
+        profile = next((p for p in relay['third_party_profiles'] if p['id'] == relay['third_party_active_id']), None)
         with self._store.lock, closing(sqlite3.connect(self._store.db)) as conn, conn:
             if not conn.execute("SELECT 1 FROM state WHERE key='core_lock_default_off_v1'").fetchone():
                 conn.executemany('INSERT OR REPLACE INTO state VALUES (?,?)',
@@ -2433,7 +2439,7 @@ class Api:
                 'shang_hosted_ai': self._store.get('shang_hosted_ai', False),
                 'shang_hosted_ai_model': self._store.get('shang_hosted_ai_model', ''),
                 'shang_hosted_ai_thinking': self._store.get('shang_hosted_ai_thinking', False),
-                'shang_logged_in': self._relay.state()['logged_in'],
+                'shang_logged_in': relay['logged_in'],
                 'ai_recent_selections': self.ai_recent_selections(),
                 'ai_switcher_recent_models': self._ai.recent_selections(include_tail=True),
                 'ai_pinned_models': self.ai_pinned_models(),
@@ -2453,8 +2459,10 @@ class Api:
                 'auto_cleanup_empty_folders': self._store.get('auto_cleanup_empty_folders', None),
                 'generated_auto_organize': self._store.get('generated_auto_organize', None),
                 'seamless_delete': self._store.get('seamless_delete', False),
-                'connection_mode': self._relay.state()['mode'],
-                'connected': (self._relay.state()['mode'] != 'official' or
+                'connection_mode': relay['mode'],
+                'third_party_active_id': relay['third_party_active_id'],
+                'third_party_name': profile['name'] if profile else '',
+                'connected': (relay['mode'] != 'official' or
                               (self._store.root / 'account.bin').exists()),
                 'models': MODELS, 'model_aliases': MODEL_ALIASES, 'data_dir': str(self._store.root),
                 'workflow_mode': self._store.get('workflow_mode', False), 'workflow_id': self._store.get('workflow_id', None)}
@@ -2632,7 +2640,7 @@ class Api:
             quote.update(total=total, per_image=price, max_cost=price, paid_per_image=price,
                          reference_cost_per_image=extra, after=quote['balance'] - total,
                          affordable=quote['balance'] >= total,
-                         reason=f'尚中转站 · 精确参考 {frames} 次 × {extra} 积分')
+                         reason=f'Shang 云端 · 精确参考 {frames} 次 × {extra} 积分')
             with self._continuous.lock:
                 if run['approval'] or len(run['steps']) - len(run['completed']) != quote['count']:
                     raise ValueError('任务进度已变化，请重新确认费用')
@@ -2849,7 +2857,7 @@ class Api:
             if not self._shang_ai_config(route)['enabled']:
                 raise ValueError('内置 AI 暂未开放，请切换自有 API')
             if route.owner != self._relay._shang().owner:
-                raise ValueError('尚中转站账号已切换，请重新开启')
+                raise ValueError('Shang 云端账号已切换，请重新开启')
         self._store.put('shang_hosted_ai', enabled)
         return enabled
 
@@ -2871,7 +2879,7 @@ class Api:
             raise ValueError('内置 AI 模型不可用，请刷新后重新选择')
         thinking = thinking and choice['thinking_allowed']
         if route.owner != self._hosted_ai_route().owner:
-            raise ValueError('尚中转站账号已切换，请重新开启')
+            raise ValueError('Shang 云端账号已切换，请重新开启')
         with self._store.draft_transaction() as store:
             store.put('shang_hosted_ai_model', model)
             store.put('shang_hosted_ai_thinking', thinking)
@@ -5275,7 +5283,7 @@ class Api:
                 since = cloud['sequence']
                 delta = self._relay.sync_artists(since)
                 if self._cloud_key() != key:
-                    raise ValueError('中转站已切换，请重新同步画师串')
+                    raise ValueError('Shang 云端地址已切换，请重新同步画师串')
                 end = delta['sequence']
                 if type(end) is not int or end < since or not isinstance(delta['items'], list):
                     raise ValueError('云端画师串同步序号无效')
@@ -6273,12 +6281,12 @@ class Api:
         if action == 'resume':
             route = self._relay.route()
             if not route or route.mode != 'shang_relay':
-                raise ValueError('请先连接尚中转站')
+                raise ValueError('请先连接 Shang 云端')
             request_id = 'resume:' + secrets.token_hex(16)
 
             def save_result(raw):
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    ids = [self._store.archive(archive.read(entry), '尚中转站 · 续领')
+                    ids = [self._store.archive(archive.read(entry), 'Shang 云端 · 续领')
                            for entry in archive.infolist() if Path(entry.filename).suffix.lower() in ('.png', '.webp')]
                 if not ids:
                     raise ValueError('续领结果中没有图片')
@@ -6304,7 +6312,7 @@ class Api:
                     raise RuntimeError('无法打开浏览器，请检查默认浏览器设置')
                 return True
             if parts.netloc != urllib.parse.urlsplit(base).netloc:
-                raise ValueError('收款码地址与中转站不一致')
+                raise ValueError('收款码地址与 Shang 云端地址不一致')
             with open_response(urllib.request.Request(url), timeout=15) as response:
                 raw = response.read(2 * 1024 * 1024 + 1)
             if len(raw) > 2 * 1024 * 1024:
@@ -6318,9 +6326,15 @@ class Api:
         result = self._relay.action(action, data)
         if action == 'logout' or (changes_site and previous['base_url'] != result['base_url']):
             self.set_shang_hosted_ai(False)
-        if action in ('official', 'third_party', 'login', 'register', 'shang_relay', 'logout') or (
+        if action in ('official', 'third_party', 'third_save', 'third_activate',
+                      'login', 'register', 'shang_relay', 'logout') or (
                 action == 'set_base_url' and previous['mode'] != result['mode']):
-            self._account = None
+            with self._account_lock:
+                self._account = None
+                if action == 'third_save':
+                    current = self._relay.state()
+                    if current['mode'] == 'third_party' and current['third_party_active_id'] == result['third_party_active_id']:
+                        self._account = result['account']
         return result
 
     def _token(self):
@@ -6336,6 +6350,8 @@ class Api:
         if token is None:
             token = self._token()
         if not isinstance(token, str):
+            if payload is None:
+                raise ValueError('生图通道已切换，请重新刷新余额')
             return token.request(url.rsplit('/', 1)[1], payload, approved)
         image_request = url in ('https://image.novelai.net/ai/generate-image',
                                 image_edit.UPSCALE_URL, image_edit.DIRECTOR_URL)
@@ -6378,8 +6394,9 @@ class Api:
             token = self._relay.route()
         if token is not None and not isinstance(token, str):
             result = token.account()
-            if token == self._relay.route():
-                self._account = result
+            with self._account_lock:
+                if token == self._relay.route():
+                    self._account = result
             return result
         raw = self._request('https://image.novelai.net/user/subscription', token=token)
         try:
@@ -6399,8 +6416,9 @@ class Api:
         result = {'tier': account['tier'], 'active': account['active'],
                 'anlas': balance['fixedTrainingStepsLeft'] + balance['purchasedTrainingSteps'],
                 'usage': usage}
-        if self._relay.state()['mode'] == 'official':
-            self._account = result
+        with self._account_lock:
+            if self._relay.state()['mode'] == 'official':
+                self._account = result
         return result
 
     def _account_binding(self, token):
@@ -6416,9 +6434,11 @@ class Api:
             route = self._token() if batch else self._relay.route()
         account = self.account(route) if refresh else self._account
         if refresh and route is None:
-            self._account = account
+            with self._account_lock:
+                if self._relay.state()['mode'] == 'official':
+                    self._account = account
         quote = estimate_cost(draft, account)
-        if batch:
+        if batch or (refresh and token is None and route is not None and route.mode == 'third_party'):
             quote['account_binding'] = self._account_binding(route)
         if not account:
             return quote
@@ -6429,7 +6449,7 @@ class Api:
                 quote.update(affordable=True, balance=2**53 - 1)
             else:
                 quote.update(affordable=True, balance='未知', after='未知')
-            quote['reason'] = '中转未提供余额，按官方计费规则估算'
+            quote['reason'] = '自定义服务未提供余额，按官方计费规则估算'
         elif account.get('mode') == 'shang_relay':
             price = route.quote('generate-image', _relay_pricing_input(draft, quote))
             _credit_quote(quote, price)
@@ -6441,8 +6461,8 @@ class Api:
             quote = estimate_cost(dict(draft, steps=step), self._account)
             if self._account and self._account.get('mode') == 'shang_relay':
                 # Preview all 50 steps locally; never issue a burst of 50 paid-service requests.
-                economy = (self._account['pool_mode'] == 'economy' and not image_edit.settings(draft)
-                           and draft['width'] * draft['height'] <= 1048576 and step <= 28)
+                economy = (not image_edit.settings(draft) and draft['width'] * draft['height'] <= 1048576
+                           and step <= 28)
                 price = ((50 if quote['model'].startswith('nai-diffusion-5-') else 15)
                          + 70 * quote['reference_count'] if economy else 30 + 14 * quote['paid_per_image'])
                 _credit_quote(quote, price)
@@ -6486,7 +6506,9 @@ class Api:
         if not account:
             return quote
         if account.get('balance_unknown'):
-            quote.update(balance='未知', affordable=True, reason='中转未提供余额，按官方计费规则估算')
+            quote.update(balance='未知', affordable=True, reason='自定义服务未提供余额，按官方计费规则估算')
+        elif account.get('mode') == 'third_party':
+            quote['reason'] = ('尚积分' if account['balance_unit'] == 'credits' else '自定义服务') + ' · 以服务商实际结算为准'
         elif account.get('mode') == 'shang_relay':
             params = dict(width=quote['input_width'], height=quote['input_height'])
             if 'req_type' in quote:
@@ -6827,7 +6849,7 @@ class Api:
                 raise ValueError('工作流提交内容已变化，请重新载入当前分镜')
         token = self._token()
         if destination and 'account_binding' in destination and destination['account_binding'] != self._account_binding(token):
-            raise ValueError('批次报价后账号或积分池已改变，未提交生图，请重新确认')
+            raise ValueError('批次报价后账号或线路已改变，未提交生图，请重新确认')
         if expected_token is not None and token != expected_token:
             raise ValueError('NovelAI 账号已改变，自动研究已停止，请重新确认')
         request_id = request_id or secrets.token_hex(16)
@@ -7180,7 +7202,7 @@ def main():
             api._research_closing = closing = False
             if detached:
                 api._window.events.closing += save_on_close
-            message = f'未退出：{error}。请稍后重试，已提交的中转任务可在账号面板续领。'
+            message = f'未退出：{error}。请稍后重试，已提交的云端任务可在账号面板续领。'
             logging.warning(message, exc_info=True)
             api._window.evaluate_js(f'toast({json.dumps(message)}, true)')
 

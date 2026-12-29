@@ -8,9 +8,12 @@ import io
 import json
 from pathlib import Path
 import secrets
+import socket
 import threading
+import time
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
 import zipfile
@@ -19,8 +22,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PIL import Image
 
 import app
+import network_transport
 import ota_updater
-from relay_client import normalize_url, RelayCancelled, RelayError
+from relay_client import normalize_url, RelayCancelled, RelayClient, RelayError
 from test_app import check_ui
 from test_storage_support import TemporaryLibrary
 
@@ -116,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
         if url == '/v1/api-keys':
             if self.command == 'GET':
                 return self.respond({'items': server.keys})
-            server.keys.append(dict(body, id='key_1', status='ACTIVE'))
+            server.keys.append(dict(body, id=f'key_{len(server.keys) + 1}', status='ACTIVE'))
             return self.respond(dict(server.keys[-1], key='downstream-fixture'))
         if url == '/v1/api-keys/key_1/revoke':
             server.keys[0]['status'] = 'REVOKED'
@@ -132,8 +136,11 @@ class Handler(BaseHTTPRequestHandler):
             server.assets.add(sha(raw))
             return self.respond(b'', 204)
         if url == '/v1/jobs/quote':
-            cost = (15 if body['pool_mode'] == 'economy' else 310) + 70 * body['parameters'].get('ref_count', 0)
-            return self.respond(dict(quoted_credits=cost, pool_mode=body['pool_mode']))
+            params = body['parameters']
+            standard = (body['operation'] == 'generate' and params['steps'] <= 28
+                        and params['width'] * params['height'] <= 1048576)
+            cost = (15 if standard else 310) + 70 * params.get('ref_count', 0)
+            return self.respond(dict(quoted_credits=cost, pool_mode='economy' if standard else 'paid'))
         if url == '/v1/jobs':
             return self.respond(dict(job_id='job_abc', status='QUEUED'))
         if url == '/v1/jobs/job_abc':
@@ -181,12 +188,77 @@ class Offline(unittest.TestCase):
         return [row for row in self.server.calls if row[1] == path]
 
 
+class ThirdPartyTransportTests(unittest.TestCase):
+    def test_url_policy_preserves_only_deployment_prefix(self):
+        base = 'https://relay.example/proxy/nai'
+        for path in ('/user/subscription', '/user/data', '/ai/generate-image', '/ai/upscale', '/ai/augment-image'):
+            self.assertEqual(normalize_url(base + path + '/', third_party=True), base)
+        for path in ('/ai', '/v1', '/user/data/more'):
+            self.assertEqual(normalize_url(base + path, third_party=True), base + path)
+        for url in ('http://127.0.0.1', 'http://relay.example', 'https://a:b@localhost',
+                    'https://@relay.example', base + '?', base + '?a=1', base + '#x',
+                    base + '/\tpath', base + '\r\n', base + '\x00', base + '\\path'):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                normalize_url(url, third_party=True)
+
+    def test_non_public_literals_block_without_dns(self):
+        with patch('socket.getaddrinfo') as resolve:
+            for host in ('localhost', '127.0.0.1', '10.2.3.4', '100.64.0.1', '169.254.1.1',
+                         '192.88.99.1', '239.1.1.1', '[::1]', '[::ffff:127.0.0.1]', '[fc00::2]',
+                         '[fe80::1]', '[2001:db8::7]', '[ff02::1]'):
+                with self.subTest(host=host), self.assertRaises(ValueError):
+                    normalize_url('https://' + host + '/nai', third_party=True)
+            resolve.assert_not_called()
+
+    def test_mixed_dns_answers_block_before_first_connect(self):
+        request = Request('https://relay.example/nai/user/subscription')
+        public = (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))
+        self.enterContext(patch('ssl.create_default_context'))
+        for addr in ('127.0.0.1', '10.0.0.3', '169.254.123.4', '192.0.2.1', '240.0.0.1', '224.0.0.1',
+                     '::', '::1', 'fe80::1', 'fc00::1', '2001:db8::1', '::ffff:127.0.0.1', 'ff02::1'):
+            family = socket.AF_INET6 if ':' in addr else socket.AF_INET
+            answers = [public, (family, socket.SOCK_STREAM, 6, '', (addr, 443))]
+            with (self.subTest(addr=addr), patch('socket.getaddrinfo', return_value=answers),
+                  patch('socket.socket') as tcp):
+                with self.assertRaises(ValueError), network_transport.open_third_response(request, timeout=10):
+                    self.fail('mixed DNS response must be rejected')
+                tcp.assert_not_called()
+
+    def test_pinned_public_address_keeps_tls_host_and_never_follows_redirect(self):
+        request = Request('https://relay.example/nai/user/data', headers={'Authorization': 'Bearer fake'})
+        address = ('8.8.8.8', 443)
+        answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', address)]
+        with (patch('socket.getaddrinfo', return_value=answers) as resolve,
+              patch('socket.socket') as tcp, patch('ssl.create_default_context') as tls):
+            wrap = tls.return_value.wrap_socket
+            wrap.return_value.makefile.return_value = io.BytesIO(
+                b'HTTP/1.1 302 Found\r\nLocation: /same-origin\r\nContent-Length: 0\r\n\r\n')
+            with self.assertRaises(HTTPError) as redirect, network_transport.open_third_response(request, timeout=10):
+                self.fail('redirect must be rejected')
+            self.assertEqual(redirect.exception.code, 302)
+            redirect.exception.close()
+            resolve.assert_called_once()
+            tcp.return_value.connect.assert_called_once_with(address)
+            self.assertEqual(wrap.call_args.kwargs['server_hostname'], 'relay.example')
+
+
 class DesktopTests(Offline):
     def setUp(self):
         super().setUp()
+        self.third = 'https://fixture.invalid/nai'
+        self.enterContext(patch('relay_client.open_third_response', self.third_loopback))
         self.api = app.Api(self.root)
         self.addCleanup(self.api.close)
         self.draft = dict(app.DEFAULT, positive='watercolor sky', seed=0)
+
+    def third_loopback(self, request, timeout):
+        url = urlsplit(request.full_url)
+        self.assertEqual((url.scheme, url.netloc), ('https', 'fixture.invalid'))
+        if url.path.endswith('/user/subscription'):
+            self.assertEqual(timeout, 10)
+        elif request.get_method() == 'GET':
+            self.assertTrue(0 < timeout <= 10)
+        return self.open(Request(self.base + url.path, request.data, dict(request.headers)), timeout=timeout)
 
     def test_official_default_and_compatible_without_subscription(self):
         api = self.api
@@ -204,12 +276,12 @@ class DesktopTests(Offline):
             self.assertEqual(api.account()['anlas'], 100)
             self.assertEqual(api.generate(self.draft)['status'], 'generated')
             self.assertEqual(self.calls('/official/ai/generate-image')[0][3]['Authorization'], 'Bearer offline-official')
-        self.assertEqual(normalize_url('  Example.org/nai/ai/generate-image/?a=1 ', third_party=True),
+        self.assertEqual(normalize_url('  Example.org/nai/ai/generate-image/ ', third_party=True),
                          'https://example.org/nai')
         for url in ('http://example.org', 'https://user@localhost', 'ftp://example.org'):
             with self.assertRaises(ValueError):
                 normalize_url(url)
-        api.relay('third_party', dict(url=self.base+'/nai/ai/generate-image', api_key='compatible-secret'))
+        api.relay('third_party', dict(url=self.third + '/ai/generate-image', api_key='compatible-secret'))
         self.assertTrue(api.account()['balance_unknown'])  # HTTP 404
         self.server.files['/nai/user/subscription'] = b'not a standard response'
         quote = api.quote_cost(self.draft, True)
@@ -217,6 +289,9 @@ class DesktopTests(Offline):
         self.assertEqual(quote['balance'], '未知')
         self.assertEqual(api.generate(self.draft, quote['per_image'])['status'], 'generated')
         self.assertEqual(self.calls('/nai/ai/generate-image')[0][3]['Authorization'], 'Bearer compatible-secret')
+        self.server.files['/nai/ai/generate-image'] = b'<html>login</html>'
+        with self.assertRaisesRegex(ValueError, '网页'):
+            api._relay.route().request('generate-image', app.build_request(self.draft), quote['per_image'])
         encrypted = (self.root / 'relay_config.bin').read_bytes()
         self.assertNotIn(b'compatible-secret', encrypted)
         self.assertEqual(json.loads(app.crypt(encrypted, True))['mode'], 'third_party')
@@ -230,7 +305,7 @@ class DesktopTests(Offline):
         self.api.save_token('offline-keep')
         official = (self.root / 'account.bin').read_bytes()
         self.assertTrue(rpc('state', {})['has_official_token'])
-        rpc('third_party', dict(url=self.base + '/nai', api_key='third-party-keep'))
+        rpc('third_party', dict(url=self.third, api_key='third-party-keep'))
         self.login()
         self.assertTrue(rpc('set_base_url', {'base_url': self.base + '/v1/'})['logged_in'])
         self.assertEqual(rpc('wallet', {})['anlas'], 1000)
@@ -249,14 +324,175 @@ class DesktopTests(Offline):
         for action in ('wallet', 'orders', 'check_order', 'shang_relay'):
             with self.assertRaisesRegex(ValueError, '登录'):
                 rpc(action, {})
-        rpc('third_party', dict(url=self.base + '/nai', api_key=''))
-        reset = rpc('set_base_url', {'base_url': 'https://nai.shangworlds.com'})
+        rpc('third_party', dict(url=self.third, api_key=''))
+        reset = rpc('set_base_url', {'base_url': ''})
         self.assertEqual(reset['base_url'], 'https://nai.shangworlds.com')
         self.assertEqual(reset['mode'], 'third_party')
         self.assertEqual(self.api._relay.route().key, 'third-party-keep')
         self.assertEqual((self.root / 'account.bin').read_bytes(), official)
 
-    def test_paid_economy_activation_preserves_official_third_party_and_llm(self):
+    def test_default_site_errors_do_not_disclose_host(self):
+        default = 'https://nai.shangworlds.com'
+        self.assertEqual(normalize_url(default.upper() + ':443/v1/'), default)
+        req = Request(default + '/v1/products')
+        for cause in (TimeoutError(), socket.gaierror(), ConnectionResetError(), ConnectionRefusedError()):
+            error = str(network_transport._network_error(cause, req, False))
+            self.assertNotIn(urlsplit(default).hostname, error)
+            self.assertIn('Shang 云端', error)
+        with self.assertRaisesRegex(RuntimeError, 'Shang 云端') as failure:
+            network_transport.SameOriginRedirect().redirect_request(req, None, 302, '', {}, 'https://other.example')
+        self.assertNotIn(urlsplit(default).hostname, str(failure.exception))
+
+    def test_legacy_profile_migrates_in_memory_until_first_save(self):
+        path = self.root / 'relay_config.bin'
+        config = dict(mode='third_party', base_url='https://shang.example', pool_mode='economy',
+                      username='', session=None, pending={}, third_party_url=self.third, third_party_key='legacy-token')
+        original = app.crypt(json.dumps(config).encode())
+        path.write_bytes(original)
+        client = RelayClient(self.root, app.crypt)
+        state = client.state()
+        self.assertEqual(state['pool_mode'], 'auto')
+        self.assertEqual(path.read_bytes(), original)
+        profile, = state['third_party_profiles']
+        self.assertEqual(set(profile), {'id', 'name', 'base_url', 'last_tested_at'})
+        self.assertEqual(profile['id'], state['third_party_active_id'])
+        self.assertNotIn('legacy-token', json.dumps(state))
+        self.assertNotIn('third_party_key', state)
+        self.assertEqual(client.route().key, 'legacy-token')
+        client.action('official', {})
+        encrypted = path.read_bytes()
+        self.assertNotIn(b'legacy-token', encrypted)
+        saved = json.loads(app.crypt(encrypted, True))
+        stored, = saved['third_party_profiles']
+        self.assertEqual(stored['token'], 'legacy-token')
+        self.assertEqual((saved['third_party_key'], saved['third_party_url']), ('legacy-token', self.third))
+        self.assertEqual(RelayClient(self.root, app.crypt).state()['third_party_profiles'], [profile])
+        self.assertFalse(self.server.calls)
+
+    def test_third_probe_classifies_failures_without_generation_or_retries(self):
+        rpc = self.api.relay
+        fields = dict(name='测试站', base_url=self.third, token='test-secret')
+        path = '/nai/user/subscription'
+        for code, status in ((401, 'invalid_key'), (403, 'forbidden'), (429, 'rate_limited'), (502, 'server_error')):
+            with self.subTest(code=code):
+                self.server.fail[path] = code, 'test-secret'
+                result = rpc('third_test', fields)
+                self.assertEqual((result['status'], result['http_status']), (status, code))
+                self.assertNotIn('test-secret', json.dumps(result))
+        self.server.fail.clear()
+        for body in (b'<html>OK</html>', b'{bad json', b'{"data":"' + b'x' * (256 * 1024) + b'"}'):
+            self.server.files[path] = body
+            self.assertEqual(rpc('third_test', fields)['status'], 'incompatible')
+        with patch('relay_client.open_third_response', side_effect=RuntimeError('offline')):
+            self.assertEqual(rpc('third_test', fields)['status'], 'network_error')
+        self.assertEqual([(m, p, body, h['Authorization']) for m, p, body, h in self.server.calls],
+                         [('GET', path, b'', 'Bearer test-secret')] * 7)
+        self.assertFalse((self.root / 'relay_config.bin').exists())
+
+    def test_third_probe_fallback_only_on_404_and_explicit_save(self):
+        rpc = self.api.relay
+        fields = dict(name='自建', base_url='https://fixture.invalid/proxy/nai/user/data', token='test-secret')
+        self.assertEqual(rpc('third_test', fields)['status'], 'unsupported')
+        self.assertEqual([(m, p) for m, p, *_ in self.server.calls],
+                         [('GET', '/proxy/nai/user/subscription'), ('GET', '/proxy/nai/user/data')])
+        with self.assertRaises(ValueError):
+            rpc('third_save', fields)
+        state = rpc('third_save', dict(fields, allow_unverified=True))
+        self.assertEqual(state['third_party_url'], 'https://fixture.invalid/proxy/nai')
+        self.assertTrue(self.api.account()['balance_unknown'])
+        self.server.files['/proxy/nai/user/data'] = {'active': True, 'tier': 3}
+        self.assertEqual(rpc('third_test', fields)['status'], 'verified')
+        self.server.fail['/proxy/nai/user/data'] = 401, 'INVALID'
+        wrong = dict(fields, token='invalid')
+        self.assertEqual(rpc('third_test', wrong)['status'], 'invalid_key')
+        with self.assertRaises((RelayError, ValueError)):
+            rpc('third_save', dict(wrong, allow_unverified=True))
+        self.assertEqual(self.api._relay.route().key, fields['token'])
+        self.assertTrue(all(m == 'GET' and '/user/' in p for m, p, *_ in self.server.calls))
+
+    def test_third_probe_rejects_truncated_json_or_invalid_web_response(self):
+        fields = dict(base_url=self.third, token='test-secret')
+        for body, size, status in ((b'{}', '20', 'network_error'), (b'{}', '300000', 'incompatible'),
+                                   (b'{"a":NaN}', '9', 'incompatible')):
+            response = io.BytesIO(body)
+            response.status = 200
+            response.headers = {'Content-Length': size}
+            with patch('relay_client.open_third_response', return_value=response):
+                self.assertEqual(self.api.relay('third_test', fields)['status'], status)
+        self.api.relay('third_party', dict(url=self.third, api_key='test-secret'))
+        self.server.files['/nai/user/subscription'] = b' <html>login</html>'
+        with self.assertRaisesRegex(RuntimeError, '网页'):
+            self.api.account()
+
+    def test_third_profiles_switch_locally_without_carrying_key_or_stale_balance(self):
+        rpc = self.api.relay
+        first = dict(name='甲', base_url=self.third, token='secret-A')
+        second = dict(name='乙', base_url=self.third + '/alt', token='secret-B')
+        self.server.files['/nai/user/subscription'] = {'active': True}
+        self.server.files['/nai/alt/user/subscription'] = {'active': False}
+        self.assertEqual(rpc('third_test', first)['status'], 'verified')
+        a = rpc('third_save', first)['third_party_active_id']
+        self.assertEqual(self.api._account['profile_id'], a)
+        self.assertNotIn('account', rpc('state', {}))
+        self.assertEqual(len(self.server.calls), 1)
+        original = self.api._relay.route()
+        with self.assertRaises(ValueError):
+            rpc('third_save', dict(second, id=a, token=''))
+        self.assertEqual(rpc('third_test', second)['status'], 'verified')
+        b = rpc('third_save', second)['third_party_active_id']
+        self.assertNotEqual(a, b)
+        self.assertEqual((original.base_url, original.key), (self.third, 'secret-A'))
+        self.assertEqual(self.api._relay.route().key, 'secret-B')
+        self.assertEqual(self.api.account()['profile_name'], '乙')
+        self.assertIsNotNone(self.api._account)
+        count = len(self.server.calls)
+        with patch('relay_client.open_third_response', side_effect=AssertionError('network during activation')):
+            start = time.monotonic()
+            state = rpc('third_activate', {'id': a})
+            self.assertLess(time.monotonic() - start, 1)
+        self.assertEqual(len(self.server.calls), count)
+        self.assertIsNone(self.api._account)
+        self.assertEqual(self.api._relay.route(), original)
+        self.assertEqual(state['third_party_active_id'], a)
+        profiles = rpc('third_profiles', {})['third_party_profiles']
+        self.assertEqual({p['name'] for p in profiles}, {'甲', '乙'})
+        self.assertTrue(all(p['last_tested_at'] and 'token' not in p for p in profiles))
+        self.assertNotIn('secret-', json.dumps(state))
+        encrypted = (self.root / 'relay_config.bin').read_bytes()
+        self.assertNotIn(b'secret-', encrypted)
+        stored = json.loads(app.crypt(encrypted, True))
+        self.assertEqual((stored['third_party_key'], stored['third_party_url']), ('secret-A', self.third))
+        with self.assertRaises(ValueError):
+            rpc('third_delete', {'id': a})
+        rpc('third_activate', {'id': b})
+        self.api.account(original)
+        self.assertIsNone(self.api._account)
+        state = rpc('third_delete', {'id': a})
+        self.assertEqual([p['id'] for p in state['third_party_profiles']], [b])
+        rpc('official', {})
+        self.assertEqual(rpc('third_delete', {'id': b})['mode'], 'official')
+        self.assertFalse(rpc('state', {})['third_party_profiles'])
+
+    def test_third_tier_never_grants_official_entitlements(self):
+        subscription = dict(active=True, tier=3, usage=dict(isNegative=False),
+                            trainingStepsLeft=dict(fixedTrainingStepsLeft=25, purchasedTrainingSteps=75))
+        self.server.files['/nai/user/subscription'] = subscription
+        self.api.relay('third_party', dict(url=self.third, api_key='third-secret'))
+        for compatible in (False, True):
+            if compatible:
+                subscription['shang_relay'] = {'available': 120}
+            account = self.api.account()
+            self.assertIs(account['opus'], False)
+            self.assertIs(account['official_free_entitlement'], False)
+            if compatible:
+                self.assertEqual((account['balance_unit'], account['billing_kind']), ('credits', 'shang_compatible'))
+                self.assertEqual(account['anlas'], 120)
+            for model in ('nai-diffusion-4-5-full', 'nai-diffusion-5-full'):
+                quote = self.api.quote_cost(dict(self.draft, model=model))
+                self.assertNotIn(quote['mode'], ('free', 'allowance'))
+                self.assertGreater(quote['per_image'], 0)
+
+    def test_automatic_activation_preserves_official_third_party_and_llm(self):
         rpc = self.api.relay
         self.api.save_token('offline-keep')
         official = (self.root / 'account.bin').read_bytes()
@@ -269,7 +505,7 @@ class DesktopTests(Offline):
             'lmstudio', 'azure', 'responses', 'compatible'})
         llm = self.api._ai.path.read_bytes()
         self.login()
-        rpc('third_party', dict(url=self.base + '/nai', api_key='third-party-keep'))
+        rpc('third_party', dict(url=self.third, api_key='third-party-keep'))
         order = rpc('order', dict(sku='pack_std_10', channel='afdian'))
         path = '/v1/payments/orders/ord_abc/check'
         self.server.fail[path] = (429, 'RATE_LIMITED')
@@ -280,11 +516,11 @@ class DesktopTests(Offline):
         self.server.files[path] = {'paid': True, 'credited_credits': 10500}
         self.assertIs(rpc('check_order', dict(id=order['order_id']))['paid'], True)
         activated = rpc('shang_relay', dict(base_url=self.base, pool_mode='economy'))
-        self.assertEqual((activated['mode'], activated['pool_mode']), ('shang_relay', 'economy'))
+        self.assertEqual((activated['mode'], activated['pool_mode']), ('shang_relay', 'auto'))
         self.assertEqual(self.api.ai_state(), providers)
         self.assertEqual(self.api._ai.path.read_bytes(), llm)
         self.assertEqual((self.root / 'account.bin').read_bytes(), official)
-        rpc('third_party', dict(url=self.base + '/nai', api_key=''))
+        rpc('third_party', dict(url=self.third, api_key=''))
         self.assertEqual(self.api._relay.route().key, 'third-party-keep')
         rpc('official', {})
         self.assertEqual(self.api._token(), 'offline-keep')
@@ -407,14 +643,48 @@ class DesktopTests(Offline):
             rpc('open_pricing', {})
             launch.assert_called_once_with(self.base + '/pricing')
 
+    def test_public_products_never_use_credentials(self):
+        rpc = self.api.relay
+        rpc('set_base_url', {'base_url': self.base})
+        self.assertFalse(rpc('state', {})['logged_in'])
+        products = rpc('products', {})
+        self.assertEqual(products['items'][0]['sku'], 'pack_std_10')
+        self.login()
+        self.assertEqual(rpc('products', {}), products)
+        self.assertEqual([(m, body, h.get('Authorization')) for m, _, body, h in self.calls('/v1/products')],
+                         [('GET', b'', None), ('GET', b'', None)])
+
+    def test_open_api_daily_limits_are_per_key_and_independent_of_generation_mode(self):
+        rpc = self.api.relay
+        self.login()
+        rpc('official', {})
+        budgets = [dict(name='工具 A', daily_credit_limit=25, credit_limit=300),
+                   dict(name='工具 B', daily_credit_limit=0, credit_limit=0)]
+        rpc('create_key', budgets[0])
+        rpc('third_party', dict(url=self.third, api_key='third-only'))
+        rpc('create_key', budgets[1])
+        for invalid in (-1, 2.5, True):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                rpc('create_key', dict(budgets[0], daily_credit_limit=invalid))
+        requests = self.calls('/v1/api-keys')
+        self.assertEqual([(m, body, h['Authorization']) for m, _, body, h in requests],
+                         [('POST', request, 'Bearer original') for request in budgets])
+        self.assertEqual({key['id']: key['daily_credit_limit'] for key in rpc('keys', {})['items']},
+                         {'key_1': 25, 'key_2': 0})
+        self.assertEqual(self.api._relay.route().key, 'third-only')
+
     def test_errors(self):
         self.login()
-        for status, code, expected in [(409, 'ECONOMY_POOL_EXHAUSTED', '经济池'),
+        for status, code, expected in [(409, 'ECONOMY_POOL_EXHAUSTED', '优惠额度'),
+                                       (409, 'EXPLICIT_PAID_REQUIRED', '重新确认报价'),
+                                       (503, 'NO_PAID_CONNECTION', '线路暂不可用'),
                                        (402, 'INSUFFICIENT_CREDITS', '积分不足'),
                                        (429, 'RATE_LIMITED', '频繁'),
-                                       (503, 'MAIL_NOT_CONFIGURED', '邮件')]:
+                                       (503, 'MAIL_NOT_CONFIGURED', '邮件'),
+                                       (503, 'MAIL_FAILED', '邮件|验证码'),
+                                       (503, 'RESEND_NOT_CONFIGURED', '邮件|验证码')]:
             with self.subTest(code=code), self.assertRaisesRegex(RelayError, expected):
-                if status == 503:
+                if 'MAIL' in code or 'RESEND' in code:
                     self.server.fail['/v1/auth/email/otp'] = status, code
                     self.api.relay('otp', {'email': 'otp-fixture'})
                 else:
@@ -429,7 +699,9 @@ class DesktopTests(Offline):
         self.assertFalse(self.calls('/v1/jobs'))
         self.server.polls = 1
         source, = api.generate(self.draft, 15)['ids']
-        api.relay('shang_relay', {'pool_mode': 'paid'})
+        self.assertEqual(api.relay('shang_relay', {'pool_mode': 'paid'})['pool_mode'], 'auto')
+        self.assertEqual(api.quote_cost(dict(self.draft, steps=29), True)['total'], 310)
+        self.assertEqual(api.quote_cost(dict(self.draft, width=1536, height=1536), True)['total'], 310)
         edit = dict(self.draft, image_edit=dict(mode='img2img', strength=.6, source_image_id=source))
         self.assertEqual(api.quote_manga_cost(edit)['total'], 310)
         self.assertEqual(api.generate(edit, 310)['status'], 'generated')
@@ -441,7 +713,8 @@ class DesktopTests(Offline):
         self.assertEqual([job['operation'] for job in jobs], ['generate', 'img2img', 'director', 'upscale'])
         self.assertEqual([job['max_approved_credits'] for job in jobs], [15, 310, 310, 310])
         self.assertEqual(jobs[0]['upstream_payload']['input'], self.draft['positive'])
-        self.assertTrue(all(job['pool_mode'] == 'paid' for job in jobs[1:]))
+        self.assertEqual({job['pool_mode'] for job in jobs}, {'auto'})
+        self.assertEqual({call[2]['pool_mode'] for call in self.calls('/v1/jobs/quote')}, {'auto'})
         self.assertEqual(len(set(job['idempotency_key'] for job in jobs)), 4)
         self.assertEqual(jobs[1]['upstream_payload']['parameters']['image'], {'$asset': jobs[1]['asset_ids'][0]})
         self.assertEqual(jobs[-1]['upstream_payload']['image'], {'$asset': jobs[-1]['asset_ids'][0]})
@@ -576,7 +849,7 @@ class DesktopTests(Offline):
         retry = self.api.relay('resume', {})
         self.assertEqual((retry['recovery'], retry['relay_key']), ('claim_pending', failure['relay_key']))
         self.api.relay('logout', {})
-        with self.assertRaisesRegex(ValueError, '尚中转站'):
+        with self.assertRaisesRegex(ValueError, 'Shang 云端'):
             self.api.relay('resume', {})
         del self.server.fail['/v1/jobs']
         self.login()
@@ -609,7 +882,7 @@ class DesktopTests(Offline):
         self.assertIsNone(run['approval'])
 
     def test_director_budget_preserved_across_channel_change(self):
-        self.assertEqual(app.VERSION, '2.0.160')
+        self.assertEqual(app.VERSION, '2.0.162')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.api.save_director_budget_mode('original')
         self.login()
@@ -1231,17 +1504,20 @@ class UIInvariants(unittest.TestCase):
   $('relayWallet').querySelector=()=>badge;
   $('relayDaily').parentElement={};
   $('accountBtn').classList={add:noop,remove:noop};
-  $('relayBaseURL').defaultValue='https://nai.shangworlds.com';
+  $('relayThirdProfiles').replaceChildren=noop;
   $('relayAuthenticate').dataset={};
   status.style={};status.classList={toggle:(_,error)=>status.error=error};
   scheduleCost=renderCost=noop;
-  const state={mode:'third_party',logged_in:true,base_url:'https://other.example',pool_mode:'paid',
+  const state={mode:'third_party',logged_in:true,base_url:'https://other.example',pool_mode:'auto',
+    default_base_url:'https://nai.shangworlds.com',
+    third_party_profiles:[],third_party_active_id:'',
     username:'test',third_party_url:'https://third.example',pending_jobs:[]};
   const wallet={mode:'shang_relay',tier:0,active:true,anlas:1530,membership:{active:true,name:'月卡'},
     ai_hosted_enabled:true,ai_paid_credits:1000};
   const items=[{sku:'trial',name:'尝鲜 <试用>',price_fen:100,credits:1000,bonus_credits:500,max_per_user:1,afdian_ready:true},
     {sku:'other',name:'另选',price_fen:725,credits:2900,max_per_user:0,afdian_ready:false}];
-  const economy={v45:15,v5:50},calls=[],checks=[],enabled=[],profiles=[];
+  const rates=[{model:'V4.5 Full / Curated',economy_credits:15},{model:'V5 Full / Curated',economy_credits:50},
+    {model:'V5 Medium',economy_credits:1}],calls=[],checks=[],enabled=[],profiles=[];
   const count=key=>calls.filter(([name])=>name===key).length;
   let current,verify=()=>({paid:false});
   api={account:async()=>({...wallet}),ai_state:async()=>({active:'chatgpt',profiles}),
@@ -1255,7 +1531,7 @@ class UIInvariants(unittest.TestCase):
         case 'set_base_url':case 'logout':Object.assign(state,data,{logged_in:false,username:''});return {...state};
         case 'wallet':return {...wallet};
         case 'products':return {items,channels:{afdian_enabled:true}};
-        case 'pricing':return {economy};
+        case 'pricing':return {rates};
         case 'order':return current={...data,order_id:'ord_'+count('order'),amount_fen:100,
           status:'CREATED',pay_url:'https://ifdian.net/order',credits:1000,bonus_credits:500};
         case 'orders':return {items:current?[{...current}]:[]};
@@ -1304,12 +1580,12 @@ class UIInvariants(unittest.TestCase):
   assert.match(text(),/1,000\s*\+\s*500\s*赠点/);
   assert.deepEqual(text().match(/限购 \d+ 次/g),['限购 1 次']);
   assert.match(text(),/V4\.5 约 100 张 · V5 约 30 张/);
-  economy.v45=20;economy.v5=70;
+  rates[0].economy_credits=20;rates[1].economy_credits=70;
   await click({relay:'products'});
   assert.match(text(),/V4\.5 约 75 张 · V5 约 21 张/);
-  economy.v45=0;delete economy.v5;
+  rates[0].economy_credits=0;delete rates[1].economy_credits;
   await click({relay:'products'});
-  assert.match(text(),/省点费率暂不可用/);
+  assert.doesNotMatch(grid.innerHTML,/relay-product-estimate/);
   assert.doesNotMatch(text(),/NaN|Infinity|约 .*张/);
   assert.equal(payButton.disabled,false);
   await click({productIndex:'1'});
@@ -1325,12 +1601,13 @@ class UIInvariants(unittest.TestCase):
   assert.equal(current.sku,'trial');
   await $('relayResetDefault').onclick();await flush();
   assert.equal(state.base_url,'https://nai.shangworlds.com');
-  assert.equal($('relayBaseURL').value,state.base_url);
+  assert.equal($('relayBaseURL').value,'');
+  assert.equal($('relayHost').textContent,'🔒 Shang 云端（默认）');
   assert.equal($('relayMember').hidden,true);
   assert.equal($('relayOrder').hidden,true);
   assert.equal($('relayBalance').textContent,'—');
   assert.equal($('relayAiPrincipal').textContent,'—');
-  assert.equal(grid.innerHTML,'');
+  assert.match(grid.innerHTML,/尝鲜/); // Public catalog refreshes anonymously on the new site.
   const server=$('relayBaseURL');
   server.value='https://new.example/site';server.oninput();server.onblur({relatedTarget:null});await flush();
   assert.equal(state.base_url,'https://new.example/site');
@@ -1370,7 +1647,7 @@ class UIInvariants(unittest.TestCase):
   const before=count('orders');
   resolve({paid:true});await flush();
   assert.equal(state.mode,'shang_relay',status.textContent);
-  assert.equal(state.pool_mode,'economy');
+  assert.equal(state.pool_mode,'auto');
   assert.equal(count('shang_relay'),1);
   assert.ok(count('orders')>before);
   assert.match($('accountBtn').title,/1530 积分/);
@@ -1469,7 +1746,7 @@ class UIInvariants(unittest.TestCase):
     setAccount({...wallet,membership});
     assert.equal(badge.hidden,true);
     assert.equal($('relayDaily').parentElement.hidden,true);
-    assert.equal($('accountBtn').title,'尚中转站 · 90 积分 · 经济池');
+    assert.equal($('accountBtn').title,'Shang 云端 · 90 积分');
     assert.equal($('relayBalance').textContent,90);
   }
 """)
@@ -1503,6 +1780,8 @@ class UIInvariants(unittest.TestCase):
     addEventListener:(event,handler)=>controls[event]=handler});
   $('artistDialog').addEventListener=$('accountDialog').addEventListener=noop;
   $('accountDialog').querySelector=()=>({});
+  $('relayThirdProfiles').replaceChildren=noop;
+  $('relayAuthenticate').dataset={};
   status.classList={toggle:(key,error)=>status.error=error};
   status.style={};
   $('relayOrder').scrollIntoView=$('relayQR').removeAttribute=noop;
@@ -1516,6 +1795,9 @@ class UIInvariants(unittest.TestCase):
     return {mode:'shang_relay',tier:0,active:true,anlas:balance};
   },relay:async(action,data)=>{
     calls.push([action,data]);
+    if(action==='state')return {mode:'shang_relay',logged_in:true,pool_mode:'auto',username:'user',
+      default_base_url:'https://nai.shangworlds.com',
+      pending_jobs:[],third_party_profiles:[],third_party_active_id:'',base_url:'https://other.example'};
     if(action==='products')return catalog;
     if(action==='orders')return {items:structuredClone(orders)};
     if(action==='open_payment'&&openFails)throw Error('无法打开浏览器');
@@ -1539,11 +1821,11 @@ class UIInvariants(unittest.TestCase):
     await new Promise(setImmediate);
     assert.equal(status.error,expectError,status.textContent);
   }
-  await click('products');
+  await click('state');
   assert.equal(select.options[0].text,'图像生成 · 实付 ¥10.50 · 纯点数 10000 · 赠点 500');
   assert.equal(select.options[1].text,'生图服务 · 实付 ¥5.00 · 纯点数 5000 · 赠点 0');
   assert.equal(afdian.disabled,false);
-  assert.equal(afdian.textContent,'爱发电支付 ↗');
+  assert.equal(afdian.textContent,'去爱发电付款 ↗');
   select.selectedIndex=1;select.onchange();
   assert.equal(afdian.disabled,true);
   assert.equal(afdian.textContent,'爱发电 · 未开放');
@@ -1642,12 +1924,23 @@ class UIInvariants(unittest.TestCase):
         self.assertEqual(len(parser.ids), len(set(parser.ids)))
         self.assertIn('<select id="relayProductSelect"', html)
         self.assertIn('<select id="relayProducts"', html)
-        self.assertRegex(html, r'id="relayBaseURL"[^>]+value="https://nai\.shangworlds\.com"')
+        self.assertRegex(html, r'id="relayBaseURL"[^>]+placeholder="留空使用 Shang 云端，或输入 HTTPS 地址"')
+        self.assertNotIn('nai.shangworlds.com', html)
+        self.assertEqual(len(parser.ids), 1280)
         self.assertIn('>恢复默认</button>', html)
         checkout = {'relayResetDefault', 'relayAiPrincipal', 'relayProductSelect', 'relayProductGrid',
                     'relayWaiting', 'relaySuccess', 'relaySuccessTitle', 'relayStartDrawing', 'relayEnableDeepSeek'}
         self.assertTrue(checkout.issubset(parser.ids))
-        previous = sorted(set(parser.ids) - checkout)
+        new = {'relayThirdProfiles', 'relayThirdPaste', 'relayUnpack', 'relayThirdName', 'relayThirdResult',
+               'relayHost', 'relayEditServer', 'relayServer', 'relayKeyDailyLimit', 'relayShowKey',
+               'relayCopyConfig', 'relayHideConfig', 'relayRedeemRow', 'relayCatalogStatus', 'relayOrderHeading',
+               'relayPending', 'relayPendingText', 'relayCancelTopup'}
+        self.assertTrue(new.issubset(parser.ids))
+        retained_ids = sorted(set(parser.ids) - new)
+        self.assertEqual(len(retained_ids), 1262)
+        self.assertEqual(sha('\n'.join(retained_ids).encode()),
+                         '44a74aefd2aa95ec233d79c86ad2a56d85a4bed0a2a3cec5cab7b4b4165c3ce7')
+        previous = sorted(set(parser.ids) - new - checkout)
         self.assertEqual(len(previous), 1253)
         self.assertEqual(sha('\n'.join(previous).encode()),
                          '802f181430755e4759176c76ac3b87846a83867edfe9efea0ae6aaa0f2b0bf85')
@@ -1681,7 +1974,7 @@ class UIInvariants(unittest.TestCase):
         self.assertIn(b'#relayProductGrid', styles)
         self.assertIn('locale.css', css)
         self.assertIn(['LOCALE_SHANG_JS', 'i18n.js'], layout['scripts'])
-        print(f'DOM: {len(parser.ids)} unique ({len(previous)} retained), {len(original)} non-relay; CSS: {len(css)}')
+        print(f'DOM: {len(parser.ids)} unique ({len(retained_ids)} retained), {len(original)} non-relay; CSS: {len(css)}')
 
 
 if __name__ == '__main__':

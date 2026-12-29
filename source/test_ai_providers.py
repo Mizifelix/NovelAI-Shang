@@ -2756,8 +2756,12 @@ class OfflineTests(OfflinePromptTests):
             socket.create_connection(('relay.example.com',443))
 
     def test_relay_legacy_labels_do_not_override_custom_names_or_urls(self):
-        for name, expected in (('合聚 API · Responses', '自动协议 · 中转站'),
-                               ('自动协议 · 中转站 / 合聚 API', '自动协议 · 中转站'),
+        for name, expected in (('合聚 API · Responses', '自动协议 · 自定义服务'),
+                               ('自动协议 · 中转站 / 合聚 API', '自动协议 · 自定义服务'),
+                               ('自动协议 · 中转站', '自动协议 · 自定义服务'),
+                               ('中转站 · relay.example.com', '自定义服务 · relay.example.com'),
+                               ('Auto-detect · Proxy', 'Auto-detect · Custom Endpoint'),
+                               ('自動判定 · 中継サービス', '自動判定 · カスタム接続'),
                                ('My relay', 'My relay')):
             with self.subTest(name=name):
                 self.profile['name'] = name
@@ -2768,10 +2772,10 @@ class OfflineTests(OfflinePromptTests):
 
     def test_validate_url_and_preset_label(self):
         self.assertEqual(PRESETS['responses']['base_url'], '')
-        self.assertEqual(PRESETS['responses']['label'], '自动协议 · 中转站')
+        self.assertEqual(PRESETS['responses']['label'], '自动协议 · 自定义服务')
         self.assertEqual(validate_url(' https://relay.example.com/v1/ '), PROFILE['base_url'])
         self.assertEqual(validate_url('http://localhost:8000/v1'), 'http://localhost:8000/v1')
-        with self.assertRaisesRegex(ValueError, '^这是控制台页面，不是 API 地址；请填写服务商提供的 /v1 接口基础地址（如 https://你的中转站/v1）$'):
+        with self.assertRaisesRegex(ValueError, '^这是控制台页面，不是 API 地址；请填写服务商提供的 /v1 接口基础地址（如 https://example.com/v1）$'):
             validate_url('https://relay.example.com/console')
         for url in ('http://relay.example.com/v1','https://user@localhost/v1','https://relay.example.com/v1?key=x',
                     'https://relay.example.com/v1#x','https://@relay.example.com/v1','http://localhost.evil.invalid/v1',
@@ -2940,7 +2944,7 @@ for(const suffix of ['', '/v1','/v1beta','/v1beta/models','/v1beta/openai/models
 }
 url.value='https://generativelanguage.googleapis.com.invalid/v1';url.oninput();
 key.value='sk-'+'offline';key.oninput();
-assert.equal(provider.value,'responses');assert.equal(protocol.value,'auto');assert.match(badge.textContent,/中转站/);
+assert.equal(provider.value,'responses');assert.equal(protocol.value,'auto');assert.match(badge.textContent,/自定义服务/);
 const googleKey='AIza'+'offline';
 for(const [id,old,oldName,expectedName] of [['','','','Google Gemini'],['relay',presets.grok.base_url+'/','Grok','Google Gemini'],
                                            ['relay',presets.grok.base_url,'我的连接','我的连接']]){
@@ -3005,14 +3009,14 @@ global.api={ai_test_profile:async v=>{
 
     def test_ui_labels_and_refresh_flow(self):
         page = (SOURCE/'ui/index.html').read_text(encoding='utf-8')
-        self.assertEqual(PRESETS['responses']['label'],'自动协议 · 中转站')
+        self.assertEqual(PRESETS['responses']['label'],'自动协议 · 自定义服务')
         self.assertIn('id="aiSmartPaste"',page)
         self.assertIn('id="aiConnectionTemplates"',page)
         self.assertNotIn('合聚 API',page)
-        self.assertIn('https://你的中转站/v1（勿填控制台）',page)
-        self.assertIn('中转站可选自动协议或 OpenAI 兼容',page)
+        self.assertIn('https://example.com/v1（勿填控制台）',page)
+        self.assertIn('自定义服务可选自动协议或 OpenAI 兼容',page)
         guide = (SOURCE/'ui/app-guide.js').read_text(encoding='utf-8')
-        self.assertIn('任意第三方中转站',guide)
+        self.assertIn('任意自定义服务',guide)
         self.assertIn('手动选择不会被覆盖',guide)
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');

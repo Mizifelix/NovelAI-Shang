@@ -1,4 +1,5 @@
 <resources>
+    <string name="ota_trust_key">信任这个自定义更新公钥？签名方可替换应用界面并访问你的数据。请先通过可信渠道核对公钥。\n\n%1$s</string>
     <string name="app_name">NovelAI-Shang 工作台</string>
     <string name="codex_back">← 返回 App</string>
     <string name="codex_title">法典图鉴</string>

@@ -1,5 +1,5 @@
 import { base64, decodeBase64, request } from './http.js'
-import { claimRelayJob, getRelayConfig, relay, relayImages } from './relay-client.js'
+import { claimRelayJob, getRelayConfig, relay, relayImages, thirdBaseURL, thirdKey } from './relay-client.js'
 import { t } from './i18n.js'
 
 export const MODELS = {
@@ -31,10 +31,84 @@ export const characterLimit = model => isV5(model) ? 22 : 6
 export const supportsReference = model => isV5(model) || model.startsWith('nai-diffusion-4-5-')
 const auth = token => 'Bearer ' + token.trim().replace(/^Bearer\s+/i, '')
 
+// URL canonicalizes numeric shorthand and IPv6. The native bridge also checks DNS at connect time.
+function publicHost(host) {
+  if (host.startsWith('[')) {
+    const [a,b] = host.slice(1,-1).split(':').map(part => parseInt(part || '0',16))
+    return a >= 0x2000 && a <= 0x3fff && a !== 0x2002 && a !== 0x3ffe &&
+      !(a === 0x2001 && (b < 0x200 || b === 0xdb8)) && !(a === 0x3fff && b < 0x1000)
+  }
+  if (!/^[0-9.]+$/.test(host)) return !/(^|\.)(localhost|local|home\.arpa)\.*$/i.test(host)
+  const [a,b,c] = host.split('.').map(Number)
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+    a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 ||
+    a === 192 && (b === 168 || b === 0 && (c === 0 || c === 2) || b === 88 && c === 99) ||
+    a === 198 && (b === 18 || b === 19 || b === 51 && c === 100) || a === 203 && b === 0 && c === 113)
+}
+
 function connection({mode,thirdUrl,thirdToken}, token) {
   if (mode === 'official') return {url:'https://image.novelai.net',authorization:auth(token)}
   if (!thirdUrl || !thirdToken) throw new Error(t('unauthorized'))
-  return {url:thirdUrl,authorization:auth(thirdToken)}
+  const url = thirdBaseURL(thirdUrl)
+  const {hostname,port} = new URL(url)
+  if (!publicHost(hostname) || port === '0') throw new Error(t('relayUrlError'))
+  return {url,authorization:'Bearer ' + thirdKey(thirdToken)}
+}
+
+function thirdAccount(info) {
+  // /user/data may include unrelated private fields. Return billing metadata only.
+  const sub = info.subscription ?? info
+  const shang = Object.hasOwn(info,'shang_relay') || Object.hasOwn(sub,'shang_relay')
+  const ext = info.shang_relay ?? sub.shang_relay
+  let balance = [ext?.available,ext?.available_credits,ext?.balance,ext?.credits].find(Number.isSafeInteger)
+  const steps = sub.trainingStepsLeft
+  if (balance === undefined && Number.isSafeInteger(steps?.fixedTrainingStepsLeft) &&
+      Number.isSafeInteger(steps.purchasedTrainingSteps)) {
+    const sum = steps.fixedTrainingStepsLeft + steps.purchasedTrainingSteps
+    if (Number.isSafeInteger(sum)) balance = sum
+  }
+  return {
+    mode:'third_party', billing_kind:shang ? 'shang_compatible' : 'third_party', balance_unit:shang ? 'credits' : 'anlas',
+    credits:shang ? balance ?? null : null, anlas:shang ? null : balance ?? null, balance_unknown:balance === undefined,
+    active:false, tier:Number.isInteger(sub.tier) ? sub.tier : 0, usage:null, opus:false, official_free_entitlement:false
+  }
+}
+
+export async function probeThird(thirdUrl, thirdToken, signal) {
+  const {url,authorization} = connection({mode:'third_party',thirdUrl,thirdToken})
+  signal?.throwIfAborted()
+  // Share one deadline across both endpoints and the bridge callback.
+  const controller = new AbortController()
+  const cancel = () => controller.abort(signal.reason)
+  signal?.addEventListener('abort',cancel,{once:true})
+  const timer = setTimeout(() => controller.abort(new Error(t('timeout'))),10000)
+  try {
+    for (const path of ['/user/subscription','/user/data']) {
+      let body
+      try {
+        body = await request({
+          url:url + path, method:'GET', thirdParty:true, responseType:'text', signal:controller.signal,
+          headers:{Authorization:authorization,Accept:'application/json'}
+        })
+      } catch (error) {
+        if (error.status === 404) continue
+        throw error
+      }
+      const invalid = () => Object.assign(new Error(t('invalidReply')), {status:200})
+      let info
+      try {
+        info = JSON.parse(body)
+      } catch {
+        throw invalid()
+      }
+      if (!info || typeof info !== 'object' || Array.isArray(info)) throw invalid()
+      return thirdAccount(info)
+    }
+    return {...thirdAccount({}),unavailable:true}
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort',cancel)
+  }
 }
 
 export async function subscription(token, signal) {
@@ -45,34 +119,27 @@ export async function subscription(token, signal) {
     if (!Number.isSafeInteger(credits)) throw new Error(t('invalidReply'))
     return {relay:true,summary,credits,anlas:null,opus:false}
   }
+  if (config.mode === 'third_party') return probeThird(config.thirdUrl,config.thirdToken,signal)
   const {url,authorization} = connection(config,token)
-  const third = config.mode === 'third_party'
-  let body
-  try {
-    body = await request({
-      url:url + '/user/subscription', method:'GET',
-      headers:{Authorization:authorization,Accept:'application/json'}, responseType:'text',signal
-    })
-  } catch (error) {
-    if (third && error.status === 404) return {unavailable:true,anlas:null,opus:false}
-    throw error
-  }
-  const malformed = message => new Error(third ? t('invalidReply') : message)
+  const body = await request({
+    url:url + '/user/subscription', method:'GET',
+    headers:{Authorization:authorization,Accept:'application/json'}, responseType:'text',signal
+  })
   let account
   try {
     account = JSON.parse(body)
   } catch {
-    throw malformed('NovelAI 余额响应不是有效的 JSON，请稍后刷新')
+    throw new Error('NovelAI 余额响应不是有效的 JSON，请稍后刷新')
   }
   if (!Number.isInteger(account?.tier) || typeof account.active !== 'boolean') {
-    throw malformed('NovelAI 订阅信息不完整，请刷新余额')
+    throw new Error('NovelAI 订阅信息不完整，请刷新余额')
   }
   const { tier, active, trainingStepsLeft, usage = null } = account
   if (!Number.isInteger(trainingStepsLeft?.fixedTrainingStepsLeft) ||
       !Number.isInteger(trainingStepsLeft.purchasedTrainingSteps)) {
-    throw malformed('NovelAI 余额信息不完整，请稍后刷新')
+    throw new Error('NovelAI 余额信息不完整，请稍后刷新')
   }
-  if (usage !== null && typeof usage.isNegative !== 'boolean') throw malformed('NovelAI V5 额度信息不完整，请刷新余额')
+  if (usage !== null && typeof usage.isNegative !== 'boolean') throw new Error('NovelAI V5 额度信息不完整，请刷新余额')
   const anlas = trainingStepsLeft.fixedTrainingStepsLeft + trainingStepsLeft.purchasedTrainingSteps
   return { anlas, opus: active && tier >= 3, active, tier, usage }
 }
@@ -94,7 +161,8 @@ function referenceList(reference) {
 
 export function generationQuote({ model, width, height, steps, image, mask, strength, reference, usage,
   referenceCount = referenceList(reference).length, count = 1 }, account = null) {
-  if (account === null || account.relay || account.unavailable) return { known:false, account:null }
+  if (account === null || account.relay || account.unavailable || account.mode === 'third_party' ||
+      account.official_free_entitlement === false) return { known:false, account:null }
   // Older callers pass an explicit Opus flag and keep the allowance on the draft.
   const legacy = typeof account === 'boolean'
   const opus = legacy ? account : account.active && account.tier >= 3
@@ -462,7 +530,7 @@ async function postImages(endpoint, token, payload, signal, dimensions) {
   }
   const {url,authorization} = connection(config,token)
   const encoded = await request({
-    url:url + '/ai/' + endpoint, method:'POST',
+    url:url + '/ai/' + endpoint, method:'POST', thirdParty:config.mode === 'third_party',
     headers:{Authorization:authorization,'Content-Type':'application/json',Accept:'application/zip'},
     body: JSON.stringify(payload), responseType: 'base64', signal
   })

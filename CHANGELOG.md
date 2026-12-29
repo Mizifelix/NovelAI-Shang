@@ -1,3 +1,46 @@
+# 2.0.162-public.1
+
+## 简体中文
+
+- **连接设置**：Windows 与 Android 统一使用「Shang 云端」「自定义服务」「官方账号」。默认线路不显示域名，地址栏留空；清空自填的 HTTPS 地址即可恢复默认。
+- **按量计费**：Shang 云端的生图、改图、放大与导演工具统一发送 `pool_mode: "auto"`。标准小图自动享受优惠价，其他任务按报价路由，无需手动选择。
+- **独立 Android**：`2.0.162`（`versionCode = 200162`）。原生 L1 热更新验证移动端清单的 Ed25519 签名、版本与序号，逐文件核对大小和 SHA-256，再原子切换 A/B 槽位。连续两次启动未确认就绪，下次启动回退到上一个稳定槽或 APK 内置界面。浏览器只检查更新。
+
+## 日本語
+
+- **接続設定**：Windows と Android の接続先を「Shang クラウド」「カスタム接続」「公式アカウント」に統一。既定のドメインは表示しません。入力した HTTPS アドレスを消すと既定の接続先に戻ります。
+- **従量課金**：Shang クラウドの画像生成、編集、拡大、ディレクターツールはすべて `pool_mode: "auto"` を送信します。標準の小サイズ画像には自動で割引を適用し、ほかの処理は見積もりに応じて接続先を自動選択します。
+- **Android 単体版**：`2.0.162`（`versionCode = 200162`）。L1 更新では端末側でモバイル用マニフェストの Ed25519 署名、バージョン、連番を検証し、各ファイルのサイズと SHA-256 を照合してから A/B スロットを一括で切り替えます。2 回連続で起動完了を確認できない場合、次の起動時に前の安定版か APK 内蔵の画面に戻ります。ブラウザーでは更新の確認のみ行います。
+
+## English
+
+- **Connection settings.** Windows and Android now use Shang Cloud, Custom Endpoint and Official Account. The default domain stays hidden and the address field stays blank. Clear a custom HTTPS address to restore the default.
+- **Usage-based pricing.** Shang Cloud sends `pool_mode: "auto"` for generation, editing, upscaling and Director Tools. Standard small images get the discounted rate automatically. Other jobs follow the quote.
+- **Standalone Android.** `2.0.162` (`versionCode = 200162`). Native L1 updates verify the mobile manifest’s Ed25519 signature, version and sequence, then check each file’s size and SHA-256 before an atomic A/B slot switch. After two unconfirmed starts, the next launch restores the previous stable slot or the UI bundled in the APK. Browsers only check for updates.
+
+# 2.0.161-public.1
+
+## 简体中文
+
+- **快捷充值**：桌面未登录可通过 `GET /v1/products` 浏览套餐；按 `rates[]` 估算张数，排除 V5 Medium。两端在登录续单前核对站点、套餐、价格和支付渠道。
+- **接入第三方**：离线解析配置、多档案切换、只读测通。仅在订阅查询返回 404 时改查账号信息。限制第三方连接目标并拒绝重定向，区分尚积分与官方 Anlas。
+- **开放 API**：登录尚账号即可跨生图通道管理密钥。每把密钥可独立设置 `daily_credit_limit` 和 `credit_limit`。一次性配置卡默认遮盖密钥，复制由用户触发。
+- **独立 Android**：`2.0.161`（`versionCode = 200161`）。关闭明文保存时清除已持久化的第三方档案与凭据。原生网络桥校验目标 IP 并限制响应大小。
+
+## 日本語
+
+- **クイックチャージ**：PC 版はログイン前に `GET /v1/products` でプランを取得し、V5 Medium を除く `rates[]` から枚数を見積もります。両端末ともログイン後にサイト、プラン、金額、支払い方法を再確認します。
+- **外部中継**：設定のオフライン解析、複数プロファイルの切り替え、画像を生成しない接続テストに対応。契約照会が 404 の場合のみアカウント情報を照会します。接続先を制限し、リダイレクトを拒否。Shang ポイントと公式 Anlas を区別します。
+- **公開 API**：Shang にログインすれば画像生成先を変えずにキーを管理できます。キーごとに `daily_credit_limit` と `credit_limit` を個別に設定できます。一度限りの設定カードではキーを初期状態で隠し、手動でのみコピーします。
+- **Android 単体版**：`2.0.161`（`versionCode = 200161`）。平文保存をオフにすると保存済みの外部中継プロファイルと認証情報を削除します。ネイティブ側で接続先 IP を検証し、応答サイズを制限します。
+
+## English
+
+- **Quick top-ups.** Windows loads plans before sign-in with `GET /v1/products` and estimates image counts from `rates[]`, excluding V5 Medium. Both apps check the site, plan, price and payment method before resuming an order after sign-in.
+- **Third-party connections.** Parse configurations offline, switch profiles and run a read-only test. Query account data only if the subscription endpoint returns 404. Restrict connection destinations, reject redirects and distinguish Shang credits from official Anlas.
+- **Open API.** Signed-in Shang users can manage keys regardless of the active generation channel. Set `daily_credit_limit` and `credit_limit` independently per key. The one-time card masks the key by default and requires a manual copy.
+- **Standalone Android.** `2.0.161` (`versionCode = 200161`). Turning off plain-text storage clears persisted third-party profiles and credentials. The native bridge checks destination IP addresses and limits response sizes.
+
 # 2.0.160-public.1
 
 ## 简体中文

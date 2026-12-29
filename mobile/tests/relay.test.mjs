@@ -5,7 +5,8 @@ import {t as label} from '../web/i18n.js'
 import {generate, generationQuote, subscription, resumeRelayImages, augment, upscale} from '../web/novelai-client.js'
 import {
   DEFAULT_RELAY, getRelayConfig, saveRelayConfig, normalizeRelayUrl, paymentUrl, hasRelaySession, logoutRelay,
-  relay, lastRelayJob, setQuoteApproval, economyEstimates
+  relay, lastRelayJob, setQuoteApproval, economyEstimates, parseThirdPartyPaste,
+  saveThirdProfile, switchThirdProfile, deleteThirdProfile
 } from '../web/relay-client.js'
 
 const draft = {model:'nai-diffusion-4-5-full',prompt:'landscape',negative:'',characters:[],
@@ -41,7 +42,7 @@ function fixture(t, route) {
   })
   t.after(() => {
     logoutRelay()
-    saveRelayConfig({mode:'official',relayUrl:DEFAULT_RELAY,thirdUrl:'',thirdToken:'',poolMode:'economy'})
+    saveRelayConfig({mode:'official',relayUrl:DEFAULT_RELAY,thirdUrl:'',thirdToken:''})
     if (original) Object.defineProperty(globalThis,'localStorage',original)
     else delete globalThis.localStorage
     delete globalThis.FileReader
@@ -67,34 +68,94 @@ test('Relay: standalone client defaults to official without storage, isolated pr
   assert.equal(unavailable.unavailable,true)
   assert.equal(generationQuote(draft,unavailable).known,false)
   assert.equal((await generate('direct',draft))[0].size,png.length)
-  assert.deepEqual(calls.slice(1).map(c => c.url),[proxy + '/user/subscription',proxy + '/ai/generate-image'])
+  assert.deepEqual(calls.slice(1).map(c => c.url),[proxy + '/user/subscription',proxy + '/user/data',proxy + '/ai/generate-image'])
   assert.ok(calls.slice(1).every(c => c.headers.Authorization === 'Bearer proxyOnly'))
   saveRelayConfig({mode:'shang_relay',remember:true})
   assert.ok([...state.values()].every(text => !text.includes('proxyOnly')))
   saveRelayConfig({mode:'third_party',thirdUrl:site})
   await assert.rejects(subscription('direct'))
-  assert.equal(calls.length,3)
+  assert.equal(calls.length,4)
 })
 
-test('Relay: fresh mobile setup uses economy, upgrades retain explicit choices and independent credentials',async t => {
+test('Relay: use auto even after an upgrade, preserving the connection and its credentials',async t => {
   const {state,calls} = fixture(t,() => assert.fail('Unexpected startup request'))
   const fresh = await import('../web/relay-client.js?fresh')
   const {mode,poolMode,relayUrl} = fresh.getRelayConfig()
-  assert.deepEqual([mode,poolMode,relayUrl],['shang_relay','economy',DEFAULT_RELAY])
+  assert.deepEqual([mode,poolMode,relayUrl],['shang_relay','auto',DEFAULT_RELAY])
   assert.equal(fresh.getRelayConfig().relayRemember,true)
   const token = crypto.randomUUID(), key = crypto.randomUUID()
   state.set('nai',token)
   const legacy = await import('../web/relay-client.js?legacy')
   assert.equal(legacy.getRelayConfig().mode,'official')
   legacy.saveRelayConfig({mode:'third_party',thirdUrl:proxy,thirdToken:key,remember:true})
+  const saved = JSON.parse(state.get('shang.relay.v1'))
+  saved.config.poolMode = 'paid'
+  state.set('shang.relay.v1',JSON.stringify(saved))
   const restored = await import('../web/relay-client.js?restored')
   assert.equal(restored.getRelayConfig().mode,'third_party')
+  assert.equal(restored.getRelayConfig().poolMode,'auto')
   restored.saveRelayConfig({mode:'shang_relay',poolMode:'economy',remember:false})
   const activated = await import('../web/relay-client.js?activated')
   assert.equal(activated.getRelayConfig().mode,'shang_relay')
+  assert.equal(activated.getRelayConfig().poolMode,'auto')
   assert.equal(activated.getRelayConfig().relayRemember,false)
   assert.equal(activated.getRelayConfig().thirdToken,key)
   assert.equal(state.get('nai'),token)
+  assert.equal(calls.length,0)
+})
+
+test('Relay: restoring a blank URL hides the default host on network failure',async t => {
+  fixture(t,() => { throw new TypeError('offline') })
+  saveRelayConfig({mode:'shang_relay',relayUrl:site})
+  await assert.rejects(relay.products(),error => error.message.includes('relay.invalid'))
+  assert.equal(saveRelayConfig({relayUrl:'  '}).relayUrl,DEFAULT_RELAY)
+  await assert.rejects(relay.products(),error => error.message.includes('Shang 云端') &&
+    !error.message.includes(new URL(DEFAULT_RELAY).host))
+})
+
+test('Relay: paste splits only one pair, strips endpoints and repeated Bearer without sending', t => {
+  const {calls} = fixture(t,() => assert.fail('No network when pasting'))
+  const url = proxy + '/nai', token = crypto.randomUUID()
+  for (const text of [
+    JSON.stringify({nested:{base_url:url + '/ai/generate-image',api_key:token}}),
+    'export BASE_URL="' + url + '/"\nAPI_KEY=Bearer Bearer ' + token,
+    '服务器地址：' + url + '/user/subscription，密钥：' + token,
+    'Base URL: ' + url + ' / API Key: ' + token,
+    url + '\nBearer ' + token
+  ]) assert.deepEqual(parseThirdPartyPaste(text),{url,token})
+  assert.deepEqual(parseThirdPartyPaste('Bearer ' + token),{token,url:undefined})
+  assert.deepEqual(parseThirdPartyPaste(url),{url,token:undefined})
+  for (const text of [url + ' ' + site, 'token=a\nkey=b', '{"key":"a","key":"b"}',
+    'http://proxy.invalid',url + '?key=x','{"key":','']) assert.throws(() => parseThirdPartyPaste(text))
+  assert.equal(calls.length,0)
+})
+
+test('Relay: migrate legacy credentials, edit locally and purge every persisted profile on opt-out',async t => {
+  const {state,calls} = fixture(t,() => assert.fail('Local operations only'))
+  const key = 'shang.relay.v1', token = crypto.randomUUID(), other = crypto.randomUUID()
+  state.set(key,JSON.stringify({config:{mode:'third_party',thirdUrl:proxy,thirdToken:token,
+    thirdRemember:true,obsolete:other}}))
+  const client = await import('../web/relay-client.js?profiles')
+  const first = client.getRelayConfig().thirdActiveId
+  assert.ok(first && !state.get(key).includes(other))
+  client.saveThirdProfile({name:'Two',url:site,token:other},true)
+  const second = client.getRelayConfig().thirdActiveId
+  client.switchThirdProfile(first)
+  assert.equal(client.getRelayConfig().thirdToken,token)
+  assert.throws(() => client.deleteThirdProfile(first))
+  client.saveThirdProfile({id:second,name:'New',url:site,token:other},true)
+  assert.equal(client.getRelayConfig().thirdProfiles.length,2)
+  client.saveRelayConfig({remember:false})
+  client.saveRelayConfig({mode:'official'})
+  for (const literal of [token,other,site,proxy,'thirdProfiles','thirdToken','thirdActiveId']) {
+    assert.ok(!state.get(key).includes(literal),literal)
+  }
+  client.switchThirdProfile(first)
+  assert.equal(client.getRelayConfig().thirdToken,token)
+  client.deleteThirdProfile(second)
+  assert.equal(client.getRelayConfig().thirdProfiles.length,1)
+  const restart = await import('../web/relay-client.js?forgotten')
+  assert.equal(restart.getRelayConfig().thirdProfiles.length,0)
   assert.equal(calls.length,0)
 })
 
@@ -174,14 +235,14 @@ test('Relay: OTP/registration, 401 rotation, account, payment proof, redemption,
   assert.equal((await relay.redeem('valid')).balance,80)
   await assert.rejects(relay.redeem('spent'),e => e.status === 409 && /兑换码/.test(e.message) && !/rotated/.test(e.message))
   await relay.keys()
-  const {key} = await relay.createKey('mobile',undefined,5000)
+  const {key} = await relay.createKey('mobile',undefined,5000,240)
   await relay.revokeKey('key_3')
   assert.deepEqual(calls.slice(7).map(c => [c.method,c.path.slice(4),c.body]),[
     ['GET','products',undefined],['POST','payments/orders',{sku:'pack_std_10',channel:'manual'}],
     ['GET','payments/orders',undefined],['POST','payments/orders/ord_1/proof',{proof_note:'demo',proof_ref:'receipt'}],
     ['POST','payments/orders',{sku:'pack_std_10',channel:'epay'}],['POST','payments/orders',{sku:'pack_std_10',channel:'afdian'}],
     ['POST','cdk/redeem',{code:'valid'}],
-    ['POST','cdk/redeem',{code:'spent'}],['GET','api-keys',undefined],['POST','api-keys',{name:'mobile',credit_limit:5000}],
+    ['POST','cdk/redeem',{code:'spent'}],['GET','api-keys',undefined],['POST','api-keys',{name:'mobile',credit_limit:5000,daily_credit_limit:240}],
     ['POST','api-keys/key_3/revoke',{}]
   ])
   assert.equal(calls[7].headers.Authorization,undefined)
@@ -428,7 +489,7 @@ test('Relay: reference and base PNG deduplication, quote caps, raw upload, resul
   assert.equal(put.path,'/v1/assets/asset_1')
   assert.deepEqual(Buffer.from(put.body),png)
   const submission = calls.find(c => c.path === '/v1/jobs').body
-  assert.equal(submission.pool_mode,'paid')
+  assert.equal(submission.pool_mode,'auto')
   assert.equal(submission.max_approved_credits,90)
   assert.equal(submission.parameters.ref_count,2)
   assert.deepEqual(submission.asset_ids,['asset_1'])
@@ -453,6 +514,11 @@ test('Relay: reference and base PNG deduplication, quote caps, raw upload, resul
   assert.equal(infill.model,draft.model)
   assert.equal(infill.upstream_payload.model,draft.model + '-inpainting')
   assert.deepEqual(infill.upstream_payload.parameters.mask,{$asset:'asset_1'})
+  for (const path of ['/v1/jobs/quote','/v1/jobs']) {
+    const requests = calls.filter(c => c.path === path).map(c => c.body)
+    assert.deepEqual(requests.map(r => r.operation),['img2img','director','upscale','infill'])
+    assert.ok(requests.every(r => r.pool_mode === 'auto'))
+  }
   setQuoteApproval(async () => false)
   await assert.rejects(generate('direct',job),{name:'AbortError'})
   assert.equal(calls.at(-1).path,'/v1/jobs/quote')
@@ -477,6 +543,10 @@ test('Relay: polling abort preserves job; resume checks integrity without a new 
   const controller = new AbortController()
   const task = generate('',draft,controller.signal)
   await queued.promise
+  for (const path of ['/v1/jobs/quote','/v1/jobs']) {
+    const {operation,pool_mode} = calls.find(c => c.path === path).body
+    assert.deepEqual([operation,pool_mode],['generate','auto'])
+  }
   await new Promise(resolve => setImmediate(resolve))
   controller.abort()
   await assert.rejects(task,{name:'AbortError'})

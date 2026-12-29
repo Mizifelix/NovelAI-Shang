@@ -108,7 +108,7 @@
             <label class="ai-source-label" for="aiProvider">平台</label>
             <div class="ai-source-row"><select id="aiProvider" aria-label="选择 AI 连接"><option value="chatgpt">ChatGPT · 订阅</option></select></div>
             <div id="apiModelControls" class="api-model-controls" hidden>
-              <div class="api-model-row"><label class="ai-model-select"><span>模型</span><select id="apiModelPicker" aria-label="选择 API 模型"><option value="">选择模型…</option></select></label><button id="apiRefreshModels" type="button" class="quiet" title="从当前 API 地址刷新模型列表；中转站可选自动协议或 OpenAI 兼容" aria-label="刷新模型列表">刷新</button></div>
+              <div class="api-model-row"><label class="ai-model-select"><span>模型</span><select id="apiModelPicker" aria-label="选择 API 模型"><option value="">选择模型…</option></select></label><button id="apiRefreshModels" type="button" class="quiet" title="从当前 API 地址刷新模型列表；自定义服务可选自动协议或 OpenAI 兼容" aria-label="刷新模型列表">刷新</button></div>
             </div>
             <div id="chatModelControls" class="chat-model-controls" hidden>
               <label class="chat-model-select ai-model-select"><span>模型</span><select id="chatModel" aria-label="ChatGPT 模型" disabled><option value="">请先登录 ChatGPT</option></select></label>
@@ -803,9 +803,9 @@
     <div class="modal-heading"><h2 id="relayTitle">连接 NovelAI</h2><span id="relayCurrent" class="subtle"></span><button class="close" data-close="accountDialog" aria-label="关闭">×</button></div>
     <fieldset id="relayControls">
       <div id="relayChannels" class="segmented" role="group" aria-label="生图通道" hidden>
-        <button data-channel="official" aria-controls="relayOfficial" aria-pressed="true">官方直连</button>
-        <button data-channel="third_party" aria-controls="relayThird" aria-pressed="false">第三方中转</button>
-        <button data-channel="shang_relay" aria-controls="relayShang" aria-pressed="false">尚中转站</button>
+        <button data-channel="official" aria-controls="relayOfficial" aria-pressed="true">官方账号</button>
+        <button data-channel="third_party" aria-controls="relayThird" aria-pressed="false">自定义服务</button>
+        <button data-channel="shang_relay" aria-controls="relayShang" aria-pressed="false">Shang 云端</button>
       </div>
       <section id="relayOfficial" class="relay-stack">
         <p id="accountStartHint">这是生图账号。打开账号页获取 NovelAI 的长期令牌，粘贴到下方再保存。不要填登录密码或 AI 助手的密钥。</p>
@@ -813,18 +813,119 @@
         <div class="modal-actions"><button id="tokenPage" class="quiet">打开账号页 ↗</button><button id="connectBtn" class="primary">保存并连接</button></div>
       </section>
       <section id="relayThird" class="relay-stack" hidden>
-        <label>兼容中转地址<input id="relayThirdURL" type="url" placeholder="https://example.com/nai" spellcheck="false" autocomplete="off"></label>
-        <label>API Key<input type="password" id="relayThirdKey" placeholder="粘贴中转密钥" autocomplete="off"></label>
-        <div class="relay-row"><small>仅向此地址发送中转密钥、提示词与生图素材。</small><button class="primary" data-relay="third_party">测通并保存</button></div>
+        <div class="relay-row">
+          <label>自定义服务档案<select id="relayThirdProfiles"></select></label>
+          <button class="quiet" data-relay="third_activate">启用档案</button>
+          <button class="text-btn" data-relay="third_delete">删除</button>
+        </div>
+        <div class="relay-card relay-stack">
+          <label>✨ 粘贴网址、Key 或整段配置自动拆包
+            <textarea id="relayThirdPaste" rows="3" autocomplete="off" spellcheck="false" placeholder="BASE_URL=…&#10;API_KEY=…"></textarea>
+          </label>
+          <div class="relay-row"><small>仅在本机解析，不会发出请求。</small><button type="button" id="relayUnpack" class="accent-btn">解析并填入</button></div>
+        </div>
+        <label>档案名称<input id="relayThirdName" maxlength="60" placeholder="例如：我的工作站" autocomplete="off"></label>
+        <label>兼容服务地址<input id="relayThirdURL" type="url" placeholder="https://example.com/nai" spellcheck="false" autocomplete="off"></label>
+        <label>API Key<input type="password" id="relayThirdKey" placeholder="粘贴服务密钥" autocomplete="off"></label>
+        <small>测通只查询订阅或账号信息，不会生图。请确认可信后再发送密钥。</small>
+        <div class="relay-row">
+          <button class="accent-btn" data-relay="third_test">一键测通 · 0 生图</button>
+          <button class="primary" data-relay="third_save">保存并启用</button>
+        </div>
+        <div id="relayThirdResult" role="status" class="subtle"></div>
       </section>
       <section id="relayShang" class="relay-stack" hidden>
-        <div class="relay-row relay-server">
-          <label>服务器地址<input id="relayBaseURL" type="url" value="https://nai.shangworlds.com" autocomplete="off" spellcheck="false"></label>
-          <button type="button" id="relayResetDefault" class="quiet" aria-controls="relayBaseURL" title="恢复至 https://nai.shangworlds.com，切换站点需要重新登录">恢复默认</button>
+        <div class="relay-row">
+          <strong id="relayHost">🔒 Shang 云端（默认）</strong>
+          <button type="button" id="relayEditServer" class="text-btn" aria-controls="relayServer" aria-expanded="false">修改地址</button>
         </div>
-        <div class="segmented" role="group" aria-label="生图轨道">
-          <button data-pool="economy" aria-pressed="true">经济池省点</button>
-          <button data-pool="paid" aria-pressed="false">付费池高配</button>
+        <div id="relayServer" class="relay-row relay-server" hidden>
+          <label>服务器地址<input id="relayBaseURL" type="url" placeholder="留空使用 Shang 云端，或输入 HTTPS 地址" autocomplete="off" spellcheck="false"></label>
+          <button type="button" id="relayResetDefault" class="quiet" aria-controls="relayBaseURL" title="恢复默认线路，切换站点需要重新登录">恢复默认</button>
+        </div>
+        <div class="segmented" role="group" hidden>
+          <button data-pool="economy" hidden disabled></button>
+          <button data-pool="paid" hidden disabled></button>
+        </div>
+        <div id="relayMember" class="relay-stack" hidden>
+          <div class="relay-row"><strong id="relayWho" translate="no"></strong><button class="quiet" data-relay="logout">退出登录</button><button class="primary" data-relay="shang_relay">应用通道</button></div>
+          <div id="relayWallet" class="relay-stack" hidden>
+            <div class="relay-card relay-row relay-summary">
+              <div><small>生图可用总积分</small><strong id="relayBalance">—</strong><small data-membership hidden></small></div>
+              <div><small>内置 AI 写词可用充值本金</small><strong id="relayAiPrincipal">—</strong><small>不含赠点</small></div>
+              <div><small>今日剩余 / 每日限额</small><strong id="relayDaily">—</strong></div>
+              <button data-relay="balance" class="quiet">刷新余额</button>
+            </div>
+            <button id="relayResume" data-relay="resume" class="accent-btn" hidden>续领上次任务结果</button>
+          </div>
+          <details id="relayAccess" hidden>
+            <summary>🔑 开放 API · 给其他软件 / 第三方工具使用</summary>
+            <div class="relay-stack">
+              <small>仅支持已验证的 NovelAI 图像接口子集。请求头使用 Authorization: Bearer &lt;API Key&gt;，费用从当前尚账号扣除。</small>
+              <div class="relay-row"><input id="relayEndpoint" aria-label="兼容地址" placeholder="Shang 云端" readonly><button data-copy="relayEndpoint">复制地址</button></div>
+              <label>名称<input id="relayKeyName" value="SillyTavern / ComfyUI" maxlength="100" autocomplete="off"></label>
+              <div class="relay-pair">
+                <label>每日积分上限 · 0 不限<input id="relayKeyDailyLimit" type="number" value="0" min="0" step="1"></label>
+                <label>累计积分上限 · 0 不限<input id="relayKeyLimit" type="number" value="100" min="0" step="1"></label>
+              </div>
+              <button data-relay="create_key" class="primary">创建 API Key</button>
+              <div id="relayCreated" class="relay-card" style="flex-wrap:wrap" hidden>
+                <label style="flex-basis:100%">一次性配置 · 关闭后无法再次查看<input id="relayNewKey" type="password" readonly autocomplete="off" spellcheck="false"></label>
+                <button type="button" id="relayShowKey">显示密钥</button>
+                <button data-copy="relayNewKey">复制密钥</button>
+                <button type="button" id="relayCopyConfig" class="accent-btn">复制整段配置</button>
+                <button type="button" id="relayHideConfig" class="text-btn">关闭</button>
+              </div>
+              <div class="relay-row"><strong>我的密钥</strong><button data-relay="keys" class="text-btn">刷新列表</button></div>
+              <div id="relayKeys" class="relay-list"></div>
+            </div>
+          </details>
+        </div>
+        <details id="relayRecharge" open>
+          <summary>快捷充值 · 订单与 CDK 兑换</summary>
+          <div class="relay-stack">
+            <div id="relayRedeemRow" class="relay-row" hidden><input id="relayCDK" aria-label="CDK 兑换码" placeholder="输入 CDK 兑换码" autocomplete="off" spellcheck="false"><button data-relay="redeem" class="accent-btn">兑换积分</button></div>
+            <div class="relay-row">
+              <strong id="relayCatalogStatus" role="status">充值套餐</strong>
+              <button class="text-btn" data-relay="open_pricing">计费说明 ↗</button>
+              <button class="text-btn" data-relay="products">刷新套餐</button>
+            </div>
+            <div id="relayProductGrid" role="group" aria-label="选择充值套餐"></div>
+            <small>按标准小图优惠价、无精准参考估算，实际张数随生图参数而变。</small>
+            <select id="relayProducts" aria-label="选择充值套餐" hidden></select>
+            <select id="relayProductSelect" aria-label="已选充值套餐"></select>
+            <button data-relay="order" data-channel-type="afdian" disabled>爱发电支付 ↗</button>
+            <div class="relay-pair">
+              <button data-relay="order" data-channel-type="manual">人工收款码</button>
+              <button data-relay="order" data-channel-type="epay">易支付 ↗</button>
+            </div>
+            <div id="relayOrder" class="relay-card relay-stack" hidden>
+              <strong id="relayWaiting" role="status" hidden>等待到账</strong>
+              <strong id="relayOrderInfo"></strong>
+              <button class="accent-btn" hidden data-relay="check_order">🔄 检测支付到账</button>
+              <button id="relayPay" data-relay="open_payment" hidden>打开支付页 ↗</button>
+              <button class="text-btn" data-relay="orders">刷新订单</button>
+              <div id="relayProof" class="relay-stack" hidden>
+                <img id="relayQR" alt="人工收款码" hidden>
+                <p id="relayPayNote"></p>
+                <label>交易单号或凭证链接<input id="relayProofRef" maxlength="128" autocomplete="off" spellcheck="false"></label>
+                <label>付款备注<input id="relayProofNote" maxlength="1000" autocomplete="off" placeholder="付款人、时间等"></label>
+                <button class="primary" data-relay="proof">提交付款凭证</button>
+              </div>
+            </div>
+            <div id="relaySuccess" class="relay-card relay-stack" hidden>
+              <strong id="relaySuccessTitle" role="status"></strong>
+              <div>
+                <button id="relayStartDrawing" type="button" class="primary">开始生图</button>
+                <button id="relayEnableDeepSeek" type="button" class="quiet" hidden>✨ 一键启用内置 DeepSeek 写词</button>
+              </div>
+            </div>
+            <div id="relayOrderHeading" class="relay-row" hidden><strong>我的订单</strong><button class="text-btn" data-relay="orders">刷新订单与余额</button></div>
+            <div id="relayOrders" class="relay-list" hidden></div>
+          </div>
+        </details>
+        <div id="relayPending" class="relay-card relay-row" hidden>
+          <strong id="relayPendingText" role="status"></strong><button type="button" id="relayCancelTopup" class="text-btn">取消选择</button>
         </div>
         <div id="relayAuth" class="relay-stack">
           <div class="relay-row"><strong id="relayAuthTitle">账号登录</strong><button class="text-btn" id="relaySwitchAuth">QQ · Gmail 邮箱注册</button></div>
@@ -841,78 +942,6 @@
         <div id="relaySecret" class="relay-card" hidden>
           <label>初始密码 · 仅显示一次，请保存<input id="relayInitialPassword" readonly autocomplete="off" spellcheck="false"></label>
           <button data-copy="relayInitialPassword">复制密码</button>
-        </div>
-        <div id="relayMember" class="relay-stack" hidden>
-          <div class="relay-row"><strong id="relayWho" translate="no"></strong><button class="quiet" data-relay="logout">退出登录</button><button class="primary" data-relay="shang_relay">应用通道与轨道</button></div>
-          <div id="relayWallet" class="relay-stack" hidden>
-            <div class="relay-card relay-row relay-summary">
-              <div><small>生图可用总积分</small><strong id="relayBalance">—</strong><small data-membership hidden></small></div>
-              <div><small>内置 AI 写词可用充值本金</small><strong id="relayAiPrincipal">—</strong><small>不含赠点</small></div>
-              <div><small>今日剩余 / 每日限额</small><strong id="relayDaily">—</strong></div>
-              <button data-relay="balance" class="quiet">刷新余额</button>
-            </div>
-            <button id="relayResume" data-relay="resume" class="accent-btn" hidden>续领上次任务结果</button>
-          </div>
-            <details id="relayRecharge">
-              <summary>自助充值 · 订单与 CDK 兑换</summary>
-              <div class="relay-stack">
-                <div class="relay-row"><input id="relayCDK" aria-label="CDK 兑换码" placeholder="输入 CDK 兑换码" autocomplete="off" spellcheck="false"><button data-relay="redeem" class="accent-btn">兑换积分</button></div>
-                <div class="relay-row">
-                  <strong>充值套餐</strong>
-                  <button class="text-btn" data-relay="open_pricing">计费说明 ↗</button>
-                  <button class="text-btn" data-relay="products">刷新套餐</button>
-                </div>
-                <div id="relayProductGrid" role="group" aria-label="选择充值套餐"></div>
-                <small>省点基础估算 · 按本金与赠点合计计算，实际张数随生图参数而变。</small>
-                <select id="relayProducts" aria-label="选择充值套餐" hidden></select>
-                <select id="relayProductSelect" aria-label="已选充值套餐"></select>
-                <button data-relay="order" data-channel-type="afdian" disabled>爱发电支付 ↗</button>
-                <div class="relay-pair">
-                  <button data-relay="order" data-channel-type="manual">人工收款码</button>
-                  <button data-relay="order" data-channel-type="epay">易支付 ↗</button>
-                </div>
-                <div id="relayOrder" class="relay-card relay-stack" hidden>
-                  <strong id="relayWaiting" role="status" hidden>等待到账</strong>
-                  <strong id="relayOrderInfo"></strong>
-                  <button class="accent-btn" hidden data-relay="check_order">🔄 检测支付到账</button>
-                  <button id="relayPay" data-relay="open_payment" hidden>打开支付页 ↗</button>
-                  <button class="text-btn" data-relay="orders">刷新订单</button>
-                  <div id="relayProof" class="relay-stack" hidden>
-                    <img id="relayQR" alt="人工收款码" hidden>
-                    <p id="relayPayNote"></p>
-                    <label>交易单号或凭证链接<input id="relayProofRef" maxlength="128" autocomplete="off" spellcheck="false"></label>
-                    <label>付款备注<input id="relayProofNote" maxlength="1000" autocomplete="off" placeholder="付款人、时间等"></label>
-                    <button class="primary" data-relay="proof">提交付款凭证</button>
-                  </div>
-                </div>
-                <div id="relaySuccess" class="relay-card relay-stack" hidden>
-                  <strong id="relaySuccessTitle" role="status"></strong>
-                  <div>
-                    <button id="relayStartDrawing" type="button" class="primary">开始生图</button>
-                    <button id="relayEnableDeepSeek" type="button" class="quiet" hidden>✨ 一键启用内置 DeepSeek 写词</button>
-                  </div>
-                </div>
-                <div class="relay-row"><strong>我的订单</strong><button class="text-btn" data-relay="orders">刷新订单与余额</button></div>
-                <div id="relayOrders" class="relay-list"></div>
-              </div>
-            </details>
-            <details id="relayAccess">
-              <summary>个人 API Key · 酒馆 / ComfyUI</summary>
-              <div class="relay-stack">
-                <div class="relay-row"><input id="relayEndpoint" aria-label="下游接入地址" readonly value="https://nai.shangworlds.com/nai"><button data-copy="relayEndpoint">复制地址</button></div>
-                <div class="relay-pair">
-                  <label>名称<input id="relayKeyName" value="SillyTavern / ComfyUI" maxlength="100" autocomplete="off"></label>
-                  <label>积分上限 · 0 不限<input id="relayKeyLimit" type="number" value="100" min="0" step="1"></label>
-                </div>
-                <button data-relay="create_key" class="primary">创建并复制 API Key</button>
-                <div id="relayCreated" class="relay-card" hidden>
-                  <label>仅显示一次，请妥善保管<input id="relayNewKey" type="password" readonly autocomplete="off" placeholder="个人 API Key"></label>
-                  <button data-copy="relayNewKey">再次复制</button>
-                </div>
-                <div class="relay-row"><strong>我的密钥</strong><button data-relay="keys" class="text-btn">刷新列表</button></div>
-                <div id="relayKeys" class="relay-list"></div>
-              </div>
-            </details>
         </div>
       </section>
       <div id="relayCloud" hidden>
@@ -987,7 +1016,7 @@
 <label>平台<select id="aiConfigProvider"></select></label>
 <label>连接名称<input id="aiConfigName" maxlength="80" required></label>
 </div>
-<label>API 地址 · Base URL<input id="aiConfigURL" spellcheck="false" placeholder="https://你的中转站/v1（勿填控制台）" required></label>
+<label>API 地址 · Base URL<input id="aiConfigURL" spellcheck="false" placeholder="https://example.com/v1（勿填控制台）" required></label>
 <small id="aiConfigURLHint" hidden>请替换 &lt;resource&gt; 和 &lt;deployment&gt;，或使用 /openai/v1 地址。可在末尾指定 ?api-version=2024-10-21。</small>
 <div class="ai-config-key"><label>API Key<input id="aiConfigKey" type="password" autocomplete="off" spellcheck="false" placeholder="在本机加密保存"></label>
 <button id="aiConfigKeyToggle" type="button" class="quiet" aria-pressed="false" title="仅显示本次输入的 Key">👁 显示</button></div>

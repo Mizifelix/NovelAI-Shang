@@ -65,7 +65,7 @@ PRESETS = {
     'ollama': dict(label='本地 Ollama', base_url='http://127.0.0.1:11434/v1', protocol='openai_chat'),
     'lmstudio': dict(label='本地 LM Studio', base_url='http://127.0.0.1:1234/v1', protocol='openai_chat'),
     'azure': dict(label='Azure OpenAI', base_url='https://<resource>.openai.azure.com/openai/deployments/<deployment>', protocol='azure_openai'),
-    'responses': dict(label='自动协议 · 中转站', base_url='', protocol='auto'),
+    'responses': dict(label='自动协议 · 自定义服务', base_url='', protocol='auto'),
     'compatible': dict(label='OpenAI 兼容自定义', base_url='', protocol='openai_chat'),
 }
 
@@ -259,6 +259,24 @@ def is_heju_auto(profile):
     return profile['provider']=='responses' and urllib.parse.urlsplit(profile['base_url']).hostname in (
         'www.hejuapi.com','hejuapi.com','hk.hejuapi.com','origin.hejuapi.com')
 
+
+def _profile_display_name(profile):
+    name = profile['name']
+    if profile.get('provider') != 'responses':
+        return name
+    # Update only the old generated labels, preserving user names and encrypted profiles.
+    if name in ('合聚 API · Responses', '自动协议 · 中转站 / 合聚 API', '自动协议 · 中转站'):
+        return PRESETS['responses']['label']
+    host = urllib.parse.urlsplit(profile['base_url']).netloc
+    return {
+        'Auto-detect · Proxy': 'Auto-detect · Custom Endpoint',
+        '自動判定 · 中継サービス': '自動判定 · カスタム接続',
+        '中转站 · ' + host: '自定义服务 · ' + host,
+        'Relay · ' + host: 'Custom Endpoint · ' + host,
+        '中継サービス · ' + host: 'カスタム接続 · ' + host,
+    }.get(name, name)
+
+
 # Keep the public import used by existing integrations.
 model_request_profile = resolve_auto_profile
 
@@ -450,7 +468,7 @@ def validate_url(value, *, azure=False):
     path = urllib.parse.unquote(parts.path).lower()
     if (parts.hostname in ('console.anthropic.com', 'platform.openai.com')
             or re.search(r'/(?:console|dashboard|playground|settings)(?:/|$)', path)):
-        raise ValueError('这是控制台页面，不是 API 地址；请填写服务商提供的 /v1 接口基础地址（如 https://你的中转站/v1）')
+        raise ValueError('这是控制台页面，不是 API 地址；请填写服务商提供的 /v1 接口基础地址（如 https://example.com/v1）')
     local = parts.hostname in ('localhost', '127.0.0.1', '::1')
     if (not parts.hostname or (parts.scheme != 'https' and not (parts.scheme == 'http' and local))
             or parts.username is not None or port == 0 or '%' in parts.netloc
@@ -1223,7 +1241,7 @@ class AIProviders:
             return {'active':self.store.get('ai_active','chatgpt'), 'presets':PRESETS,
                     'profiles':[{k:v for k,v in p.items() if k not in ('key', 'extra_headers')}
                                 | {'has_key':bool(p['key']), 'has_extra_headers':bool(p.get('extra_headers')),
-                                   'name':PRESETS['responses']['label'] if (p.get('provider')=='responses' and p['name'] in ('合聚 API · Responses', '自动协议 · 中转站 / 合聚 API')) else p['name']}
+                                   'name':_profile_display_name(p)}
                                 for p in self.config['profiles']]}
 
     def _workspace_accounts(self):
@@ -1657,7 +1675,7 @@ class AIProviders:
             profile=dict(self._profile(pid))
         models=self._fetch_models(profile)
         if any(secret in m['id'] or secret in str(m['name']) for secret in _credentials(profile) for m in models):
-            raise ValueError('模型列表包含敏感信息，已停止展示，请检查中转站响应')
+            raise ValueError('模型列表包含敏感信息，已停止展示，请检查自定义服务响应')
         with self.lock:
             current=self._profile(pid)
             if any(current.get(k)!=profile.get(k) for k in CONNECTION_FIELDS):
@@ -1723,7 +1741,7 @@ class AIProviders:
                 400: '请检查 Gemini API Key、服务地区和 API 地址。' if google else '请求无效，请核对 API 地址和 Key。',
                 401: '鉴权失败，请核对 Key 是否正确、过期或与平台不匹配。',
                 403: '访问被拒，请检查 Key 权限、Workspace ID、IP 白名单及代理的 CORS 策略。',
-                404: '找不到 /models，请核对 /v1 和中转站代理路径，勿填控制台网址。',
+                404: '找不到 /models，请核对 /v1 和自定义服务路径，勿填控制台网址。',
                 405: '当前路径不支持 GET /models，请检查代理路由与协议。',
                 407: '代理要求身份验证，请检查系统代理设置。',
                 429: '请求受限，请稍后重试或检查服务商的限流设置。'

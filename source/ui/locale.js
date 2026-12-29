@@ -51,9 +51,9 @@ const DeskI18n = (() => {
   const nestedStatus = new Set([
     '预计 {0} 点/张 · {1} 点/{2} 张 · {3}', '任务 {0} · 已保存 {1} 张 · {2}',
     '{0} 个生成请求出错：{1}', '1 个生成请求出错：{0}',
-    '未退出：{0}。请稍后重试，已提交的中转任务可在账号面板续领。',
+    '未退出：{0}。请稍后重试，已提交的云端任务可在账号面板续领。',
     '内置 AI 价格刷新失败：{0}', '顶栏余额刷新失败：{0}', '内置 AI 回复未填入：{0}',
-    '内置 AI 暂不可用，请切换自有 API：{0}', '无法读取省点费率：{0}',
+    '内置 AI 暂不可用，请切换自有 API：{0}', '无法读取省点费率：{0}', '套餐加载失败：{0}',
     '已入库，刷新失败：{0}', '图片已生成；归档状态更新失败：{0}',
     '漫画正文尚未保存：{0}', '漫画正文尚未保存，未关闭：{0}', '漫画本切换未完成：{0}'
   ]);
@@ -96,7 +96,7 @@ const DeskI18n = (() => {
     if (retry) return format(retry[1]) + ' ' + translate(original.slice(retry[1].length));
     const resume = /；(请在账号面板(?:重试保存|继续领取)，无需重新付费生成)$/.exec(original);
     if (resume) return translate(original.slice(0, resume.index)) + ' ' + format(resume[1]);
-    const relayCode = /（(\d{3} [A-Z0-9_]+)）$/.exec(original);
+    const relayCode = /（(\d{3} [A-Z0-9_]+|HTTP \d{3})）$/.exec(original);
     if (relayCode) return translate(original.slice(0, relayCode.index)) + ' (' + relayCode[1] + ')';
     if (original.startsWith('＋ 连接 ') && !messages.has(original)) {
       return format('＋ 连接 {0}').replace('{0}', format(original.slice(5)));

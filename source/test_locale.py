@@ -1,4 +1,5 @@
 """Public UI catalogues: complete guide text and matching interpolation slots."""
+from html import unescape
 import json
 from pathlib import Path
 import re
@@ -34,7 +35,7 @@ class LocaleTests(unittest.TestCase):
         self.assertEqual(len(PRESETS), 21)
         labels = [p['label'] for p in PRESETS.values() if re.search('[一-鿿]', p['label'])]
         for key in labels + [
-            '快速预设', '国际官方', '国内主流', '本地与中转', '高级设置 · 协议与自定义请求头',
+            '快速预设', '国际官方', '国内主流', '本地与自定义服务', '高级设置 · 协议与自定义请求头',
             '请求协议', '自动识别', '自定义请求头 · JSON 对象', '本机服务无鉴权时可留空',
             '自定义请求头名称不能重复', '已保存请求头。留空保留，填写 {} 清空。',
             '按平台或使用记录筛选', '★ 收藏', '最近', '未拉取 / 空平台 ({0})',
@@ -186,3 +187,72 @@ class LocaleTests(unittest.TestCase):
                 en, ja = self.messages[key]
                 self.assertNotRegex(en, r'[一-鿿]')
                 self.assertNotEqual(ja, key)
+
+    def test_relay_catalogue(self):
+        self.assertEqual(self.messages['Shang 云端'], ['Shang Cloud', 'Shang クラウド'])
+        self.assertEqual(self.messages['自定义服务'], ['Custom Endpoint', 'カスタム接続'])
+        self.assertEqual(self.messages['官方账号'], ['Official Account', '公式アカウント'])
+        self.assertEqual(self.messages['🔒 Shang 云端（默认）'], ['🔒 Shang Cloud (Default)', '🔒 Shang クラウド（デフォルト）'])
+        dialog = (UI / 'index.html').read_text('utf-8').split('id="accountDialog"')[1].split('</dialog>')[0]
+        labels = re.findall(r'>([^<>]*[一-鿿][^<>]*)<', dialog)
+        labels += re.findall(r'(?:title|aria-label|placeholder|alt)="([^"]*[一-鿿][^"]*)"', dialog)
+        relay = (UI / 'app.js').read_text('utf-8').split('function thirdBaseURL')[1].split('function bindV2EditorFocus')[0]
+        labels += re.findall(r"(?:throw Error\(|return |notice\(|DeskI18n.translate\()'([^'\n]*[一-鿿][^'\n]*)'[;),]", relay)
+        backend = (UI.parent / 'relay_client.py').read_text('utf-8')
+        probe = backend.split('def _third_probe(')[1].split('def _subscription(')[0]
+        labels += re.findall(r"'([^'\n]*[一-鿿][^'\n]*)'", probe)
+        labels += re.findall(r"'(?:MAIL_FAILED|RESEND_NOT_CONFIGURED)': '([^']+)'", backend)
+        labels += [
+            '＋ 新建档案', '仍然保存', '地址已更改，请重新输入密钥', '上次检测：{0}', '正在验证查询接口…',
+            'JSON 格式有误，请检查后重试', '未提供查询接口，无法验证密钥。如需继续，请选择「仍然保存」',
+            '自定义服务地址必须指向公网，不能使用本机、内网或保留地址', '生图通道或档案已变化，请重新确认',
+            '生图通道已切换，请重新刷新余额', '自定义服务 · 尚积分，实际费用以服务商结算为准',
+            '收起地址', '会员套餐', '正在加载套餐…', '套餐或渠道已变化，请重新选择', '暂时无法读取费率，仍可购买',
+            '隐藏密钥', '每日和累计积分上限必须是非负整数，0 表示不限', '已创建密钥，请手动复制并妥善保存。',
+        ]
+        for key in {unescape(text.strip()) for text in labels}:
+            with self.subTest(source=key):
+                en, ja = self.messages[key]
+                self.assertNotRegex(en, r'[一-鿿]')
+                self.assertNotEqual(ja, key)
+
+    def test_relay_dynamic_messages(self):
+        # Exercise the actual pattern precedence and nested errors, not just catalogue entries.
+        samples = [
+            'Shang 云端 · 积分计费', 'Shang 云端 · 15 积分', '当前 · 官方账号', '当前 · 自定义服务',
+            'Shang 云端 · host.example', '已连接 · Shang 云端', '已退出 Shang 云端',
+            '优惠额度已用完，请稍后重试或重新确认报价（409 ECONOMY_POOL_EXHAUSTED）',
+            '已选 Starter · ¥9.00 · 爱发电。登录或注册成功后将自动创建订单。',
+            '已选 Starter · ¥9.00 · 易支付。登录或注册成功后将自动创建订单。',
+            '已选 Starter · ¥9.00 · 人工。登录或注册成功后将自动创建订单。',
+            '套餐加载失败：服务请求失败（503 SERVER_ERROR）',
+            'API Key 无效，请检查密钥（HTTP 401）', '自定义服务未提供查询接口，无法验证密钥（HTTP 404）',
+            'V4.5 约 1,200 张 · V5 约 360 张',
+            'Studio · 使用中', '🌐 自定义服务 · Studio · 余额待刷新', '当前 · 🌐 自定义服务 · Studio',
+            '已保存并启用 🌐 自定义服务 · Studio', '已启用 🌐 自定义服务 · Studio，可手动刷新余额。',
+            '🌐 自定义服务 · Studio · 431 尚积分', '🌐 自定义服务 · Studio · 尚积分余额未知',
+            '查询接口验证通过，未发起生图 · 431 尚积分', '余额 431 尚积分 · 以服务商结算为准',
+            '预计 30 点/张 · 60 点/2 张 · 自定义服务 · 尚积分，实际费用以服务商结算为准',
+            '每日上限 20 · 累计 5 / 不限', '每日上限 不限 · 累计 10 / 120',
+        ]
+        code = """
+        const MutationObserver = class { disconnect() {} observe() {} };
+        const Node = {TEXT_NODE: 3, ELEMENT_NODE: 1};
+        const document = {documentElement: {}, body: {}, getElementById: () => ({}), dispatchEvent() {}};
+        """ + (UI / 'locale.js').read_text('utf-8') + '\nDeskI18n.add(' + json.dumps(self.messages) + ');\n'
+        code += 'const samples = ' + json.dumps(samples) + """;
+        for (const lang of ['en', 'ja', 'zh-CN']) {
+          DeskI18n.init(lang);
+          console.log(JSON.stringify(samples.map(DeskI18n.translate)));
+        }
+        """
+        output = subprocess.run(['node', '-'], input=code, capture_output=True, encoding='utf-8', check=True)
+        english, japanese, chinese = map(json.loads, output.stdout.splitlines())
+        self.assertEqual(chinese, samples)
+        for source, en, ja in zip(samples, english, japanese, strict=True):
+            with self.subTest(source=source):
+                self.assertNotRegex(en, r'[一-鿿]')
+                self.assertNotEqual(ja, source)
+                for name in re.findall(r'Studio|Starter|SERVER_ERROR|HTTP|\d+', source):
+                    self.assertIn(name, en)
+                    self.assertIn(name, ja)

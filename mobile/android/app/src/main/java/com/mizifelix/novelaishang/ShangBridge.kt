@@ -1,6 +1,7 @@
 package com.mizifelix.novelaishang
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.system.ErrnoException
+import android.system.Os
 import android.system.OsConstants
 import android.util.Base64
 import android.view.HapticFeedbackConstants
@@ -37,6 +39,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.EOFException
 import java.io.File
@@ -72,6 +75,48 @@ private object MobileDns : Dns {
         Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
 }
 
+private const val PROBE_LIMIT = 256L * 1024
+private const val IMAGE_LIMIT = 32L * 1024 * 1024
+
+private fun isPublicAddress(ip: InetAddress): Boolean {
+    if (ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isSiteLocalAddress ||
+        ip.isLinkLocalAddress || ip.isMulticastAddress) return false
+    val (a, b, c, d) = ip.address.map { it.toInt() and 0xff }
+    if (ip is Inet4Address) {
+        // Shared, protocol, documentation, deprecated 6to4, benchmarking and reserved ranges.
+        return !(a == 0 || a >= 224 || a == 100 && b in 64..127 ||
+            a == 192 && (b == 0 && (c == 0 || c == 2) || b == 88 && c == 99) ||
+            a == 198 && (b in 18..19 || b == 51 && c == 100) ||
+            a == 203 && b == 0 && c == 113)
+    }
+    // Global unicast only; exclude protocol assignments, documentation and transition networks.
+    val prefix = (a shl 8) or b
+    return prefix in 0x2000..0x3fff && prefix != 0x2002 && prefix != 0x3ffe &&
+        !(prefix == 0x2001 && (c < 2 || c == 0x0d && d == 0xb8)) &&
+        !(prefix == 0x3fff && c < 0x10)
+}
+
+private fun checkThirdHost(host: String) {
+    val name = host.trimEnd('.')
+    require(name != "localhost" && !name.endsWith(".localhost") && !name.endsWith(".local"))
+    // OkHttp may bypass Dns for numeric hosts. inet_pton never resolves names.
+    val family = when {
+        ':' in host -> OsConstants.AF_INET6
+        host.all { it in '0'..'9' || it == '.' } -> OsConstants.AF_INET
+        else -> return
+    }
+    require(isPublicAddress(requireNotNull(Os.inet_pton(family, host))))
+}
+
+private object ThirdPartyDns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        // Reject a mixed answer as a whole. OkHttp connects to these same address objects.
+        val addresses = MobileDns.lookup(hostname)
+        if (addresses.isEmpty() || !addresses.all(::isPublicAddress)) throw UnknownHostException()
+        return addresses
+    }
+}
+
 private class MobileProxySelector(private val connectivity: ConnectivityManager) : ProxySelector() {
     override fun select(uri: URI): List<Proxy> {
         val selected = ProxySelector.getDefault()?.select(uri).orEmpty()
@@ -105,12 +150,28 @@ private class SingleUseBody(private val source: RequestBody) : RequestBody() {
 }
 
 class ShangBridge(private val activity: Activity, private val webView: WebView, private val root: View,
+                  private val ota: OtaManager,
                   private val showCodex: (String, Boolean) -> Unit,
                   private val syncCodex: (JSONObject) -> Unit,
                   private val createDocument: (String) -> Unit) {
     private val proxySelector = MobileProxySelector(activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
     private val lastProxy = AtomicReference<List<Proxy>>()
-    private val client = OkHttpClient.Builder()
+    private val baseClient = OkHttpClient.Builder()
+        .addNetworkInterceptor { chain ->
+            // Count HTTP follow-ups (e.g. 503 Retry-After: 0) against the same GET budget.
+            val request = chain.request()
+            val remaining = request.tag(AtomicInteger::class.java)
+            if (remaining != null && remaining.decrementAndGet() < 0) throw ProtocolException("GET retry limit")
+            chain.proceed(request)
+        }
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        .connectTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.MINUTES)
+        .writeTimeout(2, TimeUnit.MINUTES)
+        .build()
+    private val client = baseClient.newBuilder()
         .connectionPool(ConnectionPool(5, 2, TimeUnit.MINUTES))
         .dns(MobileDns)
         .proxySelector(proxySelector)
@@ -121,22 +182,17 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             if (lastProxy.getAndSet(routes) != routes) evictConnections()
             chain.proceed(request)
         }
-        .addNetworkInterceptor { chain ->
-            // Count HTTP follow-ups (e.g. 503 Retry-After: 0) against the same GET budget.
-            val request = chain.request()
-            val remaining = request.tag(AtomicInteger::class.java)
-            if (remaining != null && remaining.decrementAndGet() < 0) throw ProtocolException("GET retry limit")
-            chain.proceed(request)
-        }
-        .followRedirects(false)
-        .retryOnConnectionFailure(false)
-        .connectTimeout(45, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.MINUTES)
-        .writeTimeout(2, TimeUnit.MINUTES)
+        .build()
+    // Neither proxy-side DNS nor a socket pooled by another client may bypass ThirdPartyDns.
+    private val thirdClient = baseClient.newBuilder()
+        .connectionPool(ConnectionPool())
+        .proxy(Proxy.NO_PROXY)
+        .dns(ThirdPartyDns)
         .build()
     private val calls = ConcurrentHashMap<String, Call>()
     // Serialize large decodes and disk writes to bound peak memory.
     private val media = Executors.newSingleThreadExecutor()
+    private val updates = Executors.newSingleThreadExecutor()
 
     init {
         media.execute { cleanShares() }
@@ -146,6 +202,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
 
     private fun evictConnections() {
         client.connectionPool.evictAll()
+        thirdClient.connectionPool.evictAll()
     }
 
     private data class NetworkError(val name: String, val kind: String, val retryable: Boolean)
@@ -189,12 +246,23 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             require(url.startsWith("https://", true) || url.startsWith("http://", true))
             val target = url.toHttpUrl()
             require(target.username.isEmpty() && target.password.isEmpty())
+            val endpoint = target.pathSegments.takeLast(2).joinToString("/")
+            val query = endpoint == "user/subscription" || endpoint == "user/data"
+            val image = endpoint in setOf("ai/generate-image", "ai/augment-image", "ai/upscale")
+            // Also protect the compatibility endpoints used by older web bundles.
+            val official = target.isHttps && target.host == "image.novelai.net" && target.port == 443
+            val thirdParty = payload.optBoolean("thirdParty") || (!official && (query || image))
+            if (thirdParty) {
+                require(target.isHttps && target.query == null && target.fragment == null)
+                checkThirdHost(target.host)
+            }
             val request = Request.Builder().url(target)
             var mediaType: MediaType? = null
             var range = false
             payload.optJSONObject("headers")?.let { headers ->
                 headers.keys().forEach { key ->
                     val value = headers.getString(key)
+                    if (thirdParty) require(key.lowercase() in setOf("accept", "authorization", "content-type"))
                     if (key.equals("X-Claim-Token", ignoreCase = true)) require(target.isHttps)
                     if (key.equals("Range", ignoreCase = true)) range = true
                     request.header(key, value)
@@ -216,10 +284,16 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             }
             val binary = payload.optString("responseType") == "base64"
             val getBudget = if (method == "GET") AtomicInteger(2) else null
+            if (thirdParty) {
+                require(query && method == "GET" && !binary || image && method == "POST" && binary)
+                getBudget?.set(1)
+            }
             request.tag(AtomicInteger::class.java, getBudget)
             val requestBody = body?.toRequestBody(mediaType)?.let(::SingleUseBody)
             val wireRequest = request.method(method, requestBody).build()
-            val call = client.newCall(wireRequest)
+            val transport = if (thirdParty) thirdClient else client
+            val call = transport.newCall(wireRequest)
+            if (thirdParty && query) call.timeout().timeout(10, TimeUnit.SECONDS)
             require(calls.putIfAbsent(reqId, call) == null)
             // OkHttp's dispatcher runs I/O, response decoding and JSON assembly off the UI thread.
             call.enqueue(object : Callback {
@@ -231,11 +305,11 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
 
                 private fun failed(call: Call, error: NetworkError) {
                     if (!call.isCanceled()) evictConnections()
-                    if (getBudget != null && getBudget.get() > 0 && !retried && error.retryable) {
+                    if (!thirdParty && getBudget != null && getBudget.get() > 0 && !retried && error.retryable) {
                         synchronized(calls) {
                             if (!call.isCanceled() && calls[reqId] === call) {
                                 retried = true
-                                val retry = client.newCall(wireRequest)
+                                val retry = transport.newCall(wireRequest)
                                 calls[reqId] = retry
                                 retry.enqueue(this)
                                 return
@@ -253,6 +327,14 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
                     val result = try {
                         response.use {
                             val content = checkNotNull(it.body)
+                            if (thirdParty) {
+                                if (it.code != 200) return@use JSONObject().put("status", it.code)
+                                val limit = if (query) PROBE_LIMIT else IMAGE_LIMIT
+                                // Content-Length can be absent or refer to compressed bytes.
+                                if (content.contentLength() > limit || content.source().request(limit + 1)) {
+                                    return@use JSONObject().put("error", "TooLarge").put("errorKind", "tooLarge")
+                                }
+                            }
                             val data = when {
                                 !it.isSuccessful -> it.peekBody(16384L).string()
                                 binary -> Base64.encodeToString(content.bytes(), Base64.NO_WRAP)
@@ -260,7 +342,8 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
                             }
                             JSONObject()
                                 .put("status", it.code)
-                                .put("headers", JSONObject(it.headers.toMultimap()))
+                                .put("headers", if (thirdParty) JSONObject().put("Content-Type", it.header("Content-Type"))
+                                    else JSONObject(it.headers.toMultimap()))
                                 .put("body", data)
                         }
                     } catch (e: IOException) {
@@ -289,6 +372,63 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         }
         evictConnections()
         media.shutdown()
+        updates.shutdownNow()
+    }
+
+    private fun otaResult(id: String, result: JSONObject) {
+        val args = JSONObject.quote(id) + "," + JSONObject.quote(result.toString())
+        webView.post {
+            if (webView.isAttachedToWindow) webView.evaluateJavascript("window.__shangOtaCallback($args)", null)
+        }
+    }
+
+    @JavascriptInterface
+    fun applyMobileOta(id: String, payloadJson: String) {
+        val payload = try {
+            JSONObject(payloadJson)
+        } catch (_: JSONException) {
+            return otaResult(id, JSONObject().put("status", "otaInvalid"))
+        }
+        val base = payload.optString("baseUrl")
+        val key = payload.optString("publicKey", OtaManager.DEFAULT_KEY)
+        if (!key.matches(Regex("[A-Za-z0-9+/]{43}="))) {
+            return otaResult(id, JSONObject().put("status", "otaBadKey"))
+        }
+        fun install() {
+            updates.execute {
+                val result = try {
+                    checkThirdHost(base.toHttpUrl().host)
+                    ota.apply(thirdClient, base, key)
+                } catch (_: IllegalArgumentException) {
+                    JSONObject().put("status", "otaInvalid")
+                }
+                otaResult(id, result)
+            }
+        }
+        if (key == OtaManager.DEFAULT_KEY) return install()
+        // Never let a page silently replace the native trust anchor.
+        fun decline() = otaResult(id, JSONObject().put("status", "otaBadKey"))
+        webView.post {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                AlertDialog.Builder(activity)
+                    .setMessage(activity.getString(R.string.ota_trust_key, key))
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> decline() }
+                    .setOnCancelListener { decline() }
+                    .setPositiveButton(android.R.string.ok) { _, _ -> install() }
+                    .show()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun confirmOtaReady() = ota.confirmOtaReady()
+
+    @JavascriptInterface
+    fun getOtaStatus(): String = ota.status().toString()
+
+    @JavascriptInterface
+    fun reloadApp() {
+        webView.post { webView.reload() }
     }
 
     private var pendingExport: Pair<String, String>? = null

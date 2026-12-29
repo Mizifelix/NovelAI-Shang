@@ -1,5 +1,6 @@
 import { t } from './i18n.js'
 
+export const DEFAULT_RELAY = 'https://nai.shangworlds.com'
 const pending = new Map()
 let serial = 0
 
@@ -60,7 +61,8 @@ const networkHints = {
 }
 // Also recognize older bridge callbacks. Do not display native messages or URLs.
 function networkError(url, kind, diagnostic) {
-  const host = new URL(url).hostname
+  const {hostname} = new URL(url)
+  const host = hostname === new URL(DEFAULT_RELAY).hostname ? t('shang_relay') : hostname
   if (globalThis.navigator?.onLine === false) kind = 'offline'
   if (!Object.hasOwn(networkHints,kind)) {
     if (/timeout|timed ?out/i.test(diagnostic)) kind = 'timeout'
@@ -102,7 +104,13 @@ export function relayFailure(code) {
   return new Error(t(known ? relayHints[code] : 'relayJobFailed'))
 }
 
-function httpError({ status, body }, { url, headers }) {
+function httpError({ status, body }, { url, headers, thirdParty }) {
+  // A saved third-party endpoint is never an official account, even on the official domain.
+  if (thirdParty) {
+    const hint = {401:'unauthorized',403:'forbidden',429:'limited'}[status] ||
+      (status >= 500 ? 'busyServer' : 'httpFailed')
+    return Object.assign(new Error(t(hint) + ' (' + status + ')'), {status})
+  }
   const novel = url.startsWith('https://image.novelai.net/')
   let hint = {
     400:'badRequest', 401:novel ? 'novelToken' : 'unauthorized', 402:novel ? 'novelCredit' : 'insufficient',
@@ -143,12 +151,51 @@ function httpError({ status, body }, { url, headers }) {
   return Object.assign(new Error(parts.join(' · ')), { status })
 }
 
+const PROBE_LIMIT = 256 * 1024
+const probeError = hint => Object.assign(new Error(t(hint)),{status:200,html:hint === 'thirdHtml'})
+
+// Limit decoded bytes as they arrive, including compressed and chunked responses.
+async function readProbe(res) {
+  const length = res.headers.get('Content-Length')
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > PROBE_LIMIT)) {
+    res.body?.cancel()
+    throw probeError('thirdTooLarge')
+  }
+  if (!res.body) throw probeError('invalidReply')
+  const reader = res.body.getReader()
+  const bytes = new Uint8Array(PROBE_LIMIT)
+  let count = 0
+  for (;;) {
+    const {value,done} = await reader.read()
+    if (done) break
+    if (count + value.byteLength > PROBE_LIMIT) {
+      reader.cancel()
+      throw probeError('thirdTooLarge')
+    }
+    bytes.set(value,count)
+    count += value.byteLength
+  }
+  if (length !== null && !res.headers.has('Content-Encoding') && Number(length) !== count) {
+    throw probeError('invalidReply')
+  }
+  try {
+    return new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,count))
+  } catch {
+    throw probeError('invalidReply')
+  }
+}
+
 export async function request({ signal, ...payload }) {
   signal?.throwIfAborted()
+  const probe = payload.thirdParty && payload.method === 'GET'
   let response
   if (globalThis.ShangAndroid) {
     response = await nativeRequest(payload, signal)
+    if (probe && response.errorKind === 'tooLarge') throw probeError('thirdTooLarge')
     if (response.error) throw networkError(payload.url,response.errorKind,response.error)
+    if (probe && response.status === 200 && new TextEncoder().encode(response.body).length > PROBE_LIMIT) {
+      throw probeError('thirdTooLarge')
+    }
   } else {
     const { url, method, headers, body, bodyBase64, responseType } = payload
     try {
@@ -156,17 +203,27 @@ export async function request({ signal, ...payload }) {
         method, headers, signal, credentials:'omit', redirect:'error',
         body: bodyBase64 === undefined ? body : decodeBase64(bodyBase64)
       })
+      if (payload.thirdParty && res.status !== 200) {
+        res.body?.cancel()
+        throw httpError(res,payload)
+      }
       response = {
-        status: res.status,
-        body: res.ok && responseType === 'base64' ? await base64(await res.blob()) : await res.text()
+        status:res.status, headers:res.headers,
+        body:probe ? await readProbe(res) :
+          res.ok && responseType === 'base64' ? await base64(await res.blob()) : await res.text()
       }
     } catch (error) {
       signal?.throwIfAborted()
-      if (error.name === 'AbortError') throw error
+      if (error.name === 'AbortError' || error.status) throw error
       throw networkError(url,null,error.cause?.code || error.name)
     }
   }
   signal?.throwIfAborted()
-  if (response.status < 200 || response.status >= 300) throw httpError(response, payload)
+  if (payload.thirdParty ? response.status !== 200 : response.status < 200 || response.status >= 300) {
+    throw httpError(response, payload)
+  }
+  if (probe && (/html/i.test(new Headers(response.headers).get('Content-Type')) || /^\s*</.test(response.body))) {
+    throw probeError('thirdHtml')
+  }
   return response.body
 }

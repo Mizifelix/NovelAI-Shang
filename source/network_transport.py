@@ -1,9 +1,12 @@
 """Verified request boundaries shared by the desktop API clients."""
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 import copy
 import http.client
 import io
+import ipaddress
 import json
+import re
 import socket
 import ssl
 import struct
@@ -18,6 +21,13 @@ import certifi
 from PIL import Image
 
 
+DEFAULT_RELAY = 'https://nai.shangworlds.com'
+
+
+def _display_host(host):
+    return 'Shang 云端' if host.rstrip('.') == urllib.parse.urlsplit(DEFAULT_RELAY).hostname else host
+
+
 class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         def origin(parsed):
@@ -27,7 +37,7 @@ class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
         original, redirected = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         if (req.get_method() not in ('GET', 'HEAD') or redirected.username is not None
                 or redirected.password is not None or origin(original) != origin(redirected)):
-            host = original.hostname
+            host = _display_host(original.hostname)
             raise RuntimeError('请求发生不安全的重定向，已停止发送；请检查服务地址（' + host + '）')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -66,10 +76,15 @@ class ConnectingHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(ConnectingHTTPSConnection, request, context=self._context)
 
 
-def _opener(redirect_handler):
+def _tls_context():
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=certifi.where())
     context.set_alpn_protocols(['http/1.1'])
+    return context
+
+
+def _opener(redirect_handler):
+    context = _tls_context()
     return urllib.request.build_opener(
         urllib.request.ProxyHandler(), ConnectingHTTPSHandler(context=context),
         redirect_handler if redirect_handler is not None else SameOriginRedirect())
@@ -93,7 +108,7 @@ class UnsentConnectionError(RuntimeError):
 
 def _network_error(error, request, reading):
     cause = _cause(error)
-    host = urllib.parse.urlsplit(request.full_url).hostname
+    host = _display_host(urllib.parse.urlsplit(request.full_url).hostname)
     if isinstance(cause, json.JSONDecodeError):
         detail = host + ' 返回的内容不是有效 JSON，请检查服务地址或代理响应。'
     elif isinstance(cause, UnicodeDecodeError):
@@ -125,6 +140,108 @@ def _network_error(error, request, reading):
 
 
 _NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
+_DEPRECATED_6TO4 = ipaddress.ip_network('192.88.99.0/24')
+
+
+def _require_public(ip):
+    if (not ip.is_global or ip.is_reserved or ip.is_multicast or ip in _DEPRECATED_6TO4
+            or ip.version == 6 and (ip.is_site_local or ip.ipv4_mapped or ip.sixtofour or ip.teredo)):
+        raise ValueError('自定义服务地址必须指向公网，不能使用本机、内网或保留地址')
+
+
+def validate_third_url(url):
+    # Check the original input, before urlsplit strips tabs and line breaks.
+    if (any(c.isspace() for c in url) or any(c in url for c in '\\?#')
+            or re.search(r'[\x00-\x1f\x7f-\x9f]', urllib.parse.unquote(url))):
+        raise ValueError('自定义服务地址不能含空白、控制字符、查询参数或片段')
+    parsed = urllib.parse.urlsplit(url)
+    host = parsed.hostname
+    if (parsed.scheme != 'https' or not host or parsed.username is not None or '%' in host
+            or parsed.port == 0 or parsed.netloc.endswith(':')):
+        raise ValueError('请输入有效的 HTTPS 自定义服务地址，不要包含用户名或密码')
+    if host.rstrip('.').split('.')[-1] == 'localhost':
+        raise ValueError('自定义服务地址不能指向本机')
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        # A DNS name is checked at connect time, never when switching profiles.
+        if '[' in parsed.netloc or not re.fullmatch(rb'[a-zA-Z0-9.-]+', host.encode('idna')):
+            raise ValueError('自定义服务域名无效') from None
+    else:
+        _require_public(literal)
+    return parsed
+
+
+# getaddrinfo has no timeout of its own. Only lookup runs in the pool; a late
+# DNS result cannot initiate a connection or send the user's key.
+_third_dns = ThreadPoolExecutor(max_workers=4, thread_name_prefix='relay-dns')
+
+
+def _remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError
+    return seconds
+
+
+class _DeadlineSocket(ssl.SSLSocket):
+    def read(self, len=1024, buffer=None):
+        # A trickling response must not reset the timeout on every packet.
+        self.settimeout(_remaining(self.deadline))
+        return super().read(len, buffer)
+
+
+class _ThirdHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        deadline = time.monotonic() + self.timeout
+        lookup = _third_dns.submit(socket.getaddrinfo, self.host, self.port, 0, socket.SOCK_STREAM)
+        addresses = lookup.result(timeout=_remaining(deadline))
+        for _, _, _, _, address in addresses:
+            _require_public(ipaddress.ip_address(address[0]))
+
+        # Validate the entire answer first. Connect to those exact numeric
+        # sockaddrs without a second lookup, retaining the origin for SNI/TLS.
+        failure = socket.gaierror('没有可连接的地址')
+        for family, kind, proto, _, address in addresses:
+            with closing(socket.socket(family, kind, proto)) as sock:
+                sock.settimeout(_remaining(deadline))
+                try:
+                    sock.connect(address)
+                except OSError as error:
+                    failure = error
+                    continue
+                sock.settimeout(_remaining(deadline))
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                self.sock.deadline = deadline
+                self.sock.settimeout(_remaining(deadline))
+                return
+        raise failure
+
+
+@contextmanager
+def open_third_response(request, timeout):
+    # Direct HTTPS: no proxy resolution, redirect handler or request replay.
+    deadline = time.monotonic() + timeout
+    url = validate_third_url(request.full_url)
+    context = _tls_context()
+    context.sslsocket_class = _DeadlineSocket
+    reading = False
+    try:
+        with closing(_ThirdHTTPSConnection(url.hostname, url.port or 443, timeout=_remaining(deadline),
+                                          context=context)) as connection:
+            path = urllib.parse.quote(url.path or '/', safe="/%:@!$&'()*+,;=")
+            connection.request(request.get_method(), path, request.data, dict(request.header_items()))
+            reading = True
+            with connection.getresponse() as response:
+                if not 200 <= response.status < 300:
+                    body = response.read(16384) if response.status >= 400 and request.data is not None else b''
+                    raise urllib.error.HTTPError(request.full_url, response.status, response.reason,
+                                                 response.headers, io.BytesIO(body))
+                yield response
+    except urllib.error.HTTPError:
+        raise
+    except _NETWORK_ERRORS as error:
+        raise _network_error(error, request, reading) from error
 
 
 def _validate_generation_zip(raw):

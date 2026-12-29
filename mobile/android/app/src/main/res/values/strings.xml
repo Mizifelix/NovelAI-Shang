@@ -1,4 +1,5 @@
 <resources>
+    <string name="ota_trust_key">Trust this custom update key? The signer can replace the app interface and access your data. Verify the key independently first.\n\n%1$s</string>
     <string name="app_name">NovelAI-Shang Studio</string>
     <string name="codex_back">← Back to App</string>
     <string name="codex_title">QuickTag</string>

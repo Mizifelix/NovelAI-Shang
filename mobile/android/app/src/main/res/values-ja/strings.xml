@@ -1,4 +1,5 @@
 <resources>
+    <string name="ota_trust_key">このカスタム更新鍵を信頼しますか？署名者はアプリ画面を変更し、データにアクセスできます。信頼できる別の経路で公開鍵を照合してください。\n\n%1$s</string>
     <string name="app_name">NovelAI-Shang スタジオ</string>
     <string name="codex_back">← アプリに戻る</string>
     <string name="codex_title">法典図鑑</string>

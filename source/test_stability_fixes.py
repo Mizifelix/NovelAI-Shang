@@ -201,9 +201,13 @@ class RelayTests(Offline):
 
     def test_p1_01_four_archive_paths_retry_verified_cache_offline(self):
         source = self.api._store.archive(fixture()[0], 'source')
+        # The automatic quote discounts standard generation, not director or upscale.
+        self.assertEqual(self.api.run_director_tool(source, 'sketch', max_cost=15)['status'], 'approval_required')
+        self.assertEqual(self.api.upscale_image(source, max_cost=15)['status'], 'approval_required')
+        self.assertFalse(self.calls('/v1/jobs'))
         for send in (lambda: self.api.generate(self.draft, 15),
-                     lambda: self.api.run_director_tool(source, 'sketch', max_cost=15),
-                     lambda: self.api.upscale_image(source, max_cost=15)):
+                     lambda: self.api.run_director_tool(source, 'sketch', max_cost=310),
+                     lambda: self.api.upscale_image(source, max_cost=310)):
             self.server.result = result_zip()
             before = len(self.calls('/v1/jobs'))
             with patch.object(self.api._store, 'archive', side_effect=sqlite3.OperationalError('disk full')):

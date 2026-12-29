@@ -12,19 +12,43 @@ function shellSupports(version, minimum) {
   return (current[0] - required[0] || current[1] - required[1] || current[2] - required[2]) >= 0
 }
 
-// L1 is a check only. Never use URLs, files or executable code from the manifest.
+const waiting = new Map()
+let serial = 0
+
+globalThis.__shangOtaCallback = (id, json) => waiting.get(id)?.(json)
+
+async function applyNative(baseUrl, publicKey, signal) {
+  const id = String(++serial)
+  let abort
+  try {
+    const reply = await new Promise((resolve,reject) => {
+      waiting.set(id,resolve)
+      abort = () => reject(signal.reason)
+      signal?.addEventListener('abort',abort,{once:true})
+      ShangAndroid.applyMobileOta(id,JSON.stringify({baseUrl,publicKey}))
+    })
+    return JSON.parse(reply)
+  } finally {
+    signal?.removeEventListener('abort',abort)
+    waiting.delete(id)
+  }
+}
+
 export async function checkOta({baseUrl, publicKey = DEFAULT_OTA_PUBLIC_KEY, signal}) {
   signal?.throwIfAborted()
   const site = normalizeRelayUrl(baseUrl)
-  const subtle = globalThis.crypto?.subtle
-  if (!subtle) return {status:'otaUnsupported'}
   if (!/^[A-Za-z0-9+/]{43}=$/.test(publicKey) || btoa(atob(publicKey)) !== publicKey) {
     return {status:'otaBadKey'}
   }
+  if (globalThis.ShangAndroid?.applyMobileOta) return applyNative(site,publicKey,signal)
+
+  // Browsers and older shells only verify. Never execute code from the manifest here.
+  const subtle = globalThis.crypto?.subtle
+  if (!subtle) return {status:'otaUnsupported'}
   let data, signature
   try {
     const key = await subtle.importKey('raw', decodeBase64(publicKey), 'Ed25519', false, ['verify'])
-    const url = site + '/v1/ota/manifest'
+    const url = site + '/v1/ota/mobile/manifest'
     const options = {method:'GET', headers:{'Cache-Control':'no-cache'}, signal}
     // Keep exact bytes (including any whitespace) until the detached signature verifies.
     data = decodeBase64(await request({...options, url, responseType:'base64'}))
@@ -52,7 +76,7 @@ export async function checkOta({baseUrl, publicKey = DEFAULT_OTA_PUBLIC_KEY, sig
     return {status:'otaInvalid'}
   }
   const {sequence, bundle_version:bundleVersion, min_shell_version:minShellVersion} = manifest
-  const shell = globalThis.ShangAndroid ? JSON.parse(ShangAndroid.getAppInfo()).version : '2.0.160'
+  const shell = globalThis.ShangAndroid ? JSON.parse(ShangAndroid.getAppInfo()).version : '2.0.162'
   if (!validVersion(shell) || !shellSupports(shell, minShellVersion)) {
     return {status:'otaShellOld', minShellVersion}
   }

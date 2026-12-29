@@ -722,7 +722,7 @@ function renderAIControls(){
   $('apiModelControls').hidden=!external;$('apiBilling').hidden=!external;
   $('apiBilling').textContent=currentAI()==='local_agy'?'使用本机 Antigravity 订阅额度'+(isPureChat()?'':' · NovelAI 负责出图'):
     local?'需登录 Codex CLI · 消耗模型额度 · NovelAI 负责出图':'使用所选 API 额度';
-  $('apiRefreshModels').title=local?'重新读取'+local.name+' CLI 的看图模型和档位':'从当前 API 地址刷新模型列表；中转站可选自动协议或 OpenAI 兼容';
+  $('apiRefreshModels').title=local?'重新读取'+local.name+' CLI 的看图模型和档位':'从当前 API 地址刷新模型列表；自定义服务可选自动协议或 OpenAI 兼容';
   $('apiModelPicker').setAttribute('aria-label',local?'选择'+local.name+' 模型':'选择 API 模型');
   $('apiCustomModel').hidden=!external||!!local;
   for(const id of ['aiProvider','aiSettings','apiModel','apiModelPicker','apiRefreshModels','aiAttach','conciseAttach','aiPasteBtn','chatProfiles','chatAddAccount','chatLogout','chatSignIn','chatModel'])$(id).disabled=busy;
@@ -890,7 +890,7 @@ async function commitChooseAPIModel(model,recent){
   }
 }
 let aiConfigRevision=0,aiConfigModels=[];
-// 只匹配完整主机名。显式地址优先于 Key 前缀，中转站也可能签发带官方前缀的 Key。
+// 只匹配完整主机名。显式地址优先于 Key 前缀，自定义服务也可能签发带官方前缀的 Key。
 const AI_SMART_SITES=[
   ['gemini',['generativelanguage.googleapis.com','aistudio.google.com','gemini.google.com','ai.google.dev'],'gemini-2.5-flash','AIza'],
   ['claude',['api.anthropic.com','anthropic.com','console.anthropic.com','claude.ai'],'claude-sonnet-4-5','sk-ant-'],
@@ -953,7 +953,7 @@ function smartParseDesktopAIInput(text){
     if(!url.port)site=AI_SMART_SITES.find(([,hosts])=>hosts.includes(host.replace(/^www\./,'')));
     if(!site){
       result.provider='responses';
-      result.name='中转站 · '+url.host;
+      result.name='自定义服务 · '+url.host;
       // Keep a protocol-specific endpoint in auto mode until the backend detects it.
       result.baseUrl=origin+endpoint.replace(/\/models$/i,'');
       result.protocol='auto';
@@ -973,7 +973,7 @@ function smartParseDesktopAIInput(text){
 const AI_PRESET_GROUPS=[
   ['国际官方',['openai','gemini','claude','grok','openrouter','groq','mistral','together','fireworks']],
   ['国内主流',['deepseek','siliconflow','dashscope','volcengine','zhipu','moonshot','minimax']],
-  ['本地与中转',['ollama','lmstudio','azure','responses','compatible']]
+  ['本地与自定义服务',['ollama','lmstudio','azure','responses','compatible']]
 ];
 function renderAIConfigTemplates(){
   const select=$('aiConfigProvider'),templates=$('aiConnectionTemplates');
@@ -1031,7 +1031,7 @@ function applySmartAIInput(text,source){
   if(source===url&&!parsed.explicitUrl)url.value=url.dataset.address;
   if(source===key&&parsed.explicitUrl&&!parsed.key)key.value='';
   if(parsed.key)key.value=parsed.key;
-  // A pasted endpoint takes precedence over vendor-like relay keys, including across separate pastes.
+  // A pasted endpoint takes precedence over vendor-like service keys, including across separate pastes.
   const adapt=parsed.explicitUrl||parsed.provider&&!url.dataset.explicit&&!protocol.dataset.manual;
   if(adapt){
     if(url.dataset.address!==parsed.baseUrl){
@@ -1054,7 +1054,7 @@ function applySmartAIInput(text,source){
   }
   syncAIConfigHints();
   const relay=provider.value==='responses'&&protocol.value==='auto';
-  badge.textContent=relay?'已适配中转站 · 自动协议':adapt?'已识别：'+parsed.name+(protocol.dataset.manual?' · 保留手动协议':' · 协议与地址已自动适配'):
+  badge.textContent=relay?'已适配自定义服务 · 自动协议':adapt?'已识别：'+parsed.name+(protocol.dataset.manual?' · 保留手动协议':' · 协议与地址已自动适配'):
     parsed.key?'已填入 Key · 请确认接入地址':'已填入模型';
   badge.hidden=false;
   return true;

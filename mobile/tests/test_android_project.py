@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.160"
+        version = "2.0.162"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200160", "versionName": f'"{version}"',
+            "versionCode": "200162", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -154,6 +154,56 @@ class AndroidProject(unittest.TestCase):
             self.assertIn(entry, source)
         self.assertNotRegex(source, r"file://|allow(?:Universal|File)AccessFromFileURLs\s*=\s*true")
 
+    def test_mobile_ota_verifies_before_staging(self):
+        source = read(KOTLIN / "OtaManager.kt")
+        for entry in ("fG6bE3fzxfJVINjG3xyWEPSF7FepF2CatYKfQfdTcFs=", "java.math.BigInteger",
+                      'MessageDigest.getInstance("SHA-512")', 'MessageDigest.getInstance("SHA-256")',
+                      "if (s >= order)", "if (y >= p)", "publicPoint.same(identity)",
+                      "(publicPoint * order).same(identity)", "(base * s).same(r + publicPoint * h)",
+                      'manifest.get("algorithm") == "ed25519"', 'manifest.get("channel") == "stable"',
+                      'manifest.getString("min_shell_version")', "version(BuildConfig.VERSION_NAME)",
+                      '".." !in path', "path.split('/').all(pathPart::matches)", 'files.has("index.html")',
+                      'setOf("html", "js", "css", "json", "svg", "png", "webp")',
+                      "bytes.size.toLong() == size", "body.source().request(limit + 1)", "target.isHttps",
+                      "otaBadSignature", "otaShellOld", "otaNotPublished", "otaRollback", "otaUnchanged"):
+            self.assertIn(entry, source)
+        self.assertLess(source.index("Ed25519.verify(key, raw, sig)"), source.index("JSONObject(raw."))
+        install = source.split("private fun install(", 1)[1].split("private fun load(", 1)[0]
+        order = [install.index(token) for token in (
+            "/v1/ota/mobile/manifest", "$url.sig", "verify(raw, signature, publicKey)",
+            "bundle.sequence <= currentSequence", 'if (active == "slot_a") "slot_b" else "slot_a"',
+            "entry.sha256.take(8)", "/ota-mobile/$hashed", "entry.checkBytes(bytes)",
+            "write(File(directory, path), bytes)", 'commit(state.put("pendingSlot", slot).put("attempts", 0))',
+            '"otaApplied")\n    }')]
+        self.assertEqual(order, sorted(order))
+        self.assertNotRegex(source, r"Signature.getInstance|BigInteger.TWO|java.net.http|\.readAllBytes\(")
+
+    def test_mobile_ota_boot_guard(self):
+        source = read(KOTLIN / "OtaManager.kt")
+        for entry in ('File(filesDir, "ota")', 'AtomicFile(File(root, "state.json"))',
+                      "stateFile.startWrite()", "stream.fd.sync()", "stateFile.finishWrite(stream)",
+                      "stateFile.failWrite(stream)", "verify(raw.readBytes()", "entry.checkBytes(file.readBytes())",
+                      "path !in running.bundle.files", 'running.slot != state.optString("pendingSlot")',
+                      'running.bundle.sequence != state.getLong("currentSequence")',
+                      'commit(state.put("activeSlot", running.slot).put("attempts", 0))'):
+            self.assertIn(entry, source)
+        launch = source.split("fun beginLaunch()", 1)[1].split("fun confirmOtaReady()", 1)[0]
+        order = [launch.index(token) for token in (
+            'state.getInt("attempts") + 1', "attempts <= 2", 'commit(state.put("attempts", attempts))',
+            "load(state, pending)", 'state.remove("pendingSlot")', 'load(state, state.optString("activeSlot"))')]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn('put("currentSequence"', launch)
+        activity = read(KOTLIN / "MainActivity.kt")
+        self.assertLess(activity.index('addPathHandler("/assets/web/"'), activity.index('addPathHandler("/assets/"'))
+        self.assertLess(activity.index("ota.beginLaunch()"), activity.index("assets.shouldInterceptRequest(url)"))
+        for entry in ("WebViewAssetLoader.PathHandler", "ota.open(path)", '"Cache-Control" to "no-store"'):
+            self.assertIn(entry, activity)
+        bridge = read(KOTLIN / "ShangBridge.kt")
+        for entry in ("updates.execute", "ota.apply(thirdClient, base, key)", "OtaManager.DEFAULT_KEY",
+                      "R.string.ota_trust_key", "window.__shangOtaCallback($args)", "ota.confirmOtaReady()",
+                      "ota.status().toString()", "webView.post { webView.reload() }"):
+            self.assertIn(entry, bridge)
+
     def test_photo_and_json_pickers(self):
         source = read(KOTLIN / "MainActivity.kt")
         for entry in ("registerForActivityResult(ActivityResultContracts.PickVisualMedia())",
@@ -227,11 +277,41 @@ class AndroidProject(unittest.TestCase):
             self.assertIn('"' + kind + '"', diagnostics)
         self.assertNotRegex(diagnostics, r"error\.(?:message|localizedMessage|toString)|\.url|\.headers")
 
+    def test_third_party_ssrf_and_bounded_responses(self):
+        source = read(KOTLIN / "ShangBridge.kt")
+        policy = source.split("private fun isPublicAddress(", 1)[1].split("private class MobileProxySelector", 1)[0]
+        for entry in ("isAnyLocalAddress", "isLoopbackAddress", "isSiteLocalAddress", "isLinkLocalAddress",
+                      "isMulticastAddress", "a == 100 && b in 64..127", "a >= 224", "b in 18..19",
+                      "prefix in 0x2000..0x3fff", "prefix != 0x2002", "c == 0x0d && d == 0xb8",
+                      "prefix == 0x3fff", "OsConstants.AF_INET6", "OsConstants.AF_INET",
+                      "isPublicAddress(requireNotNull(Os.inet_pton(family, host)))",
+                      "val addresses = MobileDns.lookup(hostname)", "!addresses.all(::isPublicAddress)"):
+            self.assertIn(entry, policy)
+        self.assertLess(policy.index("!addresses.all("), policy.index("return addresses"))
+        direct = source.split("private val thirdClient =", 1)[1].split(".build()", 1)[0]
+        for entry in ("baseClient.newBuilder()", ".connectionPool(ConnectionPool())",
+                      ".proxy(Proxy.NO_PROXY)", ".dns(ThirdPartyDns)"):
+            self.assertIn(entry, direct)
+        self.assertIn(".followSslRedirects(false)", source)
+        self.assertIn("PROBE_LIMIT = 256L * 1024", source)
+        self.assertIn("IMAGE_LIMIT = 32L * 1024 * 1024", source)
+        method = source.split("fun httpRequest(", 1)[1].split("fun cancelRequest(", 1)[0]
+        for entry in ('payload.optBoolean("thirdParty")', '"user/subscription"', '"user/data"',
+                      '"ai/generate-image"', '"ai/augment-image"', '"ai/upscale"', "require(target.isHttps",
+                      "checkThirdHost(target.host)", "if (thirdParty) thirdClient else client"):
+            self.assertLess(method.index(entry), method.index("transport.newCall("))
+        self.assertIn("if (!thirdParty && getBudget != null", method)
+        self.assertIn("if (thirdParty && query) call.timeout().timeout(10, TimeUnit.SECONDS)", method)
+        for entry in ("if (query) PROBE_LIMIT else IMAGE_LIMIT", "content.contentLength() > limit",
+                      "content.source().request(limit + 1)"):
+            self.assertLess(method.index(entry), method.index("content.bytes()"))
+
     def test_bridge(self):
         source = read(KOTLIN / "ShangBridge.kt")
         methods = re.findall(r"@JavascriptInterface\s+fun (\w+\([^)]*\))", source)
         self.assertCountEqual(methods, [
             "httpRequest(reqId: String, payloadJson: String)", "cancelRequest(reqId: String)",
+            "applyMobileOta(id: String, payloadJson: String)", "confirmOtaReady()", "getOtaStatus()", "reloadApp()",
             "openPaymentUrl(url: String)",
             "saveToGallery(filename: String, base64Data: String)", "shareImage(filename: String, base64Data: String)",
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",

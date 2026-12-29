@@ -382,7 +382,7 @@ await withChrome(async ({ send, evalJS, errors }) => {
       p {margin:0; color:#6D6258; letter-spacing:1px}
       footer {margin-top:28px; padding-top:18px; border-top:1px solid #1E1A171D; font:14px monospace; letter-spacing:2px}
     </style>
-    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.160</span></header>
+    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.162</span></header>
     <main></main>
     <footer><span>WARM IVORY　 /　 WARM OBSIDIAN</span><span>V5 FULL　 /　 V5 CURATED</span></footer>`
   await evalJS('document.body.innerHTML=' + JSON.stringify(sheet))

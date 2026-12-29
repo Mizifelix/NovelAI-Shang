@@ -2549,8 +2549,12 @@ function openAdvanced() {
   $('advancedDialog').showModal();
   previewAdvancedCost();
 }
-const relayLabels={official:'官方直连',third_party:'第三方中转',shang_relay:'尚中转站'};
+const relayLabels={official:'官方账号',third_party:'自定义服务',shang_relay:'Shang 云端'};
 let connectionMode='official';
+let thirdProfileId='',thirdProfileName='',routeEpoch=0,balanceRequest=0;
+function channelLabel(mode){
+  return mode==='third_party'&&thirdProfileName?'🌐 自定义服务 · '+thirdProfileName:relayLabels[mode];
+}
 const shangAI={loggedIn:false,selected:false,config:null,model:'',thinking:false,
   session:0,revision:0,sending:false,saving:false,refreshing:false};
 function setShangAIConfig(config){
@@ -2697,7 +2701,7 @@ async function sendShangPrompt(){
 async function saveShangAIOptions(event){
   const {session,model,thinking}=shangAI;
   shangAI.saving=true;
-  // An empty preference follows the relay default until the user picks a model.
+  // An empty preference follows the provider default until the user picks a model.
   if(event.target===$('relayAiModel')||model)shangAI.model=$('relayAiModel').value;
   shangAI.thinking=$('relayAiThinking').checked;
   renderShangAI();
@@ -2760,22 +2764,26 @@ function showRelayWallet(account){
   return label;
 }
 function setAccount(account) {
-  accountInfo = account;
   const names = {0:'Paper',1:'Tablet',2:'Scroll',3:'Opus'};
   const mode=account.mode||'official';
+  if(routeEpoch&&mode!==connectionMode)return;
+  if(mode==='third_party'&&thirdProfileId&&account.profile_id!==thirdProfileId)return;
+  if(mode==='third_party'&&account.profile_name)thirdProfileName=account.profile_name;
+  accountInfo = account;
   connectionMode=mode;
-  const amount=account.balance_unknown?'余额未知':account.anlas+(mode==='shang_relay'?' 积分':' Anlas');
-  const channel=relayLabels[mode]+(mode==='official'?' '+names[account.tier]:'');
+  const unit=mode==='shang_relay'?'积分':account.balance_unit==='credits'?'尚积分':'Anlas';
+  const amount=account.balance_unknown?(unit==='尚积分'?'尚积分余额未知':'余额未知'):account.anlas+' '+unit;
+  const channel=channelLabel(mode)+(mode==='official'?' '+names[account.tier]:'');
   $('accountLabel').innerHTML=escapeHTML(channel)+'<span> · </span><b>'+escapeHTML(amount)+'</b>';
   $('accountBtn').title=channel+' · '+amount;
   if(mode==='shang_relay'){
     const label=showRelayWallet(account),daily=$('relayDaily');
-    $('accountBtn').title+=' · '+(account.pool_mode==='paid'?'付费池':'经济池');
     if(label)$('accountBtn').title+=' · '+label;
     if(!daily.parentElement.hidden)$('accountBtn').title+=' · 今日剩余 '+daily.textContent;
   }
   $('accountBtn').classList.add('connected');
-  $('freePreset').hidden = !!imageEdit || !(account.active && account.tier >= 3) || preciseReferences().some(reference=>reference.enabled);
+  $('freePreset').hidden = mode!=='official'||account.official_free_entitlement===false||!!imageEdit ||
+    !(account.active && account.tier >= 3) || preciseReferences().some(reference=>reference.enabled);
 }
 function costDraft(job, workspace) {
   const {model,width,height,steps,count,precise_references}=job;
@@ -2805,9 +2813,10 @@ function renderCost(quote) {
   $('costTotal').textContent = `预计 ${quote.total} 点 · ${quote.count} 张`;
   $('costDetail').textContent = `${quote.per_image} 点/张 · ${quote.reason}`;
   const usage = quote.account.usage;
-  const allowance = !imageEdit && quote.model.startsWith('nai-diffusion-5-') && usage !== null
+  const allowance = connectionMode==='official' && !imageEdit && quote.model.startsWith('nai-diffusion-5-') && usage !== null
     ? ` · V5 额度 ${usage.percent}%${usage.purchasedPercent ? ` + ${usage.purchasedPercent}%` : ''}` : '';
-  $('costBalance').textContent = quote.account.balance_unknown?'中转未提供余额，按实际用量结算':
+  $('costBalance').textContent = quote.account.balance_unknown?'自定义服务未提供余额，按实际用量结算':
+    quote.account.balance_unit==='credits'&&connectionMode==='third_party'?'余额 '+quote.balance+' 尚积分 · 以服务商结算为准':
     `余额 ${quote.balance} → 预计剩余 ${quote.after}${quote.affordable ? '' : ' · 点数不足'}${allowance}`;
 }
 async function updateDisplayedCost(serial) {
@@ -2855,18 +2864,22 @@ function scheduleCost() {
   }, 150);
 }
 async function refreshBalance() {
+  const request=++balanceRequest;
   $('refreshBalance').disabled = true;
   clearTimeout(costTimer);++costSerial;scheduledCost=null;
   try {
-    setAccount(await api.account());
+    const account=await api.account();
+    if(request!==balanceRequest)return;
+    setAccount(account);
   } catch (error) {
+    if(request!==balanceRequest)return;
     accountInfo = null;
     $('accountBtn').classList.remove('connected');
-    $('accountBtn').title=$('accountLabel').textContent=relayLabels[connectionMode]+' · 连接失败';
+    $('accountBtn').title=$('accountLabel').textContent=channelLabel(connectionMode)+' · 连接失败';
     renderCost({known:false});
     throw error;
-  } finally { $('refreshBalance').disabled = false; }
-  // A pool/price error does not invalidate a successful account refresh.
+  } finally { if(request===balanceRequest)$('refreshBalance').disabled = false; }
+  // A price error does not invalidate a successful account refresh.
   scheduleCost();
 }
 async function previewAdvancedCost() {
@@ -3239,6 +3252,7 @@ async function runGenerationTask(task,saveDraft) {
   }
 }
 async function connect(switchOfficial=false) {
+  const request=++balanceRequest;
   clearTimeout(costTimer);++costSerial;scheduledCost=null;
   displayedCost = null;
   const token = switchOfficial ? $('token').value.trim() : '';
@@ -3247,20 +3261,77 @@ async function connect(switchOfficial=false) {
   try {
     if (token) { await api.save_token(token); $('token').value = ''; }
     else if(switchOfficial)await api.relay('official',{});
-    if(switchOfficial)connectionMode='official';
+    if(switchOfficial){connectionMode='official';++routeEpoch;}
     const account = await api.account();
+    if(request!==balanceRequest)return;
     setAccount(account);
     scheduleCost();
     $('accountStatus').textContent = '已连接';
     if(switchOfficial){$('accountDialog').close();toast('已连接');}
   } catch (error) {
+    if(request!==balanceRequest)return;
     accountInfo = null;
     $('accountBtn').classList.remove('connected');
-    $('accountBtn').title=$('accountLabel').textContent=relayLabels[connectionMode]+' · 连接失败';
+    $('accountBtn').title=$('accountLabel').textContent=channelLabel(connectionMode)+' · 连接失败';
     $('accountStatus').textContent = error.message;
     renderCost({known:false});
     throw error;
   } finally { $('connectBtn').disabled = false; }
+}
+
+function thirdBaseURL(text){
+  if(!/^https:\/\/[^/]/i.test(text)||/[\s\\?#@\x00-\x1f\x7f]/.test(text))throw Error('请使用不含凭据、查询和片段的 HTTPS 地址');
+  const url=new URL(text);
+  const path=url.pathname.replace(/\/+$/,'').replace(/\/(?:ai\/(?:generate-image|augment-image|upscale)|user\/(?:subscription|data))$/,'');
+  return url.origin+path;
+}
+
+// Parsing never touches the bridge. Reject ambiguous pairs instead of guessing a destination for a key.
+function parseThirdPartyPaste(source){
+  const urls=new Set(),tokens=new Set(),text=source.trim();
+  function addURL(value){urls.add(thirdBaseURL(value.trim()));}
+  function addToken(value){
+    const token=value.trim().replace(/^(?:Bearer\s+)+/i,'');
+    if(!token||/^Bearer$/i.test(token)||/[\s:,;，；\x00-\x1f\x7f]/.test(token))throw Error('请检查密钥格式');
+    tokens.add(token);
+  }
+  function field(name,value){
+    const key=name.toLowerCase().replace(/[\s_-]/g,'').replace(/^(novelai|nai|openai)/,'');
+    if(/^(?:url|baseurl|apibase|apibaseurl|apiurl|endpoint|apiendpoint|地址|网址|接口地址|中转(?:站)?地址|自定义服务地址|服务地址|兼容地址|api地址|服务器地址)$/.test(key))addURL(value);
+    else if(/^(?:key|apikey|token|apitoken|authorization|密钥|api密钥|令牌)$/.test(key))addToken(value);
+  }
+  if(text.startsWith('{')||text.startsWith('[')){
+    // A JSON reviver cannot detect duplicate names: check all string pairs after syntax validation.
+    JSON.parse(text);
+    for(const [,name,value] of text.matchAll(/("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*")/g)){
+      field(JSON.parse(name),JSON.parse(value));
+    }
+  }else{
+    const lines=text.replace(/(^|[ \t])#.*$/gm,'');
+    const rest=lines.replace(/(?:^|[\s,;，；])(?:export\s+)?(?!https?:)([\w\u4e00-\u9fff-]+(?: +(?:url|key|token|地址))?)\s*[:：=]\s*["']?((?:Bearer[ \t]+)*[^\s"',;，；]+)["']?/gi,
+      (match,key,value)=>{field(key,value);return ' ';});
+    for(const word of rest.replace(/\bBearer[ \t]+/ig,'').split(/[\s,;，；]+/)){
+      if(/^https?:\/\//i.test(word))addURL(word);
+      else if(word!=='/'&&/^[a-z0-9._~+/=-]+$/i.test(word))addToken(word);
+    }
+  }
+  if(urls.size>1||tokens.size>1)throw Error('发现多个地址或密钥，请只选择一组配置再粘贴');
+  if(!urls.size&&!tokens.size)throw Error('未识别到网址或密钥，请检查配置');
+  return {base_url:[...urls][0],token:[...tokens][0]};
+}
+
+function economyRates(pricing){
+  if(!Array.isArray(pricing?.rates))return [];
+  const rates=new Map();
+  for(const row of pricing.rates){
+    const name=row?.model_label??row?.label??row?.model_name??row?.model_group??row?.model??row?.name;
+    const match=/\bv(4[.-]5|5)[\s_-]+(?:full|curated)\b/i.exec(name);
+    if(!match||/medium/i.test(name)||row.pool_mode==='paid'||row.pool==='paid')continue;
+    const rate=Number(row.economy_credits??row.economy_base_credits??row.economy_base??row.economy?.base_credits??
+      row.base_credits??row.credits_per_image??row.credits??row.rate??row.economy);
+    if(Number.isFinite(rate)&&rate>0)rates.set(match[1]==='5'?'V5':'V4.5',rate);
+  }
+  return [...rates].sort();
 }
 
 function bindRelayAccount(){
@@ -3285,7 +3356,7 @@ function bindRelayAccount(){
     if(event.target.id!=='sequenceQuoteDialog'||event.newState!=='open')return;
     const detail=$('sequenceQuoteCost').querySelector('p');
     if(detail.textContent.includes('余额 未知 点')){
-      detail.textContent=detail.textContent.replace(/^(?:当前)?余额 未知 点.*$/m,'第三方未提供余额，按实际用量结算。');
+      detail.textContent=detail.textContent.replace(/^(?:当前)?余额 未知 点.*$/m,'服务商未提供余额，按实际用量结算。');
     }
   },true);
   if(document.body.classList.contains('remote-web-client')||!api.relay)return;
@@ -3297,8 +3368,126 @@ function bindRelayAccount(){
   checkButton.textContent=checkLabel;
   const paymentNames={manual:'人工',epay:'易支付',afdian:'爱发电',mock:'模拟'};
   const pendingStages=['PENDING_PAYMENT','CREATED'];
-  let state,pool,order,payURL,channels,products=[],orders=[],keys,walletTimer;
+  let state,order,payURL,channels,products=[],orders=[],keys,walletTimer;
+  const baseURL=()=>server.value.trim()||state.default_base_url;
+  const endpoint=()=>state.base_url+'/nai';
   let watch,checking=false,retryAt=0,session=0;
+  let pendingTopup=null,catalogRequest=0,keyRequest=0,dialogEpoch=0;
+  const profileSelect=$('relayThirdProfiles'),thirdURL=$('relayThirdURL'),thirdKey=$('relayThirdKey');
+  let tested='',addressChanged=false,testSerial=0;
+  function clearTest(){
+    ++testSerial;
+    tested='';
+    $('relayThirdResult').textContent='';
+    actionButton('third_test').disabled=false;
+    actionButton('third_save').textContent='保存并启用';
+  }
+  function selectProfile(){
+    const profile=state.third_party_profiles.find(item=>item.id===profileSelect.value);
+    $('relayThirdName').value=profile?.name||'';
+    thirdURL.value=profile?.base_url||'';
+    thirdKey.value=$('relayThirdPaste').value='';
+    addressChanged=false;
+    thirdKey.placeholder=profile?'地址不变可留空':'粘贴服务密钥';
+    actionButton('third_activate').disabled=!profile||state.mode==='third_party'&&profile.id===thirdProfileId;
+    actionButton('third_delete').disabled=!profile;
+    clearTest();
+    if(profile?.last_tested_at)$('relayThirdResult').textContent='上次检测：'+new Date(profile.last_tested_at*1000).toLocaleString();
+  }
+  function showProfiles(){
+    thirdProfileId=state.third_party_active_id;
+    thirdProfileName=state.third_party_profiles.find(p=>p.id===thirdProfileId)?.name||'';
+    profileSelect.replaceChildren(new Option('＋ 新建档案',''),...state.third_party_profiles.map(p=>{
+      const active=p.id===thirdProfileId&&state.mode==='third_party';
+      const option=new Option(p.name+(active?' · 使用中':''),p.id);
+      if(!active)option.translate=false;
+      return option;
+    }));
+    profileSelect.value=thirdProfileId;
+    selectProfile();
+  }
+  profileSelect.onchange=selectProfile;
+  thirdURL.oninput=()=>{
+    addressChanged=true;
+    thirdKey.value='';
+    thirdKey.placeholder='地址已更改，请重新输入密钥';
+    clearTest();
+  };
+  thirdKey.oninput=clearTest;
+  function thirdFields(){
+    const data={id:profileSelect.value,name:value('relayThirdName'),base_url:thirdBaseURL(value('relayThirdURL')),
+      token:value('relayThirdKey')};
+    if(!data.token&&(addressChanged||!data.id))throw Error('请填写此站点的 API Key');
+    return data;
+  }
+  async function testThird(){
+    clearTest();
+    const current=testSerial;
+    const result=$('relayThirdResult');
+    actionButton('third_test').disabled=true;
+    result.textContent='正在验证查询接口…';
+    try{
+      const probe=await rpc('third_test',thirdFields());
+      if(current!==testSerial)return;
+      tested=probe.status;
+      const account=probe.account;
+      result.textContent=probe.message+(account&&!account.balance_unknown?
+        ' · '+account.anlas+(account.balance_unit==='credits'?' 尚积分':' Anlas'):'');
+      if(tested==='unsupported')actionButton('third_save').textContent='仍然保存';
+      return tested;
+    }catch(error){
+      if(current===testSerial)result.textContent=error.message;
+    }finally{
+      if(current===testSerial)actionButton('third_test').disabled=false;
+    }
+  }
+  $('relayUnpack').onclick=()=>{
+    const paste=$('relayThirdPaste');
+    try{
+      const {base_url,token}=parseThirdPartyPaste(paste.value);
+      if(base_url&&base_url!==thirdURL.value){
+        thirdURL.value=base_url;
+        thirdURL.oninput();
+      }
+      if(token)thirdKey.value=token;
+      clearTest();
+      notice('已在本机解析，请核对地址与密钥后测通。');
+    }catch(error){
+      notice(error instanceof SyntaxError?'JSON 格式有误，请检查后重试':error.message,true);
+    }finally{paste.value='';}
+  };
+  function clearKey(){
+    ++keyRequest;
+    $('relayNewKey').value='';
+    $('relayNewKey').type='password';
+    $('relayShowKey').textContent='显示密钥';
+    $('relayCreated').hidden=true;
+  }
+  $('relayHideConfig').onclick=clearKey;
+  $('relayShowKey').onclick=()=>{
+    const field=$('relayNewKey'),show=field.type==='password';
+    field.type=show?'text':'password';
+    $('relayShowKey').textContent=show?'隐藏密钥':'显示密钥';
+  };
+  $('relayCopyConfig').onclick=()=>{
+    copyText('BASE_URL='+endpoint()+'\nAPI_KEY='+$('relayNewKey').value);
+    notice('已复制配置，请妥善保管密钥。');
+  };
+  function expandServer(open){
+    $('relayServer').hidden=!open;
+    $('relayEditServer').ariaExpanded=String(open);
+    $('relayEditServer').textContent=open?'收起地址':'修改地址';
+  }
+  $('relayEditServer').onclick=()=>{
+    expandServer($('relayServer').hidden);
+    if(!$('relayServer').hidden)server.focus();
+  };
+  function clearPending(){
+    pendingTopup=null;
+    $('relayPending').hidden=true;
+    $('relayPendingText').textContent='';
+  }
+  $('relayCancelTopup').onclick=clearPending;
   let claimSelector,openRecharge=false;
   $('relayStartDrawing').onclick=()=>{
     dialog.close();
@@ -3306,11 +3495,15 @@ function bindRelayAccount(){
   };
   enableAI.onclick=()=>run('enable_ai');
   $('relayResetDefault').onclick=()=>{
-    server.value=server.defaultValue;
+    server.value='';
+    server.oninput();
     return run('set_base_url');
   };
   server.oninput=()=>{
-    if(server.value.trim()===state.base_url)return;
+    if(baseURL()===state.base_url)return;
+    clearKey();
+    clearPending();
+    clearCatalog();
     closeOrder();
     $('relayMember').hidden=true;
     $('relayAuth').hidden=false;
@@ -3318,7 +3511,8 @@ function bindRelayAccount(){
   };
   server.onblur=event=>{
     if(event.relatedTarget!==$('relayResetDefault')&&dialog.open&&
-      (server.value!==state.base_url||$('relayMember').hidden===state.logged_in))void run('set_base_url');
+      (server.value!==(state.base_url===state.default_base_url?'':state.base_url)||
+       $('relayMember').hidden===state.logged_in))void run('set_base_url');
   };
   server.onkeydown=event=>{
     if(event.key==='Enter'&&!event.isComposing)server.blur();
@@ -3340,7 +3534,7 @@ function bindRelayAccount(){
     if(jobs.length<2)return;
     if(!claimSelector){
       claimSelector=document.createElement('select');
-      claimSelector.setAttribute('aria-label','待领取的中转任务');
+      claimSelector.setAttribute('aria-label','待领取的云端任务');
       button.before(claimSelector);
     }
     claimSelector.replaceChildren(...jobs.map(job=>new Option(
@@ -3355,11 +3549,6 @@ function bindRelayAccount(){
       $(tab.getAttribute('aria-controls')).hidden=!selected;
     }
   }
-  function selectPool(mode){
-    pool=mode;
-    for(const button of buttons('[data-pool]'))button.setAttribute('aria-pressed',String(button.dataset.pool===pool));
-    actionButton('shang_relay').hidden=state.mode==='shang_relay'&&state.pool_mode===pool;
-  }
   function registerMode(register){
     $('relaySignup').hidden=!register;
     $('relaySwitchAuth').textContent=register?'已有账号 · 登录':'QQ · Gmail 邮箱注册';
@@ -3368,42 +3557,53 @@ function bindRelayAccount(){
     $('relayAuthenticate').dataset.relay=register?'register':'login';
     $('relayAuthenticate').textContent=register?'注册并连接':'登录并连接';
   }
+  function clearCatalog(){
+    ++catalogRequest;
+    productSelect.replaceChildren();
+    visibleSelect.replaceChildren();
+    $('relayProductGrid').innerHTML='';
+    $('relayCatalogStatus').textContent='充值套餐';
+    channels=null;products=[];
+    updatePaymentButtons();
+  }
   function resetPrivateFields(){
     ++session;
     retryAt=0;
-    for(const id of ['token','relayThirdKey','relayPassword','relayOtp','relayEmail','relayInitialPassword','relayNewKey','relayCDK','relayProofRef','relayProofNote'])$(id).value='';
-    $('relayCreated').hidden=$('relaySecret').hidden=true;
+    clearPending();
+    clearKey();
+    clearTest();
+    for(const id of ['token','relayThirdKey','relayThirdPaste','relayPassword','relayOtp','relayEmail','relayInitialPassword','relayCDK','relayProofRef','relayProofNote'])$(id).value='';
+    $('relaySecret').hidden=true;
     closeOrder();
     success.hidden=enableAI.hidden=true;
     $('relaySuccessTitle').textContent='';
     $('relayDaily').textContent=$('relayBalance').textContent=$('relayAiPrincipal').textContent='—';
     $('relayWallet').querySelector('[data-membership]').hidden=true;
-    $('relayRecharge').open=$('relayAccess').open=false;
+    $('relayAccess').open=false;
     $('relayQR').removeAttribute('src');
-    productSelect.replaceChildren();
-    visibleSelect.replaceChildren();
-    $('relayProductGrid').innerHTML='';
+    clearCatalog();
     $('relayOrders').replaceChildren();
     $('relayKeys').replaceChildren();
-    orders=[];keys=[];channels=null;products=[];
-    updatePaymentButtons();
+    orders=[];keys=[];
   }
   function showState(next){
     state=next;
     connectionMode=state.mode;
-    $('relayCurrent').textContent='当前 · '+relayLabels[state.mode];
-    $('relayThirdURL').value=state.third_party_url;
-    $('relayThirdKey').placeholder=state.third_party_url?'已保存 · 地址不变可留空':'粘贴中转密钥';
-    server.value=state.base_url;
-    $('relayEndpoint').value=state.base_url+'/nai';
+    showProfiles();
+    $('relayCurrent').textContent='当前 · '+channelLabel(state.mode);
+    const custom=state.base_url!==state.default_base_url;
+    server.value=custom?state.base_url:'';
+    $('relayHost').textContent=custom?'Shang 云端 · '+new URL(state.base_url).host:'🔒 Shang 云端（默认）';
+    expandServer(custom);
+    $('relayEndpoint').value=custom?endpoint():'';
     $('relayUser').value=$('relayWho').textContent=state.username;
     $('relayAuth').hidden=state.logged_in;
     $('relayMember').hidden=!state.logged_in;
     $('relayWallet').hidden=!state.logged_in;
-    $('relayAccess').hidden=state.mode!=='shang_relay'||!state.logged_in;
+    for(const id of ['relayAccess','relayRedeemRow','relayOrderHeading','relayOrders'])$(id).hidden=!state.logged_in;
     showClaims(state.mode==='shang_relay'?state:{pending_jobs:[]});
     selectChannel(state.mode);
-    selectPool(state.pool_mode);
+    actionButton('shang_relay').hidden=state.mode==='shang_relay';
     registerMode(false);
   }
 
@@ -3412,25 +3612,33 @@ function bindRelayAccount(){
   }
   const points=n=>Number(n).toLocaleString('zh-CN');
   function productCards(pricing){
-    const economy=pricing?.economy??pricing?.pools?.economy??pricing?.image?.economy;
-    const rates=[['V4.5','v45'],['V5','v5']].map(([label,key])=>{
-      const rate=economy?.[key]?.base_credits??economy?.[key+'_base_credits']??economy?.[key+'_base']
-        ??economy?.[key+'_credits']??pricing?.['economy_'+key+'_base_credits']
-        ??pricing?.['economy_'+key+'_credits']??economy?.[key];
-      return [label,Number(rate)];
-    }).filter(([,rate])=>Number.isFinite(rate)&&rate>0);
-    $('relayProductGrid').innerHTML=products.map((product,index)=>{
-      const principal=Number(product.credits),bonus=Number(product.bonus_credits??0),limit=Number(product.max_per_user);
-      const estimate=rates.map(([label,rate])=>label+' 约 '+points(Math.floor((principal+bonus)/rate))+' 张').join(' · ');
-      const featured=bonus>0||limit===1||/新人|尝鲜/.test(product.name);
-      return `<button type="button" class="relay-product${featured?' is-featured':''}" data-product-index="${index}" aria-pressed="false">
+    const rates=economyRates(pricing),packs=[],members=[];
+    products.forEach((product,index)=>{
+      const member=product.kind==='membership'||product.product_type==='membership'||product.type==='membership'||
+        product.membership_days>0||product.membership_plan_id||/^member(ship)?_/i.test(product.sku);
+      const principal=Number(product.credits??0),bonus=Number(product.bonus_credits??0),limit=Number(product.max_per_user);
+      const estimate=member?'':rates.map(([label,rate])=>label+' 约 '+points(Math.floor((principal+bonus)/rate))+' 张').join(' · ');
+      (member?members:packs).push(`<button type="button" class="relay-product is-featured" data-product-index="${index}" aria-pressed="false">
         <span class="relay-product-title">${escapeHTML(product.name||product.sku)}</span>
         ${limit>0?'<span class="relay-product-limit">限购 '+limit+' 次</span>':''}
         <strong class="relay-product-price">${amount(product.price_fen).replace(/\.00$/,'')}</strong>
         <span class="relay-product-credits">${points(principal)} ${bonus>0?'<b>+ '+points(bonus)+' 赠点</b>':'点'}</span>
-        <small class="relay-product-estimate">${estimate||'省点费率暂不可用'}</small>
-      </button>`;
-    }).join('');
+        ${estimate?'<small class="relay-product-estimate">'+estimate+'</small>':''}
+      </button>`);
+    });
+    if(members.length)packs.push('<strong style="grid-column:1/-1">会员套餐</strong>',...members);
+    $('relayProductGrid').innerHTML=packs.join('');
+  }
+  function canPay(product,channel){
+    if(!product)return false;
+    if(channel==='afdian')return channels?.afdian_enabled===true&&product.afdian_ready===true;
+    if(channel==='epay')return channels?.epay_enabled!==false;
+    return channel==='manual'&&channels?.manual_pay_enabled!==false;
+  }
+  function canResume(product,channel){
+    // Legacy sites may omit the channel flags. Never infer consent to auto-order from missing flags.
+    const flag={afdian:'afdian_enabled',manual:'manual_pay_enabled',epay:'epay_enabled'}[channel];
+    return channels?.[flag]===true&&canPay(product,channel)&&Number.isSafeInteger(product.price_fen)&&product.price_fen>0;
   }
   function updatePaymentButtons(){
     const product=products[productSelect.selectedIndex];
@@ -3438,44 +3646,94 @@ function bindRelayAccount(){
     for(const card of buttons('[data-product-index]')){
       card.setAttribute('aria-pressed',String(Number(card.dataset.productIndex)===productSelect.selectedIndex));
     }
-    const enabled={
-      manual:channels?.manual_pay_enabled!==false,
-      epay:channels?.epay_enabled!==false,
-      afdian:channels?.afdian_enabled===true&&product?.afdian_ready===true
-    };
     const labels={manual:'人工收款码',epay:'易支付 ↗',afdian:state?.logged_in?'去爱发电付款 ↗':'爱发电支付 ↗'};
     for(const button of buttons('[data-channel-type]')){
       const channel=button.dataset.channelType;
-      button.disabled=!product||!enabled[channel];
-      button.textContent=enabled[channel]?labels[channel]:paymentNames[channel]+' · 未开放';
+      button.disabled=!product||!canPay(product,channel);
+      button.textContent=canPay(product,channel)?labels[channel]:paymentNames[channel]+' · 未开放';
     }
   }
-  productSelect.onchange=updatePaymentButtons;
+  function chooseTopup(channel){
+    clearPending();
+    updatePaymentButtons();
+    if(state.logged_in)return;
+    const product=products[productSelect.selectedIndex];
+    channel??=['afdian','epay','manual'].find(item=>canResume(product,item));
+    if(!channel||!canResume(product,channel)){
+      notice('无法确认套餐或支付渠道，请登录后手动选择。');
+      $($('relaySignup').hidden?'relayUser':'relayEmail').focus();
+      return;
+    }
+    pendingTopup={sku:product.sku,channel,baseURL:state.base_url,priceFen:product.price_fen,
+      credits:product.credits,bonusCredits:product.bonus_credits??0,sessionEpoch:session};
+    $('relayPendingText').textContent='已选 '+(product.name||product.sku)+' · '+amount(product.price_fen)+' · '+
+      paymentNames[channel]+'。登录或注册成功后将自动创建订单。';
+    $('relayPending').hidden=false;
+    $($('relaySignup').hidden?'relayUser':'relayEmail').focus();
+  }
+  function stillAvailable(intent){
+    const product=products.find(item=>item.sku===intent.sku);
+    return intent.baseURL===state.base_url&&intent.baseURL===baseURL()&&
+      canResume(product,intent.channel)&&intent.priceFen===product.price_fen&&intent.credits===product.credits&&
+      intent.bonusCredits===(product.bonus_credits??0);
+  }
+  productSelect.onchange=()=>chooseTopup();
   visibleSelect.onchange=()=>{
     productSelect.selectedIndex=visibleSelect.selectedIndex;
-    updatePaymentButtons();
+    chooseTopup();
   };
   async function loadProducts(){
-    const current=session,sku=productSelect.value;
-    const [catalog,pricing]=await Promise.allSettled([rpc('products'),rpc('pricing')]);
-    if(current!==session)return;
-    if(catalog.status==='rejected')throw catalog.reason;
-    ({items:products,channels}=catalog.value);
+    const current=++catalogRequest,sku=pendingTopup?.sku||productSelect.value;
+    const label=$('relayCatalogStatus');
+    label.textContent='正在加载套餐…';
+    // A slow or missing price table must not block the catalog or checkout.
+    const pricing=rpc('pricing').then(value=>({value}),error=>({error}));
+    let catalog;
+    try{catalog=await rpc('products');}
+    catch(error){
+      if(current===catalogRequest){
+        clearPending();
+        clearCatalog();
+        label.textContent='套餐加载失败：'+error.message;
+      }
+      return false;
+    }
+    if(current!==catalogRequest)return false;
+    ({items:products,channels}=catalog);
     actionButton('redeem').disabled=$('relayCDK').disabled=channels?.cdk_enabled===false;
     $('relayCDK').placeholder=$('relayCDK').disabled?'CDK 兑换未开放':'输入 CDK 兑换码';
     for(const select of [productSelect,visibleSelect]){
       select.replaceChildren(...products.map(product=>{
         const service=product.name&&(select===visibleSelect||!/算力|礼包|特惠/.test(product.name))?product.name:'生图服务';
-        const title=[service,'实付 '+amount(product.price_fen),'纯点数 '+product.credits,
+        const title=[service,'实付 '+amount(product.price_fen),'纯点数 '+(product.credits??0),
           '赠点 '+(product.bonus_credits??0)].join(' · ');
         return new Option(title,product.sku);
       }));
       if(!products.length)select.add(new Option('暂无在售套餐',''));
     }
     if(products.some(product=>product.sku===sku))productSelect.value=sku;
-    productCards(pricing.value);
+    productCards();
     updatePaymentButtons();
-    if(pricing.status==='rejected')throw Error('无法读取省点费率：'+pricing.reason.message);
+    label.textContent=products.length?'充值套餐':'暂无在售套餐';
+    if(pendingTopup&&!stillAvailable(pendingTopup)){
+      clearPending();
+      label.textContent='套餐或渠道已变化，请重新选择';
+    }
+    pricing.then(({value,error})=>{
+      if(current!==catalogRequest)return;
+      if(error){label.textContent='暂时无法读取费率，仍可购买';return;}
+      productCards(value);
+      updatePaymentButtons();
+    });
+    return true;
+  }
+  function openCatalog(){
+    $('relayRecharge').open=true;
+    void loadProducts();
+    if(state.logged_in){
+      const current=session;
+      void loadOrders().catch(error=>{if(current===session)notice(error.message,true);});
+    }
   }
   function orderStage(item){
     const stage=item.review_status||item.status;
@@ -3578,8 +3836,8 @@ function bindRelayAccount(){
     notice(paidNotice);
     toast(paidNotice);
     success.hidden=enableAI.hidden=true;
-    if(activate&&(state.mode!=='shang_relay'||state.pool_mode!=='economy')){
-      const next=await rpc('shang_relay',{base_url:state.base_url,pool_mode:'economy'});
+    if(activate&&state.mode!=='shang_relay'){
+      const next=await rpc('shang_relay',{base_url:state.base_url,pool_mode:'auto'});
       if(current!==session)return '';
       showState(next);
     }
@@ -3669,13 +3927,19 @@ function bindRelayAccount(){
     }
   }
   async function loadKeys(){
-    keys=(await rpc('keys')).items;
+    const current=session,{items}=await rpc('keys');
+    if(current!==session)return;
+    keys=items;
     const list=$('relayKeys');
     list.textContent=keys.length?'':'暂无密钥';
     keys.forEach((key,index)=>{
       const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');
       row.className='relay-row';
-      label.textContent=[key.name,key.prefix,'用量 '+(key.credit_used??'—')+' / '+(key.credit_limit||'不限')].filter(Boolean).join(' · ');
+      const identity=document.createElement('span'),limits=document.createElement('span');
+      identity.translate=false;
+      identity.textContent=[key.name,key.prefix].filter(Boolean).join(' · ');
+      limits.textContent='每日上限 '+(key.daily_credit_limit||'不限')+' · 累计 '+(key.credit_used??'—')+' / '+(key.credit_limit||'不限');
+      label.append(identity,' · ',limits);
       button.disabled=key.status==='REVOKED';
       button.textContent=button.disabled?'已吊销':'吊销';
       button.dataset.relay='revoke_key';
@@ -3683,19 +3947,47 @@ function bindRelayAccount(){
       row.append(label,button);list.append(row);
     });
   }
+  function invalidateRoute(){
+    ++routeEpoch;++balanceRequest;
+    clearTimeout(costTimer);++costSerial;++advancedCostSerial;
+    scheduledCost=displayedCost=accountInfo=null;
+    $('refreshBalance').disabled=false;
+    if(connectionMode==='third_party')$('accountBtn').classList.add('connected');
+    else $('accountBtn').classList.remove('connected');
+    $('accountLabel').textContent=channelLabel(connectionMode)+(connectionMode==='third_party'?' · 余额待刷新':' · 未连接');
+    $('accountBtn').title=$('accountLabel').textContent;
+    renderCost({known:false});
+  }
   async function changeMode(action,data){
-    if(action==='logout'||(action==='set_base_url'&&data.base_url!==state.base_url))closeOrder();
+    const current=session,previous=state.mode,auth=action==='login'||action==='register';
+    const disconnected=action==='logout'||action==='set_base_url';
+    if(disconnected){
+      clearPending();
+      clearKey();
+      closeOrder();
+    }
     const next=await rpc(action,data);
+    if(current!==session)return '';
     if(action==='set_base_url'&&state.base_url===next.base_url){
-      server.value=next.base_url;
-      $('relayMember').hidden=!next.logged_in;
-      $('relayAuth').hidden=next.logged_in;
+      showState(next);
+      selectChannel('shang_relay');
+      if(!products.length)openCatalog();
       return '已使用此服务器地址';
     }
-    if(action==='third_party'&&watch){
-      watch.activate=false;
-      $('relayThirdKey').value='';
-    }else resetPrivateFields();
+    if(action==='third_activate'||action==='third_save'){
+      if(watch)watch.activate=false;
+      clearKey();
+      showState(next);
+      invalidateRoute();
+      if(action==='third_save'){
+        setAccount(next.account);
+        scheduleCost();
+        return '已保存并启用 '+channelLabel(next.mode);
+      }
+      return '已启用 '+channelLabel(next.mode)+'，可手动刷新余额。';
+    }
+    const intent=auth&&pendingTopup?.sessionEpoch===current?pendingTopup:null;
+    if(action!=='register'||next.logged_in)resetPrivateFields();
     if(next.initial_password){
       $('relayInitialPassword').value=next.initial_password;
       $('relaySecret').hidden=false;
@@ -3704,53 +3996,95 @@ function bindRelayAccount(){
       selectChannel('shang_relay');
       registerMode(false);
       $('relayUser').value=data.username;
-      $('relayBaseURL').value=data.base_url;
+      $('relayPassword').value=$('relayOtp').value='';
       return '已注册，请登录。';
     }
-    const previous=state.mode;
     showState(next);
-    if(['login','register','logout','set_base_url'].includes(action))shangAILogin(next.logged_in);
-    const disconnected=action==='logout'||action==='set_base_url';
-    const message=action==='logout'?'已退出尚中转站':'已切换服务器，请登录此站点';
+    if(auth||disconnected)shangAILogin(next.logged_in);
     if(disconnected){
       selectChannel('shang_relay');
-      if(previous===next.mode)return message;
+      openCatalog();
+      if(previous!==next.mode)invalidateRoute();
+      return action==='logout'?'已退出 Shang 云端':'已切换服务器，请登录此站点';
     }
-    clearTimeout(costTimer);++costSerial;
-    scheduledCost=displayedCost=accountInfo=null;
-    $('accountBtn').classList.remove('connected');
-    $('accountLabel').textContent=relayLabels[next.mode]+' · 未连接';
-    $('accountBtn').title=$('accountLabel').textContent;
-    renderCost({known:false});
-    if(disconnected)return message;
+    invalidateRoute();
+    if(intent&&next.logged_in){
+      // The old intent is already consumed. Never retry a billable action on a late reply or a failed POST.
+      const authenticated=session;
+      $('relayRecharge').open=true;
+      const loaded=await loadProducts();
+      if(authenticated!==session||!dialog.open)return '';
+      if(!loaded||!stillAvailable(intent)){
+        void refreshBalance().catch(error=>notice(error.message,true));
+        return '站点、套餐或支付渠道已变化，未创建订单，请重新确认。';
+      }
+      productSelect.value=intent.sku;
+      updatePaymentButtons();
+      void refreshBalance().catch(error=>notice(error.message,true));
+      return createOrder(intent.channel);
+    }
+    openCatalog();
     await refreshBalance();
-    if(action==='third_party'&&accountInfo.balance_unknown)return '已保存 · 中转未提供订阅信息，生图时由中转验证密钥和余额。';
-    return '已连接 · '+relayLabels[next.mode];
+    return '已连接 · '+channelLabel(next.mode);
+  }
+  async function createOrder(channel){
+    const current=session,product=products[productSelect.selectedIndex];
+    if(!canPay(product,channel)||baseURL()!==state.base_url)throw Error('请重新确认套餐和支付渠道');
+    const item=await rpc('order',{sku:product.sku,channel});
+    if(current!==session)return '';
+    if(item.paid===true){
+      closeOrder();
+      return confirmPayment(item.order_id,{...product,...item});
+    }
+    await showOrder(item,product);
+    if(current!==session)return '';
+    await loadOrders();
+    if(!success.hidden)return paidNotice;
+    if(channel==='afdian')return '已打开爱发电 · 等待到账，可随时手动核验。';
+    return channel==='manual'?'已创建订单，请扫码付款并提交凭证。':'已打开'+paymentNames[channel]+'，付款后请刷新订单。';
   }
   async function perform(action,button){
-    const base_url=value('relayBaseURL'),pool_mode=pool;
     switch(action){
       case 'state':{
-        showState(await rpc('state'));
+        const current=session,next=await rpc('state');
+        if(current!==session)return '';
+        showState(next);
         const guide=state.mode==='official'&&!state.has_official_token;
         if(guide)selectChannel('shang_relay');
-        if(state.logged_in&&(state.mode==='shang_relay'||openRecharge||guide))await refreshWallet();
+        openCatalog();
+        if(state.logged_in&&(state.mode==='shang_relay'||openRecharge||guide)){
+          void refreshWallet().catch(error=>{if(current===session)notice(error.message,true);});
+        }
         return '';
       }
       case 'set_base_url':
-        return changeMode(action,{base_url});
+        return changeMode(action,{base_url:baseURL()});
       case 'official':
         await connect(true);
         return '已连接';
-      case 'third_party':
-        return changeMode(action,{url:value('relayThirdURL'),api_key:value('relayThirdKey')});
+      case 'third_save':{
+        if(tested!=='verified'&&tested!=='unsupported')return '请先测通此配置';
+        return changeMode(action,{...thirdFields(),allow_unverified:tested==='unsupported'});
+      }
+      case 'third_activate':
+        return changeMode(action,{id:profileSelect.value});
+      case 'third_delete':{
+        const id=profileSelect.value,current=session;
+        if(state.mode==='third_party'&&thirdProfileId===id)throw Error('请先切换到其他档案或生图通道');
+        if(!window.confirm(DeskI18n.translate('确认删除此档案及保存的密钥？')))return '';
+        const next=await rpc(action,{id});
+        if(current!==session)return '';
+        state=next;
+        showProfiles();
+        return '已删除自定义服务档案';
+      }
       case 'otp':
         if(!$('relayEmail').checkValidity()||!value('relayEmail'))throw Error('请输入 QQ 或 Gmail 邮箱地址');
-        await rpc(action,{base_url,email:value('relayEmail')});
+        await rpc(action,{base_url:baseURL(),email:value('relayEmail')});
         return '验证码已发送，请查看邮箱。';
       case 'login':
       case 'register':{
-        const data={base_url,pool_mode,username:value('relayUser'),password:$('relayPassword').value};
+        const data={base_url:baseURL(),pool_mode:'auto',username:value('relayUser'),password:$('relayPassword').value};
         if(!data.username||!data.password)throw Error('请输入用户名和密码');
         if(action==='register'){
           if(data.password.length<12)throw Error('注册密码至少 12 个字符');
@@ -3760,7 +4094,7 @@ function bindRelayAccount(){
         return changeMode(action,data);
       }
       case 'shang_relay':
-        return changeMode(action,{base_url,pool_mode});
+        return changeMode(action,{base_url:baseURL(),pool_mode:'auto'});
       case 'logout':
         return changeMode(action,{});
       case 'balance':
@@ -3779,9 +4113,6 @@ function bindRelayAccount(){
         await refreshShangAI();
         return '已启用内置 DeepSeek 写词';
       }
-      case 'products':
-        await loadProducts();
-        return '';
       case 'open_pricing':
         await rpc(action);
         return '已在浏览器中打开计费说明';
@@ -3793,22 +4124,10 @@ function bindRelayAccount(){
       case 'orders':
         return refreshOrders(watch?.id);
       case 'recharge':
-        await Promise.all([loadProducts(),loadOrders()]);
+        await Promise.all([loadProducts(),state.logged_in&&loadOrders()]);
         return '';
-      case 'order':{
-        const channel=button.dataset.channelType,sku=value('relayProducts');
-        if(!sku)throw Error('请先选择充值套餐');
-        const item=await rpc(action,{sku,channel});
-        if(item.paid===true){
-          closeOrder();
-          return confirmPayment(item.order_id,{...products[productSelect.selectedIndex],...item});
-        }
-        await showOrder(item,products[productSelect.selectedIndex]);
-        await loadOrders();
-        if(!success.hidden)return paidNotice;
-        if(channel==='afdian')return '已打开爱发电 · 等待到账，可随时手动核验。';
-        return channel==='manual'?'已创建订单，请扫码付款并提交凭证。':'已打开'+paymentNames[channel]+'，付款后请刷新订单。';
-      }
+      case 'order':
+        return createOrder(button.dataset.channelType);
       case 'view_order':{
         await showOrder(orders[button.dataset.index]);
         renderOrders();
@@ -3835,24 +4154,26 @@ function bindRelayAccount(){
         await loadKeys();
         return '';
       case 'create_key':{
-        const name=value('relayKeyName'),credit_limit=$('relayKeyLimit').valueAsNumber;
-        if(!name||!Number.isSafeInteger(credit_limit)||credit_limit<0)throw Error('请填写名称与非负整数积分上限');
-        if(!credit_limit&&!window.confirm(DeskI18n.translate('此密钥将不限制积分用量。确认创建？')))return '';
-        const {key:secret}=await rpc(action,{name,credit_limit});
+        const name=value('relayKeyName'),credit_limit=$('relayKeyLimit').valueAsNumber,
+          daily_credit_limit=$('relayKeyDailyLimit').valueAsNumber;
+        if(!name||![credit_limit,daily_credit_limit].every(n=>Number.isSafeInteger(n)&&n>=0))
+          throw Error('请填写名称与非负整数积分上限');
+        if(!credit_limit&&!daily_credit_limit&&!window.confirm(DeskI18n.translate('此密钥将不限制积分用量。确认创建？')))return '';
+        clearKey();
+        const current=keyRequest;
+        const {key:secret}=await rpc(action,{name,credit_limit,daily_credit_limit});
+        if(current!==keyRequest||!dialog.open||!$('relayAccess').open)return '';
         if(typeof secret!=='string'||!secret.startsWith(['sk','shang',''].join('-')))throw Error('未收到有效的 API Key，请刷新密钥列表。');
         $('relayNewKey').value=secret;
         $('relayCreated').hidden=false;
-        dialog.focus();
-        copyText(secret);
         await loadKeys();
-        return 'API Key 已复制，关闭窗口后不再显示。';
+        return '已创建密钥，请手动复制并妥善保存。';
       }
       case 'revoke_key':{
         const key=keys[button.dataset.index];
         if(!window.confirm(DeskI18n.translate('吊销「'+key.name+'」后，使用此密钥的应用将无法继续调用。确认吊销？')))return '';
+        clearKey();
         await rpc(action,{id:key.id});
-        $('relayNewKey').value='';
-        $('relayCreated').hidden=true;
         await loadKeys();
         return '已吊销密钥';
       }
@@ -3879,34 +4200,59 @@ function bindRelayAccount(){
   }
   async function run(action,button){
     if(controls.disabled)return;
+    const current=dialogEpoch;
     controls.disabled=true;
     const close=dialog.querySelector('.close');
-    close.disabled=['register','order','create_key'].includes(action);
+    close.disabled=action==='order';
     notice('处理中…');
     try{
-      notice(await perform(action,button));
+      const message=await perform(action,button);
+      if(current===dialogEpoch)notice(message);
     }catch(error){
-      notice(error.message,true);
+      if(current===dialogEpoch){
+        if(action==='set_base_url')expandServer(true);
+        notice(error.message,true);
+      }
     }finally{
-      controls.disabled=false;
-      close.disabled=false;
-      if(action==='state'&&state?.mode==='official'&&state.has_official_token)$('token').focus();
+      if(current===dialogEpoch){
+        controls.disabled=false;
+        close.disabled=false;
+        if(action==='state'&&state?.mode==='official'&&state.has_official_token)$('token').focus();
+      }
     }
   }
   controls.addEventListener('click',event=>{
     const button=event.target.closest('button');
-    if(!button)return;
+    if(!button||controls.disabled)return;
     if(button.dataset.channel){
-      if(watch&&button.dataset.channel!=='shang_relay')watch.activate=false;
+      if(button.dataset.channel!=='shang_relay'){
+        if(watch)watch.activate=false;
+        clearPending();
+        clearKey();
+      }
+      if(button.dataset.channel!=='third_party'){
+        thirdKey.value=$('relayThirdPaste').value='';
+        clearTest();
+      }
       selectChannel(button.dataset.channel);
-      if(button.dataset.channel==='shang_relay'&&state?.logged_in&&state.mode!=='shang_relay')void run('balance');
+      if(button.dataset.channel==='shang_relay'&&state.logged_in&&state.mode!=='shang_relay'){
+        const current=session;
+        void refreshWallet().catch(error=>{if(current===session)notice(error.message,true);});
+      }
     }else if(button.dataset.productIndex!==undefined){
       productSelect.selectedIndex=Number(button.dataset.productIndex);
-      updatePaymentButtons();
-    }else if(button.dataset.pool)selectPool(button.dataset.pool);
-    else if(button.id==='relaySwitchAuth')registerMode($('relaySignup').hidden);
+      chooseTopup();
+    }else if(button.dataset.relay==='order'&&!state.logged_in){
+      chooseTopup(button.dataset.channelType);
+    }else if(button.dataset.relay==='third_test'){
+      void testThird();
+    }else if(button.dataset.relay==='third_save'&&!['verified','unsupported'].includes(tested)){
+      void testThird().then(status=>{if(status==='verified')void run('third_save',button);});
+    }else if(button.dataset.relay==='products'){
+      void loadProducts();
+    }else if(button.id==='relaySwitchAuth')registerMode($('relaySignup').hidden);
     else if(button.dataset.copy){
-      copyText($(button.dataset.copy).value);
+      copyText(button.dataset.copy==='relayEndpoint'?endpoint():$(button.dataset.copy).value);
       notice('已复制');
     }else if(button.dataset.relay)void run(button.dataset.relay,button);
   });
@@ -3914,14 +4260,22 @@ function bindRelayAccount(){
   $('relayPassword').onkeydown=event=>{
     if(event.key==='Enter'&&!event.isComposing)$('relayAuthenticate').click();
   };
-  $('relayRecharge').ontoggle=()=>{if($('relayRecharge').open)void run('recharge');};
-  $('relayAccess').ontoggle=()=>{if($('relayAccess').open)void run('keys');};
+  $('relayRecharge').ontoggle=()=>{
+    if(dialog.open&&state&&$('relayRecharge').open&&!products.length&&!controls.disabled)openCatalog();
+  };
+  $('relayAccess').ontoggle=()=>{
+    if(!$('relayAccess').open)clearKey();
+    else if(state.logged_in)void run('keys');
+  };
   dialog.addEventListener('cancel',event=>{
     if(dialog.querySelector('.close').disabled)event.preventDefault();
   });
   dialog.addEventListener('close',()=>{
+    ++dialogEpoch;
     clearInterval(walletTimer);
     resetPrivateFields();
+    controls.disabled=false;
+    dialog.querySelector('.close').disabled=false;
   });
   dialog.addEventListener('toggle',event=>{
     if(event.newState!=='open')return;
@@ -4900,7 +5254,9 @@ window.addEventListener('pywebviewready',async()=>{
   galleryLoadedView=JSON.stringify(galleryView());
   $('model').innerHTML=Object.entries(initial.models).map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
   connectionMode=initial.connection_mode||'official';
-  if(initial.connected)$('accountLabel').textContent=relayLabels[connectionMode]+' · 连接中…';
+  thirdProfileId=initial.third_party_active_id;
+  thirdProfileName=initial.third_party_name;
+  if(initial.connected)$('accountLabel').textContent=channelLabel(connectionMode)+' · 连接中…';
   renderDraft();renderSendFilter();renderPresets();renderFolders();renderGallery();bind();
   const safeInit=async(label,fn)=>{
     try{return await fn();}

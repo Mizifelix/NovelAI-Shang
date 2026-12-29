@@ -221,7 +221,7 @@ test('Chrome: paste setup, automatic chat model discovery, multi-relay isolation
       paste('#key','Bearer sk-proj-relay')
       check($('#endpoint').value === 'https://relay.one.test' && $('#key').value === 'sk-proj-relay' &&
         $('#preset').value === 'auto' && $('#protocol').value === 'auto' && !$('#modelName').value &&
-        $('#apiDetection').textContent.includes('中转站') && !calls.length,'URL first, no preset or model required')
+        $('#apiDetection').textContent.includes('自定义服务') && !calls.length,'URL first, no preset or model required')
       click('#providerForm .primary')
       await idle()
       check(calls.join() === 'https://relay.one.test/v1/models,https://relay.one.test/v1/chat/completions',

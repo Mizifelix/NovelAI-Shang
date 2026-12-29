@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -41,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.FileNotFoundException
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
@@ -156,7 +158,19 @@ class MainActivity : AppCompatActivity() {
         root.addView(webView)
         setContentView(root)
 
+        val ota = OtaManager(filesDir)
         val assets = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/web/", WebViewAssetLoader.PathHandler { path ->
+                try {
+                    ota.open(path)?.let { stream ->
+                        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substringAfterLast('.'))
+                        WebResourceResponse(type, null, stream)
+                    }
+                } catch (_: FileNotFoundException) {
+                    // Never splice APK files into a signed bundle.
+                    WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), null)
+                }
+            })
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         webView.settings.apply {
@@ -167,7 +181,7 @@ class MainActivity : AppCompatActivity() {
             allowFileAccess = false
             allowContentAccess = false
         }
-        // The JS interface belongs to the bundled UI only. No remote documents, frames
+        // The JS interface belongs only to the APK or a verified slot. No remote documents, frames
         // or scripts; the app's network requests go through OkHttp, never this WebView.
         webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String) {
@@ -185,12 +199,13 @@ class MainActivity : AppCompatActivity() {
                 if (url.scheme == "https" && url.authority == "appassets.androidplatform.net" &&
                     url.path?.startsWith("/assets/web/") == true
                 ) {
+                    if (request.isForMainFrame && url.toString() == HOME) ota.beginLaunch()
                     assets.shouldInterceptRequest(url)?.let { response ->
                         when (url.lastPathSegment?.substringAfterLast('.')) {
                             "js" -> response.mimeType = "application/javascript"
                             "svg" -> response.mimeType = "image/svg+xml"
                         }
-                        response.responseHeaders = mapOf("Content-Security-Policy" to CSP)
+                        response.responseHeaders = mapOf("Content-Security-Policy" to CSP, "Cache-Control" to "no-store")
                         return response
                     }
                 }
@@ -215,7 +230,7 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
-        bridge = ShangBridge(this, webView, root, ::showCodex, ::syncCodex) { filename -> exportPicker.launch(filename) }
+        bridge = ShangBridge(this, webView, root, ota, ::showCodex, ::syncCodex) { filename -> exportPicker.launch(filename) }
         webView.addJavascriptInterface(bridge, "ShangAndroid")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

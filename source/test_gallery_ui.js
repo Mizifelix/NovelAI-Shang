@@ -6093,7 +6093,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
           url.value===preset.base_url&&protocol.value===preset.protocol&&b.getAttribute('aria-pressed')==='true'&&
           getComputedStyle(b).borderStyle==='solid','template fills provider, URL, protocol without carrying credentials '+p);
         if(['ollama','lmstudio'].includes(p))ok(key.placeholder.includes('留空')&&url.value.startsWith('http://127.0.0.1:'),'keyless local '+p);
-        if(p==='responses'||p==='compatible')ok(!url.value&&url.placeholder.includes('中转站'),'neutral URL placeholder '+p);
+        if(p==='responses'||p==='compatible')ok(!url.value&&url.placeholder.includes('https://example.com/v1'),'neutral URL placeholder '+p);
       }
       for(const provider of ['responses','openai']){
         templates.find(b=>b.dataset.aiTemplate===provider).click();
@@ -6990,8 +6990,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       const labels=[
         ['漫画流','Manga Flow','マンガ流'],
         ['＋ 连接 Google Gemini','＋ Connect Google Gemini','＋ Google Gemini に接続'],
-        ['自动协议 · 中转站','Auto-detect · Proxy','自動判定 · 中継サービス'],
-        ['＋ 连接 自动协议 · 中转站','＋ Connect Auto-detect · Proxy','＋ 自動判定 · 中継サービスに接続'],
+        ['自动协议 · 自定义服务','Auto-detect · Custom Endpoint','自動判定 · カスタム接続'],
+        ['＋ 连接 自动协议 · 自定义服务','＋ Connect Auto-detect · Custom Endpoint','＋ 自動判定 · カスタム接続に接続'],
         ['画稿保存失败：E1','Could not save the draft: E1','下書きを保存できません：E1'],
         ['任务记录已移除','Task record removed','タスクの記録は削除されました'],
         ['本机 Antigravity · Google 订阅','Local Antigravity · Google subscription','ローカルのAntigravity・Google サブスクリプション'],
@@ -7020,9 +7020,9 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
           document.querySelector('.top-actions').getBoundingClientRect().left,'top bar language picker fits '+code);
         const relay=$('aiConfigProvider').querySelector('option[value="responses"]');
         const template=document.querySelector('[data-ai-template="responses"]');
-        ok(relay.textContent===template.textContent&&relay.textContent===['自动协议 · 中转站','Auto-detect · Proxy','自動判定 · 中継サービス'][index],
+        ok(relay.textContent===template.textContent&&relay.textContent===['自动协议 · 自定义服务','Auto-detect · Custom Endpoint','自動判定 · カスタム接続'][index],
           'relay provider label, value and template '+code);
-        ok($('aiConfigURL').placeholder===['https://你的中转站/v1（勿填控制台）','https://your-proxy/v1 (not the dashboard URL)','https://your-proxy/v1（管理画面のURLは不可）'][index],
+        ok($('aiConfigURL').placeholder===['https://example.com/v1（勿填控制台）','https://example.com/v1 (not the dashboard URL)','https://example.com/v1（管理画面のURLは不可）'][index],
           'relay base URL hint '+code);
         for(const [id,...values] of [
           ['artistQuicktag','✦ 法典图鉴 ↗','✦ QuickTag ↗','✦ QuickTag ↗'],

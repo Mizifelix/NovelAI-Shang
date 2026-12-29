@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
 import { withChrome } from './chrome.mjs'
 import {
-  MODELS, SAMPLERS, generate, generationPayload, subscription, estimate, generationQuote,
+  MODELS, SAMPLERS, generate, generationPayload, subscription, probeThird, estimate, generationQuote,
   directorQuote, fitsUpscale, upscale, upscaleQuote, unzipImages
 } from '../web/novelai-client.js'
 import { readPngMeta, writePngMeta } from '../web/png-meta.js'
@@ -274,6 +274,102 @@ test('NovelAI: subscription sums fixed and purchased Anlas, checks Opus and V5 u
   assert.equal(mock.mock.callCount(), 4)
 })
 
+test('Third-party: read-only 404 fallback, billing separation and no tier-based Opus', async t => {
+  const site = 'https://gateway.invalid/nai'
+  const calls = []
+  const info = {active:true,tier:3,usage:{isNegative:false},
+    trainingStepsLeft:{fixedTrainingStepsLeft:15,purchasedTrainingSteps:4}}
+  let replies = [new Response(null,{status:404}), Response.json({
+    subscription:{...info,shang_relay:{available_credits:7}}, metadata:'private'
+  })]
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    calls.push({url,...options})
+    return replies.shift()
+  })
+  const probe = () => probeThird(site + '/','Bearer Bearer fixture')
+  const account = await probe()
+  assert.deepEqual(calls.map(c => c.url),[site + '/user/subscription',site + '/user/data'])
+  assert.ok(calls.every(c => c.method === 'GET' && !c.body && c.headers.Authorization === 'Bearer fixture' &&
+    c.credentials === 'omit' && c.redirect === 'error' && c.signal === calls[0].signal))
+  assert.equal(account.credits,7)
+  assert.equal(account.anlas,null)
+  assert.equal(account.balance_unit,'credits')
+  assert.equal(account.billing_kind,'shang_compatible')
+  assert.doesNotMatch(JSON.stringify(account),/private|fixture/)
+  replies = [Response.json(info), Response.json({shang_relay:{balance:0},subscription:info}),
+    Response.json({}), new Response(null,{status:404}), new Response(null,{status:404})]
+  const other = await probe(), zero = await probe(), unknown = await probe(), unavailable = await probe()
+  assert.equal(other.anlas,19)
+  assert.equal(other.credits,null)
+  assert.equal(other.balance_unit,'anlas')
+  assert.equal(zero.credits,0)
+  assert.equal(unknown.balance_unknown,true)
+  assert.ok(!unknown.unavailable)
+  assert.equal(unavailable.unavailable,true)
+  for (const result of [account,other,zero,unknown,unavailable]) {
+    assert.equal(result.opus,false)
+    assert.equal(result.official_free_entitlement,false)
+    assert.equal(result.active,false)
+    assert.equal(generationQuote(draft,{...result,active:true,tier:3}).known,false)
+  }
+})
+
+test('Third-party: non-404 statuses, invalid replies and byte limits never retry or echo upstream',async t => {
+  let response
+  const requests = t.mock.method(globalThis,'fetch',async () => response)
+  const probe = () => probeThird('https://image.novelai.net','fixture')
+  const statuses = [201,204,302,401,403,429,500,502,503]
+  for (const status of statuses) {
+    response = new Response(status === 204 ? null : '{"message":"private"}',{status})
+    await assert.rejects(probe(),error => error.status === status &&
+      error.message.includes(String(status)) && !/private|fixture/.test(error.message))
+  }
+  assert.equal(requests.mock.callCount(),statuses.length)
+  for (response of [new Response(' \n <html>private'),new Response('{}',{headers:{'Content-Type':'text/html'}})]) {
+    await assert.rejects(probe(),e => e.html === true && e.status === 200 && !e.message.includes('private'))
+  }
+  for (response of [Response.json([]),Response.json(null),new Response('private'),
+    new Response('{}',{headers:{'Content-Length':'5'}})]) {
+    await assert.rejects(probe(),e => e.status === 200 && !e.message.includes('private'))
+  }
+  response = new Response('{}',{headers:{'Content-Length':'262145'}})
+  await assert.rejects(probe(),/256 KiB/)
+  const full = JSON.stringify({data:'字'.repeat(87377) + 'ab'})
+  assert.equal(Buffer.byteLength(full),256*1024)
+  response = new Response(full)
+  assert.equal((await probe()).balance_unknown,true)
+  response = new Response(full + ' ')
+  await assert.rejects(probe(),/256 KiB/)
+})
+
+test('Third-party: private literals and invalid bases rejected offline; one 10 s deadline and caller cancellation', async t => {
+  const requests = t.mock.method(globalThis,'fetch',async (url,{signal}) =>
+    new Promise((resolve,reject) => signal.addEventListener('abort',() => reject(signal.reason))))
+  for (const host of ['localhost.','sub.localhost','127.1','0x7f000001','10.0.0.1','100.64.0.1','169.254.169.254',
+    '172.16.0.1','192.168.0.1','192.0.2.1','198.18.0.1','203.0.113.1','224.1.2.3','[::1]','[::ffff:127.0.0.1]',
+    '[fd01::1]','[fe80::1]','[2001:db8::1]','[2002:7f00::1]','[3fff::1]','gateway.invalid:0']) {
+    await assert.rejects(probeThird('https://' + host,'fixture'),/HTTPS/)
+  }
+  for (const site of ['http://gateway.invalid','https://gateway.invalid?x=1','https://name@proxy']) {
+    await assert.rejects(probeThird(site,'fixture'),/HTTPS/)
+  }
+  assert.equal(requests.mock.callCount(),0)
+  const site = 'https://gateway.invalid'
+  const controller = new AbortController()
+  const pending = probeThird(site,'fixture',controller.signal)
+  controller.abort()
+  await assert.rejects(pending,{name:'AbortError'})
+  let expire
+  t.mock.method(globalThis,'setTimeout',(fn,delay) => {
+    assert.equal(delay,10000)
+    expire = fn
+  })
+  const timed = probeThird(site,'fixture')
+  expire()
+  await assert.rejects(timed,/超时/)
+  assert.equal(requests.mock.callCount(),2)
+})
+
 test('NovelAI: HTTP hints, JSON message redaction, invalid subscription and abort (offline)', async t => {
   let response
   const mock = t.mock.method(globalThis, 'fetch', async (url, {method,headers}) => {
@@ -340,6 +436,15 @@ test('NovelAI: native transport diagnostics keep only kind and request host acro
     })
   }
   assert.equal(calls,6,'No automatic POST retry')
+  const probe = () => request({url:'https://relay.invalid/user/subscription',method:'GET',thirdParty:true})
+  reply = {status:200,headers:{'content-type':['text/html']},body:'{}'}
+  await assert.rejects(probe(),{html:true})
+  reply = {status:200,body:'字'.repeat(90000)}
+  await assert.rejects(probe(),/256 KiB/)
+  reply = {error:'TooLarge',errorKind:'tooLarge'}
+  await assert.rejects(probe(),/256 KiB/)
+  reply = {status:403}
+  await assert.rejects(probe(),{status:403})
   for (const [status,hint] of [[401,'NovelAI Token 无效 (401)'],[402,'Anlas 余额不足 (402)'],[429,'请求过于频繁']]) {
     reply = {status,body:JSON.stringify({message:'Authorization: Bearer fixture'})}
     await assert.rejects(send(),e => e.status === status && e.message.includes(hint) && !e.message.includes('fixture'))

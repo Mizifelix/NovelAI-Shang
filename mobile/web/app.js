@@ -1,7 +1,8 @@
 import { initArtists, cloudArtistSequence, syncCloudArtists } from './artist-store.js'
 import {
   DEFAULT_RELAY, getRelayConfig, saveRelayConfig, normalizeRelayUrl, paymentUrl, economyEstimates, relay,
-  hasRelaySession, logoutRelay, lastRelayJob, setQuoteApproval
+  hasRelaySession, logoutRelay, lastRelayJob, setQuoteApproval, thirdBaseURL, thirdKey,
+  parseThirdPartyPaste, saveThirdProfile, switchThirdProfile, deleteThirdProfile
 } from './relay-client.js'
 import { DEFAULT_OTA_PUBLIC_KEY, checkOta } from './ota-client.js'
 import { initPrompts } from './prompt-store.js'
@@ -29,7 +30,7 @@ import {
 } from './send-filter.js'
 import { initModelSwitcher, isRelaySlot, providerName } from './model-switcher.js'
 import {
-  MODELS, SAMPLERS, SCHEDULES, EMOTIONS, fitsUpscale, subscription, generate, generationQuote, characterLimit,
+  MODELS, SAMPLERS, SCHEDULES, EMOTIONS, fitsUpscale, subscription, probeThird, generate, generationQuote, characterLimit,
   director, directorQuote, upscale, upscaleQuote, supportsReference, resumeRelayImages
 } from './novelai-client.js'
 import { seriesSend, parseSeriesPlan, frameDraft, checkPrompts, referenceId, extractStyle } from './series-store.js'
@@ -319,6 +320,7 @@ async function work(fn, retry) {
     task = null
     cancel.hidden = true
     $('again').disabled = false
+    if (!hasRelaySession() && !$('relayKeys').hidden) showRelayAccount()
     if (!hasRelaySession() && hostedConfig) clearHostedAI()
     if (channel === 'shang_relay' && !hasRelaySession() && account?.relay) {
       showBalance(null)
@@ -443,6 +445,10 @@ function setLanguage(lang) {
   translate()
   studioMode($('studioPolarity').value)
   renderBalance()
+  if (testedThird) {
+    const {status} = testedThird
+    $('thirdProbe').textContent = (status.unavailable ? '' : t('thirdOK') + ' · ') + thirdBalance(status)
+  } else if (!task) resetThirdTest()
   showOtpTimer()
   $('relayReport').hidden = true
   artists.translate()
@@ -600,14 +606,28 @@ $('connectGuide').onclick = $('addAPI').onclick = () => openAPI()
 $('token').oninput = () => { $('status').hidden = $('token').value.trim() !== token }
 function renderBalance() {
   const amount = account?.credits ?? account?.anlas
-  $('channelChip').textContent = t(channel + 'Chip')
+  const config = getRelayConfig()
+  const profile = channel === 'third_party' && config.thirdProfiles.find(row => row.id === config.thirdActiveId)
+  $('channelChip').toggleAttribute('data-profile',!!profile)
+  $('channelChip').textContent = profile ? '🌐 ' + t('third_partyChip') + ' · ' + profile.name : t(channel + 'Chip')
+  $('balance').toggleAttribute('data-cloud',!!account?.relay)
   $('balance').lastElementChild.textContent = amount == null ? '—'
+    : account.relay ? ' · ' + t('relayPrincipal').replace('{n}',amount)
     : Intl.NumberFormat('en', { notation:'compact' }).format(amount)
   const label = account?.unavailable ? t('noSubscription') : account?.relay ? t('relayCredits') + ' · ' + amount
+    : channel === 'third_party' && account ? thirdBalance(account)
     : account ? amount + ' Anlas' + (account.opus ? ' · Opus' : '') : ''
   $('status').textContent = channel === 'official' ? label : ''
   $('thirdStatus').textContent = channel === 'third_party' ? label : ''
-  $('balance').title = t(channel) + (label ? ' · ' + label : '')
+  for (const [id,regular,third] of [['modelHint','modelHint','thirdBilling'],['cutCost','cutCost','thirdBilling'],
+    ['saverLabel','saver','thirdSaver'],['opusSize','opusSize','thirdSize']]) {
+    const key = channel === 'third_party' ? third : regular
+    $(id).dataset.i = key
+    $(id).textContent = t(key)
+  }
+  $('pickReference').querySelector('span').dataset.i = channel === 'third_party' ? 'refs' : 'reference'
+  $('pickReference').querySelector('span').textContent = t(channel === 'third_party' ? 'refs' : 'reference')
+  $('balance').title = (profile ? $('channelChip').textContent : t(channel)) + (label ? ' · ' + label : '')
   if (channel === 'shang_relay') renderRelayWallet(account?.summary)
   showRelayAccount()
 }
@@ -693,14 +713,11 @@ function showChannel() {
   $('credentials').hidden = channel !== 'official'
   $('thirdCredentials').hidden = channel !== 'third_party'
   $('relayPanel').hidden = channel !== 'shang_relay'
-  $('thirdUrl').value = config.thirdUrl
-  $('thirdToken').value = config.thirdToken
-  $('thirdRemember').checked = config.thirdRemember
-  $('relayHost').textContent = new URL(config.relayUrl).host
-  $('relayUrl').value = config.relayUrl
+  editThird(channel === 'third_party' ? config.thirdActiveId : '')
+  renderThirdProfiles()
+  $('relayUrl').value = config.relayUrl === DEFAULT_RELAY ? '' : config.relayUrl
   editRelayAddress(config.relayUrl !== DEFAULT_RELAY)
   $('relayRemember').checked = config.relayRemember
-  choose('relayPool',config.poolMode)
   $('otaKey').value = localStorage.getItem('shang.otaKey:' + config.relayUrl) || DEFAULT_OTA_PUBLIC_KEY
   $('relaySite').hidden = false
   showRelayAccount()
@@ -709,7 +726,6 @@ function showChannel() {
 }
 function switchChannel(mode) {
   if (task) return notify(t('working'))
-  if (checkout) checkout.activate = false
   clearRelayPanel()
   channel = saveRelayConfig({mode}).mode
   ++balanceRequest
@@ -722,22 +738,144 @@ function switchChannel(mode) {
 for (const button of all('#channels button')) button.onclick = () => {
   if (channel !== button.dataset.channel) switchChannel(button.dataset.channel)
 }
-$('thirdUrl').oninput = () => {
-  if ($('thirdUrl').value.trim() !== getRelayConfig().thirdUrl) $('thirdToken').value = ''
-  $('thirdStatus').textContent = ''
+let editingThird = '', testedThird
+function thirdBalance(status) {
+  if (status.unavailable) return '404 · ' + t('noSubscription')
+  const amount = status.credits ?? status.anlas ?? '—'
+  return amount + ' ' + (status.balance_unit === 'credits' ? t('shangCredits') : 'Anlas')
 }
+function resetThirdTest() {
+  testedThird = null
+  $('thirdProbe').textContent = ''
+  $('thirdProbe').removeAttribute('data-error')
+  $('thirdSaveAnyway').hidden = true
+}
+function editThird(id) {
+  resetThirdTest()
+  const config = getRelayConfig()
+  const profile = config.thirdProfiles.find(row => row.id === id)
+  editingThird = id
+  $('thirdPaste').value = ''
+  $('thirdName').value = profile?.name || ''
+  $('thirdUrl').value = profile?.url || ''
+  $('thirdToken').value = profile?.token || ''
+  $('thirdRemember').checked = config.thirdRemember
+}
+function useThird(status) {
+  ++balanceRequest
+  editThird(getRelayConfig().thirdActiveId)
+  renderThirdProfiles()
+  showBalance(status)
+  updateAccess()
+}
+function renderThirdProfiles() {
+  const {thirdActiveId,thirdProfiles} = getRelayConfig()
+  $('thirdProfiles').replaceChildren(...thirdProfiles.map(({id,name,url}) => {
+    const row = el('div')
+    row.className = 'row'
+    const select = el('button',name), edit = localLabel('button','thirdEdit'), remove = localLabel('button','thirdDelete')
+    for (const button of [select,edit,remove]) button.type = 'button'
+    select.title = url
+    select.setAttribute('aria-pressed',id === thirdActiveId)
+    select.onclick = () => {
+      if (task) return notify(t('working'))
+      switchThirdProfile(id)
+      useThird(null)
+    }
+    edit.onclick = () => {
+      editThird(id)
+      $('thirdName').focus()
+    }
+    remove.onclick = () => {
+      if (task) return notify(t('working'))
+      const current = id === thirdActiveId
+      if (!confirm(t(current ? 'thirdReplace' : 'thirdDeleteConfirm') + '\n' + name)) return
+      if (current && !switchChannel('official')) return
+      deleteThirdProfile(id)
+      if (id === editingThird) editThird('')
+      renderThirdProfiles()
+    }
+    row.append(select,edit,remove)
+    return row
+  }))
+}
+$('thirdNew').onclick = () => {
+  editThird('')
+  $('thirdPaste').focus()
+}
+$('thirdUrl').oninput = () => {
+  $('thirdToken').value = ''
+  resetThirdTest()
+}
+$('thirdToken').oninput = resetThirdTest
+$('thirdRemember').onchange = () => {
+  // Revocation of plaintext storage takes effect even if the next test fails or is cancelled.
+  if (!$('thirdRemember').checked) saveRelayConfig({remember:false})
+}
+$('thirdPaste').oninput = () => {
+  const text = $('thirdPaste').value
+  $('thirdPaste').value = ''
+  resetThirdTest()
+  try {
+    const {url,token} = parseThirdPartyPaste(text)
+    if (url && url !== $('thirdUrl').value) {
+      $('thirdUrl').value = url
+      $('thirdToken').value = ''
+    }
+    if (token) $('thirdToken').value = token
+    $('thirdProbe').textContent = t('thirdParsed')
+  } catch (error) {
+    $('thirdProbe').setAttribute('data-error','')
+    $('thirdProbe').textContent = failure(error)
+  }
+}
+function thirdInput() {
+  return {id:editingThird,name:$('thirdName').value,url:thirdBaseURL($('thirdUrl').value),token:thirdKey($('thirdToken').value)}
+}
+function saveTestedThird(input,anyway) {
+  const {url,token,status} = testedThird
+  if (input.url !== url || input.token !== token || !!status.unavailable !== anyway) return resetThirdTest()
+  saveThirdProfile(input,$('thirdRemember').checked)
+  useThird(status)
+  notify(t('thirdSaved'))
+}
+function testThird(save) {
+  if (channel !== 'third_party' || !$('thirdCredentials').reportValidity()) return
+  work(async signal => {
+    const input = thirdInput()
+    if (save && testedThird && testedThird.url === input.url && testedThird.token === input.token) {
+      if (!testedThird.status.unavailable) saveTestedThird(input,false)
+      return
+    }
+    resetThirdTest()
+    $('thirdCredentials').inert = true
+    panelTask = task
+    $('thirdProbe').textContent = t('working')
+    try {
+      const status = await probeThird(input.url,input.token,signal)
+      signal.throwIfAborted()
+      if (!$('config').open) return
+      testedThird = {url:input.url,token:input.token,status}
+      $('thirdProbe').textContent = (status.unavailable ? '' : t('thirdOK') + ' · ') + thirdBalance(status)
+      $('thirdSaveAnyway').hidden = !status.unavailable
+      if (save && !status.unavailable) saveTestedThird(input,false)
+    } catch (error) {
+      if (signal.aborted) return resetThirdTest()
+      $('thirdProbe').setAttribute('data-error','')
+      $('thirdProbe').textContent = failure(error)
+    } finally {
+      panelTask = null
+      $('thirdCredentials').inert = false
+    }
+  })
+}
+$('thirdTest').onclick = () => testThird(false)
 $('thirdCredentials').onsubmit = e => {
   e.preventDefault()
-  if (channel !== 'third_party') return
-  work(async signal => {
-    const next = saveRelayConfig({thirdUrl:$('thirdUrl').value,thirdToken:$('thirdToken').value,
-      remember:$('thirdRemember').checked})
-    $('thirdUrl').value = next.thirdUrl
-    ++balanceRequest
-    showBalance(null)
-    updateAccess()
-    if (imageConnected()) await refreshBalance(signal)
-  })
+  testThird(true)
+}
+$('thirdSaveAnyway').onclick = () => {
+  if (!task && testedThird?.status.unavailable) saveTestedThird(thirdInput(),true)
 }
 
 let otpTimer, panelTask, paymentChoice, catalogTask, pendingTopup
@@ -751,6 +889,9 @@ function showOtpTimer() {
 }
 function clearSecret() {
   $('relayNewKey').value = ''
+  $('relayNewKey').type = 'password'
+  $('relayReveal').dataset.i = 'relayReveal'
+  $('relayReveal').textContent = t('relayReveal')
   $('relaySecret').hidden = true
 }
 function clearTopup() {
@@ -767,7 +908,7 @@ function clearRelayPanel() {
   catalogTask?.abort()
   clearRelayAuth()
   clearSecret()
-  $('relayKeyBudget').value = 0
+  $('relayKeyDaily').value = $('relayKeyBudget').value = 0
   paymentChoice = ''
   choose('relayPayment','afdian')
   for (const button of all('#relayPayment button')) button.disabled = false
@@ -782,11 +923,22 @@ function clearRelayPanel() {
 $('config').addEventListener('close',() => {
   if ($('config').open) return
   panelTask?.abort()
+  editThird('')
   clearRelayPanel()
 })
+function relayHost(url) {
+  return url === DEFAULT_RELAY ? t('relayDefaultHost') : new URL(url).host
+}
 function showRelayAccount() {
   const loggedIn = hasRelaySession()
+  const {relayUrl} = getRelayConfig()
+  $('relayHost').textContent = relayHost(relayUrl)
+  $('relayKeys').hidden = !loggedIn || $('relaySite').hidden
+  $('relayApiUrl').value = relayUrl === DEFAULT_RELAY ? t('relayDefaultHost') : relayUrl + '/nai'
   if (!loggedIn) {
+    clearSecret()
+    $('relayKeys').open = false
+    $('relayKeyList').replaceChildren()
     resetCheckout()
     clearHostedAI()
     // An expired session must not leave private orders in the public shop.
@@ -803,12 +955,12 @@ function showRelayAccount() {
 function relayWork(action) {
   work(async signal => {
     panelTask = task
-    $('relayPanel').inert = true
+    $('relayKeys').inert = $('relayPanel').inert = true
     try {
       await action(signal)
     } finally {
       panelTask = null
-      $('relayPanel').inert = false
+      $('relayKeys').inert = $('relayPanel').inert = false
       showRelayAccount()
       updateAccess()
     }
@@ -824,22 +976,26 @@ $('relayEdit').onclick = () => {
   const open = $('relayAddress').hidden
   editRelayAddress(open)
   if (open) $('relayUrl').focus()
-  else if ($('relaySite').hidden) {
-    $('relayUrl').value = getRelayConfig().relayUrl
+  else {
+    const {relayUrl} = getRelayConfig()
+    $('relayUrl').value = relayUrl === DEFAULT_RELAY ? '' : relayUrl
+    if (!$('relaySite').hidden) return
     $('relaySite').hidden = false
+    showRelayAccount()
     showRelayCatalog()
   }
 }
 $('relayDefault').onclick = () => useRelaySite(DEFAULT_RELAY)
 $('relayUrl').oninput = () => {
   editRelayAddress(true)
-  const changed = $('relayUrl').value.trim() !== getRelayConfig().relayUrl
+  const changed = ($('relayUrl').value.trim() || DEFAULT_RELAY) !== getRelayConfig().relayUrl
   if (changed === $('relaySite').hidden) return
   $('relaySite').hidden = changed
+  $('relayKeys').hidden = changed || !hasRelaySession()
   if (changed) clearRelayPanel()
   else showRelayCatalog()
 }
-$('relayApply').onclick = () => useRelaySite($('relayUrl').value)
+$('relayApply').onclick = () => useRelaySite($('relayUrl').value.trim() || DEFAULT_RELAY)
 function useRelaySite(input) {
   if (input === getRelayConfig().relayUrl) return showChannel()
   relayWork(() => {
@@ -847,19 +1003,12 @@ function useRelaySite(input) {
     if (relayUrl !== getRelayConfig().relayUrl) {
       resetCheckout()
       clearRelayPanel()
-      saveRelayConfig({relayUrl,poolMode:'economy'})
+      saveRelayConfig({relayUrl})
       ++balanceRequest
       showBalance(null)
     }
     showChannel()
   })
-}
-for (const button of all('#relayPool button')) button.onclick = () => {
-  if (task) return notify(t('working'))
-  const poolMode = button.dataset.value
-  if (checkout) checkout.activate = false
-  saveRelayConfig({poolMode})
-  choose('relayPool',poolMode)
 }
 function authTab(value) {
   choose('relayTabs',value)
@@ -897,7 +1046,7 @@ $('relayAuth').onsubmit = e => {
     showRelayAccount()
     $('relayShop').open = true
     try {
-      if (selected) await createRelayOrder(selected,signal)
+      if (selected) await resumeTopup(selected,signal)
     } finally {
       await refreshBalance(signal,true)
     }
@@ -923,7 +1072,7 @@ setQuoteApproval(({pool_mode,quoted_credits},signal) => {
   }
   const message = batch?.remaining > 1
     ? t('relayBatchConfirm').replace('{count}',batch.remaining) : t('relayConfirm')
-  if (!confirm(getRelayConfig().relayUrl + ' · ' + t(pool_mode === 'paid' ? 'paidPool' : 'economy') +
+  if (!confirm(relayHost(getRelayConfig().relayUrl) +
       '\n' + message.replace('{n}',quoted_credits))) return false
   if (batch) batchLimits.set(signal,{pool:pool_mode,limit:quoted_credits,remaining:batch.remaining-1})
   return true
@@ -994,7 +1143,7 @@ function checkHint(key) {
 function startCheckout(order,points) {
   if (paymentCheck) resetCheckout()
   const started = Date.now()
-  checkout = {order,points,started,next:started+6000,activate:true}
+  checkout = {order,points,started,next:started+6000}
   $('relaySuccess').hidden = true
   $('relayDue').textContent = priceYuan(order.amount_fen)
   $('relayWaiting').hidden = false
@@ -1037,11 +1186,6 @@ async function paymentReceived(order,result,signal) {
     checkout = null
     checkAfter = 0
     $('relayWaiting').hidden = true
-    if (current.activate && channel === 'shang_relay') {
-      saveRelayConfig({mode:'shang_relay',poolMode:'economy'})
-      choose('relayPool','economy')
-      updateAccess()
-    }
   }
   // A webhook may have already settled the order before /check (no new grant).
   const points = result.granted_credits ?? current?.points
@@ -1182,10 +1326,30 @@ async function loadRelayProducts(signal) {
   return {items,channels}
 }
 $('relayCancelTopup').onclick = clearTopup
-async function createRelayOrder({sku,method,channels,points},signal) {
+async function resumeTopup(selected,signal) {
+  const {sku,method,site,priceFen,points,membershipDays,dailyCredits} = selected
+  if (site !== getRelayConfig().relayUrl) throw new Error(t('relayPlanChanged'))
+  const {items,channels} = await relay.products(signal)
+  signal.throwIfAborted()
+  const matches = items.filter(item => item.sku === sku)
+  const item = matches[0]
+  const enabled = {afdian:channels.afdian_enabled,manual:channels.manual_pay_enabled,epay:channels.epay_enabled}
+  if (site !== getRelayConfig().relayUrl || matches.length !== 1 || !enabled[method] ||
+      (method === 'afdian' && item.afdian_ready === false) || item.price_fen !== priceFen ||
+      item.credits + (item.bonus_credits ?? 0) !== points || item.membership_days !== membershipDays ||
+      item.daily_credits !== dailyCredits) {
+    showRelayCatalog()
+    throw new Error(t('relayPlanChanged'))
+  }
+  await createRelayOrder({...selected,channels},signal)
+}
+async function createRelayOrder({sku,method,channels,points,site,priceFen},signal) {
+  if (site !== getRelayConfig().relayUrl) throw new Error(t('relayPlanChanged'))
   const order = await relay.createOrder({sku,channel:method},signal)
   signal.throwIfAborted()
-  if (order.channel !== method) throw new Error(t('invalidReply'))
+  if (order.channel !== method || order.amount_fen !== priceFen || (order.sku != null && order.sku !== sku)) {
+    throw new Error(t('relayPlanChanged'))
+  }
   if (method === 'afdian' && order.review_status === 'PENDING_PAYMENT') {
     startCheckout(order,points)
     return
@@ -1196,6 +1360,7 @@ async function createRelayOrder({sku,method,channels,points},signal) {
 }
 function productCard(product,channels,rates) {
   const {name,sku,price_fen,credits,bonus_credits = 0,max_per_user,membership_days,daily_credits} = product
+  const site = getRelayConfig().relayUrl
   const points = credits + bonus_credits
   const card = el('button')
   card.className = 'relay-product'
@@ -1233,7 +1398,7 @@ function productCard(product,channels,rates) {
     if (paymentCheck) return notify(t('working'))
     const method = $('relayPayment').value
     const item = name + ' · ' + priceYuan(price_fen)
-    const selected = {sku,method,channels,points}
+    const selected = {sku,method,channels,points,site,priceFen:price_fen,membershipDays:membership_days,dailyCredits:daily_credits}
     if (method !== 'afdian' && !confirm(t('relayOrderConfirm') + '\n' +
       $('relayPayment').querySelector('.active').textContent + ' · ' + item)) return
     if (hasRelaySession()) return relayWork(signal => createRelayOrder(selected,signal))
@@ -1310,19 +1475,22 @@ $('relayRedeem').onclick = () => {
 
 async function listRelayKeys(signal) {
   const {items} = await relay.keys(signal)
-  showList('relayKeyList',items.map(({id,name,prefix,status,credit_used,credit_limit}) => {
+  signal.throwIfAborted()
+  showList('relayKeyList',items.map(({id,name,prefix,status,credit_used,credit_limit,daily_credit_limit}) => {
     const row = el('div')
     row.className = 'row spread'
     const info = el('div')
-    info.append(el('b',name),el('p',prefix + '…' + (credit_limit ? ' · ' + credit_used + ' / ' + credit_limit : '')))
+    info.append(el('b',name),el('p',prefix + '…'),
+      localLabel('p','relayKeyDailyUsage',daily_credit_limit || '∞'),
+      localLabel('p','relayKeyTotalUsage',(credit_used ?? 0) + ' / ' + (credit_limit || '∞')))
     row.append(info)
     if (status === 'ACTIVE') {
       const revoke = localLabel('button','relayRevoke')
       revoke.onclick = () => {
         if (!confirm(t('relayRevokeConfirm') + '\n' + name)) return
         relayWork(async signal => {
+          clearSecret()
           await relay.revokeKey(id,signal)
-          if ($('relayNewKey').value.startsWith(prefix)) clearSecret()
           revoke.replaceWith(localLabel('small','relayRevoked'))
         })
       }
@@ -1333,25 +1501,42 @@ async function listRelayKeys(signal) {
 }
 $('relayListKeys').onclick = () => relayWork(listRelayKeys)
 $('relayCreate').onclick = () => {
-  if (!$('relayKeyName').reportValidity() || !$('relayKeyBudget').reportValidity()) return
+  if (!['relayKeyName','relayKeyBudget','relayKeyDaily'].every(id => $(id).reportValidity())) return
+  const total = $('relayKeyBudget').valueAsNumber, daily = $('relayKeyDaily').valueAsNumber
+  if (!total && !daily && !confirm(t('relayKeyUnlimited'))) return
   relayWork(async signal => {
-    const {key} = await relay.createKey($('relayKeyName').value.trim(),signal,$('relayKeyBudget').valueAsNumber)
-    if (typeof key !== 'string' || !/^sk[-]shang-/.test(key)) throw new Error(t('invalidReply'))
+    clearSecret()
+    const {key} = await relay.createKey($('relayKeyName').value.trim(),signal,total,daily)
+    signal.throwIfAborted()
+    if (!$('config').open || !$('relayKeys').open) return
+    if (typeof key !== 'string' || !/^sk[-]shang-[^\s]+$/.test(key)) throw new Error(t('invalidReply'))
     $('relayNewKey').value = key
     $('relayKeyName').value = ''
     $('relaySecret').hidden = false
     await listRelayKeys(signal)
   })
 }
-$('relayCopy').onclick = async () => {
-  $('relayNewKey').select()
+$('relayReveal').onclick = () => {
+  const show = $('relayNewKey').type === 'password'
+  $('relayNewKey').type = show ? 'text' : 'password'
+  $('relayReveal').dataset.i = show ? 'relayHide' : 'relayReveal'
+  $('relayReveal').textContent = t($('relayReveal').dataset.i)
+}
+$('relayDismiss').onclick = clearSecret
+$('relayKeys').ontoggle = () => { if (!$('relayKeys').open) clearSecret() }
+$('relayKeys').querySelector('summary').onclick = () => { if ($('relayKeys').open) clearSecret() }
+$('config').addEventListener('beforetoggle',event => { if (event.newState === 'closed') clearSecret() })
+async function copyRelay(text) {
   try {
-    await navigator.clipboard.writeText($('relayNewKey').value)
+    await navigator.clipboard.writeText(text)
     notify(t('copied'))
   } catch {
     notify(t('relayCopyHint'))
   }
 }
+$('relayCopyUrl').onclick = () => copyRelay(getRelayConfig().relayUrl + '/nai')
+$('relayCopy').onclick = () => copyRelay($('relayNewKey').value)
+$('relayCopyConfig').onclick = () => copyRelay('BASE_URL=' + getRelayConfig().relayUrl + '/nai\nAPI_KEY=' + $('relayNewKey').value)
 
 function reportRelay(message) {
   $('relayReport').textContent = message
@@ -1370,12 +1555,21 @@ $('relayCloud').onclick = () => relayWork(async signal => {
   }
 })
 $('otaKey').oninput = () => { $('relayReport').hidden = true }
+$('otaRestart').onclick = () => {
+  if (task) return notify(t('working'))
+  ShangAndroid.reloadApp()
+}
+function updateReady(bundleVersion) {
+  $('otaRestart').hidden = false
+  return t('otaApplied').replace('{n}',bundleVersion)
+}
 $('relayCheck').onclick = () => relayWork(async signal => {
   $('relayReport').hidden = true
   const baseUrl = getRelayConfig().relayUrl
   const publicKey = $('otaKey').value.trim()
-  const {status,sequence,minShellVersion} = await checkOta({baseUrl,publicKey,signal})
+  const {status,sequence,bundleVersion,minShellVersion} = await checkOta({baseUrl,publicKey,signal})
   if (sequence) localStorage.setItem('shang.otaKey:' + baseUrl,publicKey)
+  if (status === 'otaApplied') return reportRelay(updateReady(bundleVersion))
   reportRelay(t(status) + (sequence ? ' · #' + sequence : minShellVersion ? ' · ' + minShellVersion : ''))
 })
 
@@ -1478,7 +1672,7 @@ $('opusSize').onclick = () => {
 }
 function syncParamPresets() {
   active('#stepPresets button', document.querySelector('#stepPresets [data-step="' + $('steps').value + '"]'))
-  $('stepsNotice').hidden = Number($('steps').value) <= 28
+  $('stepsNotice').hidden = channel === 'third_party' || Number($('steps').value) <= 28
 }
 for (const button of all('#stepPresets button')) button.onclick = () => {
   $('steps').value = button.dataset.step
@@ -1701,7 +1895,7 @@ function directorOptions() {
   }
 }
 let aiStyle, draftStyle
-const refs = initReferences({ changed:refreshPrice, notify, exportJSON, openImages })
+const refs = initReferences({ changed:refreshPrice, notify, exportJSON, openImages, thirdParty:() => channel === 'third_party' })
 const artists = initArtists({ apply:applyStyle, notify, exportJSON, openImages })
 const prompts = initPrompts({
   readDraft:() => ({prompt:$('prompt').value, negative:$('undesired').value, characters:structuredClone(characters)}),
@@ -1818,7 +2012,7 @@ $('refBadge').onclick = () => document.querySelector('[data-source=references]')
 
 function priceDetail(q) {
   if (channel === 'shang_relay') return t('relayQuote')
-  if (account?.unavailable) return t('noSubscription')
+  if (channel === 'third_party') return t('thirdBilling')
   const details = []
   if (q.known) {
     details.push(q.cost + t('points'))
@@ -1835,21 +2029,21 @@ function priceDetail(q) {
 function showDimensions(q) {
   const pixels = q.width * q.height
   const large = pixels > 1048576
-  const cost = channel === 'shang_relay' ? t('relayQuote') : !q.known ? t('unknownPrice') :
+  const cost = channel === 'third_party' ? t('thirdBilling') : channel === 'shang_relay' ? t('relayQuote') : !q.known ? t('unknownPrice') :
     large ? t('overSize') : q.cost ? t('paid') + ' ' + q.cost + t('points') : t(q.note)
   $('pixelInfo').textContent = (pixels / 1048576).toFixed(2) + ' MP · ' + cost
   $('opusSize').classList.toggle('active',large)
   for (const button of $('model').children) {
     const model = button.dataset.value
     const info = t('roleLimit').replace('{n}',characterLimit(model)) + ' · ' +
-      (model.startsWith('nai-diffusion-5-') ? t('quotaFree') : t('opusRange'))
+      (channel === 'third_party' ? t('third_partyChip') : model.startsWith('nai-diffusion-5-') ? t('quotaFree') : t('opusRange'))
     if (button.lastElementChild.textContent !== info) button.lastElementChild.textContent = info
   }
   for (const button of $('sizes').children) {
     const width = Number(button.dataset.width), height = Number(button.dataset.height)
     const cost = button.lastElementChild
     const price = generationQuote({model:$('model').value,width,height,steps:Number($('steps').value)},account)
-    const caption = channel === 'shang_relay' ? (width*height/1048576).toFixed(2) + ' MP'
+    const caption = channel !== 'official' ? (width*height/1048576).toFixed(2) + ' MP'
       : price.known ? (price.cost ? price.cost + t('points') : t(price.note))
       : t(width*height <= 1048576 && Number($('steps').value) <= 28 ? 'opusRange' : 'sizePaid')
     if (cost.textContent !== caption) cost.textContent = caption
@@ -1889,7 +2083,7 @@ function refreshPrice() {
   let q
   if (edit && tool === 'director') {
     q = directorQuote(width,height,$('directorType').value,$('saver').checked,account?.opus)
-    q.known = !!account && !account.unavailable
+    q.known = channel === 'official' && !!account && !account.unavailable
   }
   else if (edit && tool === 'upscale') {
     upscaleCard.disabled = !current || !fitsUpscale(width,height,2)
@@ -1901,7 +2095,7 @@ function refreshPrice() {
       return
     }
     q = upscaleQuote(width,height,2)
-    upscaleCard.lastElementChild.textContent = channel === 'shang_relay' ? t('relayQuote') : t('upQuote').replaceAll('{n}',q.cost)
+    upscaleCard.lastElementChild.textContent = channel === 'third_party' ? t('thirdBilling') : channel === 'shang_relay' ? t('relayQuote') : t('upQuote').replaceAll('{n}',q.cost)
   }
   else {
     const size = dimensions(edit)
@@ -1913,7 +2107,7 @@ function refreshPrice() {
   let quote = q.width + ' × ' + q.height + ' px'
   if (edit && tool === 'upscale') quote = width + '×' + height + ' → ' + quote + ' · ' + upscaleCard.lastElementChild.textContent
   if (edit && ['image','inpaint'].includes(tool)) quote += ' · ' + priceDetail(q)
-  let price = '· ' + (channel === 'shang_relay' && hasRelaySession() ? t('relayQuote') : account?.unavailable ? t('third_party')
+  let price = '· ' + (channel === 'shang_relay' && hasRelaySession() ? t('relayQuote') : channel === 'third_party' ? t('third_party')
     : q.known === false ? t('unknownPrice') : q.cost + t('points'))
   if (!edit) {
     showDimensions(q)
@@ -2139,12 +2333,12 @@ $('photo').onanimationend = () => $('photo').classList.remove('develop')
 const seriesUI = mountSeries({
   active, notify, openImages, plan:planShots, run:runShots, stop:stopTask,
   style:() => aiStyle?.text || draftStyle?.text || extractStyle($('prompt').value),
-  context:() => ({draft:draft(false),account:account?.relay || account?.unavailable ? null : account,canvasId:current?.id})
+  context:() => ({draft:draft(false),account:channel === 'official' ? account : null,canvasId:current?.id})
 })
 // The existing series sheet calculates Anlas only. Never present that subtotal as relay credits.
 new MutationObserver(() => {
-  if (channel !== 'shang_relay') return
-  $('seriesQuote').textContent = t('relaySeriesQuote')
+  if (channel === 'official') return
+  $('seriesQuote').textContent = t(channel === 'third_party' ? 'thirdBilling' : 'relaySeriesQuote')
   $('seriesBalance').textContent = $('balance').title
   const button = $('seriesStart')
   if (button.textContent.includes('\n')) button.textContent = button.textContent.split('\n')[0]
@@ -4020,3 +4214,13 @@ if (imageId !== '') {
   if (record) await setImage(record,true)
 }
 document.body.dataset.ready = 'true'
+// Confirm only after initialization and a paint, never when a download merely finishes.
+requestAnimationFrame(() => requestAnimationFrame(async () => {
+  window.ShangAndroid?.confirmOtaReady?.()
+  const {relayUrl} = getRelayConfig()
+  const key = localStorage.getItem('shang.otaKey:' + relayUrl)
+  if (!window.ShangAndroid?.applyMobileOta || channel !== 'shang_relay' ||
+      relayUrl !== DEFAULT_RELAY || (key && key !== DEFAULT_OTA_PUBLIC_KEY)) return
+  const {status,bundleVersion} = await checkOta({baseUrl:relayUrl})
+  if (status === 'otaApplied') notify(updateReady(bundleVersion))
+}))

@@ -24,7 +24,7 @@ export const PRESETS = [
   ['kimi', 'Kimi', 'openai', 'https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
   ['minimax', 'MiniMax', 'openai', 'https://api.minimax.chat/v1', 'MiniMax-M2'],
   ['azure', 'Azure OpenAI', 'azure', '', ''],
-  ['auto', 'Auto · 自动协议中转站', 'auto', '', ''],
+  ['auto', 'Custom Endpoint', 'auto', '', ''],
   ['compatible', 'OpenAI · 兼容自定义', 'openai', '', ''],
 ].map(([id, label, protocol, baseUrl, model]) => ({ id, label, protocol, baseUrl, model }));
 
