@@ -224,7 +224,7 @@ class OfflineTests(OfflinePromptTests):
 
     def test_local_agy_profile_login_usage_optional(self):
         run, launch = self.agy_mocks()
-        login = subprocess.CompletedProcess([], 0, 'Logged in as local@example.com\n', '')
+        login = subprocess.CompletedProcess([], 0, 'Logged in as offline-user\n', '')
         for usage in (subprocess.CompletedProcess([], 0, 'Gemini: 72% remaining\n', ''),
                       subprocess.CompletedProcess([], 1, '', 'unknown command'),
                       subprocess.TimeoutExpired('agy usage', 3)):
@@ -232,7 +232,7 @@ class OfflineTests(OfflinePromptTests):
             run.side_effect = [login, run.return_value, usage]
             report = self.api.ai_test_profile({'id': 'local_agy'})
             self.assertTrue(report['ok'])
-            self.assertIn('登录状态：Logged in as local@example.com', report['message'])
+            self.assertIn('登录状态：Logged in as offline-user', report['message'])
             self.assertEqual('额度概览：Gemini: 72% remaining' in report['message'],
                              getattr(usage, 'returncode', None) == 0)
             self.assertEqual([c.args[0][1:] for c in run.call_args_list],
@@ -569,7 +569,7 @@ class OfflineTests(OfflinePromptTests):
         source = api._store.archive(fixture()[0], '目标')
         trial = api._store.archive(fixture(color='#112233')[0], '样张', parent_id=source)
         api._token = Mock(return_value='offline')
-        api.quote_cost = Mock(return_value=dict(balance=100, per_image=1))
+        api.quote_cost = Mock(return_value=dict(balance=100, per_image=1, account={'anlas': 100}))
         api._generate = Mock(return_value=dict(status='generated', ids=[trial], folder='研究'))
         selection = dict(pid='local_agy', model='claude-opus-5-5', reasoning=DEFAULT, chatgpt_profile_id=None,
                          workspace_id='image:'+source, direct=True, direct_command='看图写词')
@@ -2773,7 +2773,7 @@ class OfflineTests(OfflinePromptTests):
         self.assertEqual(validate_url('http://localhost:8000/v1'), 'http://localhost:8000/v1')
         with self.assertRaisesRegex(ValueError, '^这是控制台页面，不是 API 地址；请填写服务商提供的 /v1 接口基础地址（如 https://你的中转站/v1）$'):
             validate_url('https://relay.example.com/console')
-        for url in ('http://relay.example.com/v1','https://key@relay.example.com/v1','https://relay.example.com/v1?key=x',
+        for url in ('http://relay.example.com/v1','https://user@localhost/v1','https://relay.example.com/v1?key=x',
                     'https://relay.example.com/v1#x','https://@relay.example.com/v1','http://localhost.evil.invalid/v1',
                     'https://relay.example.com:65536/v1','https://relay.example.com/v1 /models','https://re\nlay.example.com/v1',
                     'https://relay.example.com/v1/messages?key=secret','https://relay.example.com/v1#x/models'):

@@ -21,9 +21,17 @@ function installMock() {
   }
   window.ShangAndroid = {
     setSystemBars() {},
+    cancelRequest() {},
     httpRequest(id,payload) {
       const {url,headers,body,method} = JSON.parse(payload)
       const data = body && JSON.parse(body)
+      // Public top-up requests on opening settings aren't model connection probes.
+      if (method === 'GET' && !body && !new Headers(headers).has('Authorization') &&
+          /^https:\/\/nai\.shangworlds\.com\/v1\/(products|pricing)$/.test(url)) {
+        const catalog = url.endsWith('/products') ? {items:[],channels:{}} : {rates:[]}
+        queueMicrotask(() => window.__shangHttpCallback(id,JSON.stringify({status:200,body:JSON.stringify(catalog)})))
+        return
+      }
       calls.push(url)
       let result, status = 200
       if (method === 'GET') {

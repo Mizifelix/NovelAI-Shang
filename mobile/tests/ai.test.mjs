@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PRESETS, PROTOCOLS, askAI, buildAIRequest, listModels, modelCapabilities, modelOptions, namingInput,
+  PRESETS, PROTOCOLS, askAI, buildAIRequest, listModels, modelCapabilities, modelOptions,
   rememberModelCapabilities, forgetModelCapabilities,
   DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, PURE_CHAT_SYSTEM_PROMPT,
   parseSystemPromptImport, exportSystemPromptPayload,
@@ -241,18 +241,11 @@ test('AI: Azure deployment, API version and endpoint-based Auto dispatch without
   assert.equal(parseAIResponse(auto.protocol, { output_text: 'rain' }), 'rain');
 });
 
-test('AI: naming sends only a short positive hint, low-detail image and compact title instruction', () => {
-  const prompt = 'masterpiece, {best quality}, 1.2::very aesthetic::, absurdres, 樱花, 樱花, -1::fog, tree::, lake\nNegative prompt: noise, blur';
-  const compact = namingInput(image, prompt, 'zh-CN');
-  assert.equal(compact.text, '樱花,lake');
-  assert.ok(compact.system.length < 40);
-  const request = buildAIRequest(preset('openai'), compact);
-  const body = JSON.parse(request.body);
-  assert.equal(body.max_tokens, 64);
-  assert.deepEqual(body.messages[1].content[1].image_url, { url: image, detail: 'low' });
-  assert.doesNotMatch(request.body, /noise|blur|masterpiece|quality|aesthetic|fog|tree/);
-  assert.equal(namingInput(image, 'a'.repeat(400), 'ja').text.length, 120);
-  assert.equal(namingInput(image, '星空，反向提示词：字样', 'zh-CN').text, '星空');
+test('AI: keep gallery organization without exposing single-image naming', async () => {
+  const client = await import('../web/ai-client.js');
+  assert.equal(typeof client.organizeImage, 'function');
+  assert.ok(!('namingInput' in client));
+  assert.ok(!('nameImage' in client));
 });
 
 test('AI: offline write, optimize, angle, style and structured character extraction', async t => {

@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.152"
+        version = "2.0.160"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200152", "versionName": f'"{version}"',
+            "versionCode": "200160", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -232,6 +232,7 @@ class AndroidProject(unittest.TestCase):
         methods = re.findall(r"@JavascriptInterface\s+fun (\w+\([^)]*\))", source)
         self.assertCountEqual(methods, [
             "httpRequest(reqId: String, payloadJson: String)", "cancelRequest(reqId: String)",
+            "openPaymentUrl(url: String)",
             "saveToGallery(filename: String, base64Data: String)", "shareImage(filename: String, base64Data: String)",
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
             "shareImageAsync(reqId: String, filename: String, base64Data: String)",
@@ -264,6 +265,24 @@ class AndroidProject(unittest.TestCase):
                       'put("version", BuildConfig.VERSION_NAME)', 'put("versionCode", BuildConfig.VERSION_CODE)',
                       'put("sdk", Build.VERSION.SDK_INT)', 'openOutputStream(uri, "wt")', 'createDocument(filename)'):
             self.assertIn(entry, source)
+
+    def test_relay_binary_transport_and_external_checkout(self):
+        source = read(KOTLIN / "ShangBridge.kt")
+        method = source.split("fun httpRequest(", 1)[1].split("fun cancelRequest(", 1)[0]
+        for entry in ('require(target.username.isEmpty() && target.password.isEmpty())',
+                      'if (key.equals("X-Claim-Token", ignoreCase = true)) require(target.isHttps)',
+                      'if (key.equals("Range", ignoreCase = true)) range = true',
+                      'request.header(key, value)', 'if (range) request.header("Accept-Encoding", "identity")',
+                      'Base64.decode(payload.getString("bodyBase64"), Base64.DEFAULT)',
+                      'if (mediaType == null) mediaType = "application/octet-stream".toMediaType()',
+                      'val binary = payload.optString("responseType") == "base64"',
+                      'binary -> Base64.encodeToString(content.bytes(), Base64.NO_WRAP)'):
+            self.assertIn(entry, method)
+        payment = source.split("fun openPaymentUrl(", 1)[1].split("\n    }", 1)[0]
+        for entry in ('url.toHttpUrlOrNull() ?: return false', '!target.isHttps', 'target.username.isNotEmpty()',
+                      'target.password.isNotEmpty()', 'Intent.ACTION_VIEW', 'Intent.CATEGORY_BROWSABLE'):
+            self.assertLess(payment.index(entry), payment.index("activity.startActivity(intent)"))
+        self.assertNotRegex(payment, r"loadUrl|showCodex|parseUri|evaluateJavascript")
 
     def test_codex_browser(self):
         bridge = read(KOTLIN / "ShangBridge.kt")

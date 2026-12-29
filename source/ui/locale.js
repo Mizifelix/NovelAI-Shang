@@ -47,7 +47,17 @@ const DeskI18n = (() => {
     }
   }
 
-  // Match complete UI formats in linear scans. Arguments are data, not translation keys.
+  // Only these formats wrap another UI message. Leave keys, filenames and user text intact.
+  const nestedStatus = new Set([
+    '预计 {0} 点/张 · {1} 点/{2} 张 · {3}', '任务 {0} · 已保存 {1} 张 · {2}',
+    '{0} 个生成请求出错：{1}', '1 个生成请求出错：{0}',
+    '未退出：{0}。请稍后重试，已提交的中转任务可在账号面板续领。',
+    '内置 AI 价格刷新失败：{0}', '顶栏余额刷新失败：{0}', '内置 AI 回复未填入：{0}',
+    '内置 AI 暂不可用，请切换自有 API：{0}', '无法读取省点费率：{0}',
+    '已入库，刷新失败：{0}', '图片已生成；归档状态更新失败：{0}',
+    '漫画正文尚未保存：{0}', '漫画正文尚未保存，未关闭：{0}', '漫画本切换未完成：{0}'
+  ]);
+  // Match complete UI formats in linear scans.
   function format(key) {
     const column = language === 'en' ? 0 : 1;
     if (messages.has(key)) return messages.get(key)[column];
@@ -66,6 +76,7 @@ const DeskI18n = (() => {
         pos = end + parts[i].length;
       }
       if (args.length === parts.length - 1) {
+        if (nestedStatus.has(item.key)) args[args.length - 1] = translate(args.at(-1));
         return messages.get(item.key)[column].replace(slot, (_, i) => args[i]);
       }
     }
@@ -74,6 +85,19 @@ const DeskI18n = (() => {
   function translate(raw) {
     if (language === 'zh-CN' || !/[\u3400-\u9fff]/.test(raw)) return raw;
     const original = raw.trim();
+    // A key name is user data, even if it includes a separator or a translated label.
+    const revoke = /^吊销「(.+)」后，使用此密钥的应用将无法继续调用。确认吊销？$/.exec(original);
+    if (revoke) return format('吊销「{0}」后，使用此密钥的应用将无法继续调用。确认吊销？').replace('{0}', () => revoke[1]);
+    // Translate each subtotal separately before the generic credit pattern matches.
+    if (original.includes(' ｜全页 ')) return original.split(' ｜').map(translate).join(' | ');
+    const period = /^(闲时|忙时|高峰时段|低峰时段) (?=预计 |以实时报价为准)/.exec(original);
+    if (period) return format(period[1]) + ' ' + translate(original.slice(period[0].length));
+    const retry = /^(原任务可免费(?:重试保存|继续领取)。此操作会重新付费生成。|生图点数超出已确认上限，请重新确认。)(?=仅重试任务 |\d+ 个生成请求出错：)/.exec(original);
+    if (retry) return format(retry[1]) + ' ' + translate(original.slice(retry[1].length));
+    const resume = /；(请在账号面板(?:重试保存|继续领取)，无需重新付费生成)$/.exec(original);
+    if (resume) return translate(original.slice(0, resume.index)) + ' ' + format(resume[1]);
+    const relayCode = /（(\d{3} [A-Z0-9_]+)）$/.exec(original);
+    if (relayCode) return translate(original.slice(0, relayCode.index)) + ' (' + relayCode[1] + ')';
     if (original.startsWith('＋ 连接 ') && !messages.has(original)) {
       return format('＋ 连接 {0}').replace('{0}', format(original.slice(5)));
     }
@@ -147,7 +171,9 @@ const DeskI18n = (() => {
     if (attr === 'title' && (node.matches('[data-slot]:has([translate=no]),.prompt-tag') ||
         (node.matches('[data-own-id],[data-roll-image]') && !/(^|\n)无独立画风词/.test(raw)))) return;
     let shown;
-    if (language !== 'zh-CN' && attr === 'title' && node.matches('.cast-health') && raw.includes(' · ')) {
+    if (language !== 'zh-CN' && attr === 'data' && node.parentElement.matches('#relayKeys .relay-row > span')) {
+      shown = raw.replace(/用量 [^ ]+ \/ [^ ]+$/, format);
+    } else if (language !== 'zh-CN' && attr === 'title' && node.matches('.cast-health') && raw.includes(' · ')) {
       // Drift rows contain character names and prompt tags, not just interface text.
       shown = raw.replace(/^(?:画风|角色 \d+)(?= · )/gm, format)
                  .replace(/(?<= · )(?:角色|冲突：.+)$/gm, format);

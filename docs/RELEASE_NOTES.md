@@ -1,45 +1,54 @@
-# NovelAI-Shang 2.0.152-public.1
+# NovelAI-Shang 2.0.160-public.1
 
 [简体中文](#简体中文) · [日本語](#日本語) · [English](#english)
 
-Windows 10 / 11 x64 · WebView2 · `NovelAI-Shang-2.0.152-public.1-win-x64.zip`
+Windows 10 / 11 x64 · WebView2 · `NovelAI-Shang-2.0.160-public.1-win-x64.zip`
 
-Android 8.0+ · `NovelAI-Shang-2.0.152-public.1-android.apk`
+Android 8.0+ · `NovelAI-Shang-2.0.160-public.1-android.apk`
 
-SHA-256 · `SHA256SUMS.txt`
+SHA-256 · `SHA256SUMS.txt` · [Shang 下载 / ダウンロード / Downloads](https://nai.shangworlds.com/downloads/)
 
 ## 简体中文
 
-**桌面端 · 漫画创作台**
-- **从一张图到一本漫画**：在三栏工作台上直接编辑单图、分镜或整页，右栏可预览、插入和重排页面。42 套版式、4 种纸张比例，支持按图适配、拖边吸附、拖号换序、单格聚焦和 50%–260% 缩放。
-- **跨格续画**：从已填格继续，手写剧情、画面描述和台词优先。画风、外貌、衣服可独立锁定，内置 96 项服装检索。借图默认只借画风，可切换 V5 细节自然语言与精简标签，选择 5 种镜头预设。整页生成可用分镜线框约束构图。
-- **排字与特效**：拖动气泡、纯文字和拟声词，悬停或按住 Alt 点击删除，也可分类批量清理。AI 可按情绪配对白，按阅读顺序避开角色排位。透明图破框、本地破框画笔、无框出血和 6 种动效图层均可在画布预览。
-- **工作台**：顶栏切换暖亮与暖暗，主图下方可直接放大、涂抹、加气泡、调站位、下载或复制。粘贴配置自动识别 API，直选已接入平台。漫画任务可在后台运行，提醒与声音可以分别关闭。主图库默认隐藏漫画，分镜素材与成品页分开保存。
+### Windows 桌面端
 
-**AI 与费用**：续画可使用图片缩略图；纯文本模型改读提示词和剧情。一致性指令可编辑。可选自动质检只在未通过且低于 80 分时重画，保留最高分结果。AI 服务和绘图点数分别计费，重画和精确参考可能额外消耗点数。快删会永久删除图片，无法撤销。
+- **漫画分辨率（2.0.153）**：四种模式可选，设置随漫画本保存。可自动适配画框，选择省点（≤1 MP）或高清（约 1.6 MP）；也可锁定 6 档标准预设之一，或自定义宽高（64–2048 px，按 64 px 对齐）。一键互换横竖或让画框贴合分辨率，生成前逐格核对尺寸和预计点数。
+- **三种生图通道（2.0.154–2.0.156）**：官方直连、第三方兼容中转、[尚中转站](https://nai.shangworlds.com) 分开管理，连接配置在本机加密保存。中转任务按 SHA-256 去重上传大素材，下载中断后可用 HTTP Range（206）续领。
+- **账号与云端**：在账号窗口充值、直达爱发电、对待付订单手动「检测支付到账」、兑换 CDK 或管理个人下游 API 密钥。可增量同步云端推荐画师串，直达[计费说明](https://nai.shangworlds.com/pricing)和[画风图鉴](https://nai.shangworlds.com/gallery/)。L1 热更新仅更新界面，校验 Ed25519 签名、文件清单与摘要，可回退至内置界面。
+- **13 项稳定性修复（2.0.157）**：删除回滚失败时保留备份；中转下载与本地归档分离，归档失败可重试，无需重新提交付费任务。防止双击重复发起批量任务，修正取消、重试和计费状态。漫画本与书架一起保存，导出原子写入。退出等待上限为 20 秒，热更新分别为启动和初始化预留 30 秒、180 秒，减少误回退。
+- **可选内置 AI 写词（2.0.158–2.0.159）**：选择 DeepSeek Flash 或 DeepSeek V4 Pro，按模型支持情况开关深度思考。仅扣充值本金，不使用赠点；结算后单行显示实扣点数与本金余额。原有 21 个平台的自有 API 接入继续可用，不消耗中转 AI 积分。
+- **充值与启用（2.0.160）**：暖金卡片随窗口宽度排布，按当前经济池费率估算张数并标注限购次数。服务器地址可一键恢复默认。爱发电订单前 30 秒每 6 秒、之后每 15 秒查一次，最多自动核验 2 分钟，之后仍可手动查。到账后自动启用经济池；付款期间切换过通道则保留选择。符合条件时提示启用内置 AI，不替换已配置的助手。
 
-**独立 Android 端**：无需电脑或配对，保留本地图库、双语词库、画风与参考收藏、AI 写词、逐张不同提示词的连续出图、断点续跑、局部重绘及官方 2× 放大。APK 与桌面局域网访问是两种独立用法；云端生成需要联网。
+### 独立 Android 端 · 2.0.160（200160）
+
+无需电脑或配对。手机端同样支持三通道、暖金充值卡、爱发电支付与到账核验、经济池自动启用、CDK 和个人密钥管理、云端画师串及双模型内置写词与深度思考。回到前台可核验订单。应用保留本地图库、收藏、连续出图与断点续跑、局部重绘及 2× 放大。移动端仅校验签名更新清单，不安装远程界面。打包时会逐字节同步移动端网页资源。
 
 ## 日本語
 
-**デスクトップ版 · マンガスタジオ**
-- **1 枚の画像から 1 冊へ**：3 列の作業画面で文字入れ、コマ制作、ページ一括生成を切り替え、右側でページを確認・挿入・並べ替えできます。42 種類のレイアウトと 4 種類の用紙比率に対応。画像に合わせたコマ割り、枠の吸着、番号のドラッグによる読む順序の変更、コマ拡大、50～260% のズームが使えます。
-- **前のコマから続きを描く**：入力済みの物語・画面説明・セリフを優先。画風・外見・衣装を個別に固定でき、96 種類の衣装を検索できます。別画像からは初期設定で画風のみを参照。V5 の詳しい自然文と短いタグ、5 種類のカメラ演出を選べます。一括生成にはコマの枠線をガイドにできます。
-- **文字と効果**：吹き出し・文字・効果音はドラッグで移動し、ホバー時の削除ボタン、Alt＋クリック、種類別の一括削除に対応。AI で感情に合うセリフを作り、キャラを避けて読む順に配置できます。透過画像やブラシを使った枠越え、裁ち落とし、6 種類の効果レイヤーをプレビューできます。
-- **操作性**：アイボリーとオブシディアンの配色を上部で切り替え。主画像の下から拡大、塗り、吹き出し、配置、保存、コピーを実行できます。貼り付けた API 設定の自動判定と接続先の切り替えに対応。マンガ処理はバックグラウンドで進み、通知と音は個別にオフにできます。コマ素材と完成ページは別々に保存し、通常のギャラリーでは初期設定で非表示にします。
+### Windows デスクトップ版
 
-**AI と料金**：続きの生成では画像対応モデルに縮小画像を送る場合があります。テキスト専用モデルではプロンプトと物語を使います。一貫性の指示は編集できます。自動検査を有効にすると、不合格かつ 80 点未満の場合だけ描き直し、最高点の結果を残します。AI 料金と生成ポイントは別で、再描画や精密参照には追加費用がかかる場合があります。即削除は元に戻せません。
+- **マンガの解像度（2.0.153）**：作品ごとに 4 つのモードから選べます。コマ枠に合わせる場合は節約（1 MP 以下）または高画質（約 1.6 MP）を選択。ほかに 6 種類の固定サイズと、幅・高さを指定するカスタム設定（64～2048 px、64 px 単位）があります。縦横の入れ替えや、解像度に合わせたコマ枠の調整も可能です。生成前にコマごとのサイズと見積もりを確認できます。
+- **画像生成の接続先（2.0.154～2.0.156）**：公式への直接接続、外部の互換プロキシ、[Shang 中継サーバー](https://nai.shangworlds.com) を個別に管理し、接続設定は端末内で暗号化して保存します。中継経由では大きな素材を SHA-256 で照合して重複送信を避け、ダウンロードは HTTP Range（206）で途中から再開できます。
+- **アカウントとクラウド**：アカウント画面からチャージ、愛発電での支払い、未払い注文の入金確認、CDK の引き換え、外部アプリ用の個人 API キー管理ができます。おすすめの画風タグを差分同期し、[料金案内](https://nai.shangworlds.com/pricing)や[画風図鑑](https://nai.shangworlds.com/gallery/)を開けます。L1 更新は UI のみが対象です。Ed25519 署名、ファイル一覧、ハッシュを検証し、内蔵 UI に戻せます。
+- **安定性に関する 13 件の修正（2.0.157）**：削除の取り消しに失敗してもバックアップを残します。中継結果の取得と端末への保存を分け、保存だけをやり直せるようにしました。ダブルクリックによる一括処理の重複を防ぎ、キャンセル、再試行、課金状態の扱いを修正しました。マンガ本と本棚は同時に保存し、書き出しでは書き込みが完了した時点でファイルを確定します。終了時の待ち時間は最大 20 秒。更新後は起動に 30 秒、初期化に 180 秒の猶予を設け、不要な巻き戻しを減らします。
+- **内蔵 AI によるプロンプト作成（任意、2.0.158～2.0.159）**：DeepSeek Flash と DeepSeek V4 Pro を選べます。対応モデルでは深い思考のオン・オフを切り替えられます。消費するのはチャージ分のみで、ボーナスは使いません。確定した消費ポイントと残高が 1 行で表示されます。従来の 21 サービスにご自身の API で接続する場合、中継の AI ポイントは消費しません。
+- **チャージ後の設定（2.0.160）**：画面幅に応じて並ぶゴールドのカードに、エコノミーの現行料金で生成できる枚数の目安と購入回数の上限を表示します。サーバー URL はワンクリックで初期値に戻せます。愛発電の入金を最初の 30 秒は 6 秒ごと、その後は 15 秒ごとに、合計で最大 2 分間確認します。以降は手動で確認できます。入金後はエコノミーに自動で切り替わりますが、支払い中に変更した接続先は維持します。条件を満たす場合にのみ内蔵 AI の利用を提案し、設定済みのアシスタントは変更しません。
 
-**Android 単体版**：PC やペアリングは不要。端末内のギャラリー、対訳付きタグ辞典、画風・参照画像の保存、AI プロンプト、各コマ別の指定による連続生成と途中再開、部分修正、公式 2 倍拡大を引き続き利用できます。APK は PC への LAN 接続とは別の機能です。クラウド生成にはインターネット接続が必要です。
+### Android 単体版 · 2.0.160（200160）
+
+PC やペアリングは不要です。3 種類の接続先、チャージカード、愛発電での支払いと入金確認、エコノミーへの自動切替、CDK、個人キー管理、クラウドの画風タグに対応します。内蔵 AI の 2 モデルと深い思考も利用できます。アプリに戻ったときにも注文を確認します。端末のギャラリーやお気に入り、連続生成と途中再開、部分修正、2 倍拡大はそのまま使えます。更新は署名付きマニフェストの検証のみで、リモート UI はインストールしません。ビルド時にモバイル版の Web ファイルをバイト単位で APK にコピーします。
 
 ## English
 
-**Desktop · Manga Studio**
-- **From an image to a book.** Letter a single image, build panels or compose a whole page in a three-column workspace. Preview, insert and reorder pages in the right rail. Choose from 42 layouts and four paper ratios, fit panels to images, snap edges, drag numbers to change reading order, focus a panel or zoom from 50% to 260%.
-- **Continuity.** Continue from filled panels without replacing your story, descriptions or dialogue. Lock style, appearance and clothing independently, search 96 outfits and borrow just the style of another image by default. Choose detailed V5 prose or compact tags, five camera presets and optional wireframe guidance for full-page generation.
-- **Lettering and effects.** Move bubbles, plain text and sound effects. Delete on hover, Alt-click or clear by category. AI can suggest expressive dialogue; arrange bubbles in reading order away from character positions. Preview transparent cutouts, a local breakout brush, borderless bleed and six effect layers.
-- **Workspace.** Switch between warm ivory and obsidian. Zoom, paint, add bubbles, place characters, download or copy below the preview. Paste API settings for detection or pick a connected provider. Manga tasks run in the background with separate alert and sound switches. Panel assets and finished pages are stored separately and hidden from the main gallery by default.
+### Windows desktop
 
-**AI and costs.** Continuation can send thumbnails to vision models; text-only models use prompts and story instead. Edit the consistency instructions or enable optional checks. Automatic redraws require both a failed check and a score below 80. The best result is kept. AI charges and generation credits are separate; redraws and precise references can cost extra. Quick deletion is permanent.
+- **Manga resolution (2.0.153).** Save one of four modes per book. Fit each panel automatically at up to 1 MP to save credits or at about 1.6 MP for more detail. Alternatively, lock one of six presets or set custom dimensions (64–2048 px in steps of 64). Swap width and height or fit the frame to the resolution. Review dimensions and estimated credits for each panel before generating.
+- **Three image connections (2.0.154–2.0.156).** Keep NovelAI direct, a compatible third-party proxy and the [Shang relay](https://nai.shangworlds.com) separate. The desktop app encrypts saved connection settings locally. Relay jobs deduplicate large uploads by SHA-256 and resume interrupted downloads with HTTP Range (206).
+- **Account and cloud.** Top up, open Afdian checkout, check payment on a pending order, redeem a CDK or manage personal API keys for other clients. Sync changes to recommended style tags and open [pricing](https://nai.shangworlds.com/pricing) or the [style gallery](https://nai.shangworlds.com/gallery/). L1 updates affect only the UI. They verify the Ed25519 signature, file list and hashes and allow a return to the bundled UI.
+- **13 stability fixes (2.0.157).** Keep a backup if a deletion cannot be rolled back. Retry local archiving separately from downloading a relay result, without resubmitting a paid job. Prevent duplicate batches on double-click and fix cancellation, retry and billing states. Manga books and the shelf now save together; exports are written atomically. Closing waits up to 20 seconds. Updated UIs have 30 seconds to start and 180 seconds to initialize, reducing unnecessary rollbacks.
+- **Optional built-in prompt writing (2.0.158–2.0.159).** Choose DeepSeek Flash or DeepSeek V4 Pro and toggle deep thinking where supported. Only purchased credits are charged, not bonuses. A one-line receipt shows the actual charge and remaining paid balance. Using your own API with any of the existing 21 providers does not spend relay AI credits.
+- **Top-ups and activation (2.0.160).** Responsive gold cards show purchase limits and estimated image counts at current economy rates. Reset the server URL in one click. Afdian payment checks run every 6 seconds for the first 30 seconds, then every 15 seconds for up to 2 minutes total. Manual checks remain available. Payment activates the economy pool unless you changed connections during checkout. An optional prompt offers built-in AI when eligible without replacing a configured assistant.
 
-**Standalone Android.** No PC or pairing is required. The app keeps its local gallery, bilingual tag library, saved styles and references, AI prompts, resumable sequences with per-frame prompts, inpainting and official 2× upscaling. The APK is separate from LAN access to a desktop. Cloud generation requires internet access.
+### Standalone Android · 2.0.160 (200160)
+
+No PC or pairing is required. Android also supports all three connections, top-up cards, Afdian checkout and payment checks, automatic economy activation, CDK redemption, personal keys, cloud style tags and both built-in AI models with optional deep thinking. Returning to the app can trigger a payment check. The local gallery, favorites, resumable batches, inpainting and 2× upscaling remain available. Android verifies signed update manifests only; it does not install a remote UI. The build copies the mobile web files byte for byte into the APK.

@@ -3424,8 +3424,8 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(restarted.bootstrap()['draft'], original)
 
     def test_director_budget_survives_new_webview_origin(self):
-        self.assertEqual(VERSION, '2.0.152')
-        self.assertEqual(PUBLIC_VERSION, '2.0.152-public.1')
+        self.assertEqual(VERSION, '2.0.160')
+        self.assertEqual(PUBLIC_VERSION, '2.0.160-public.1')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.assertEqual(self.api.save_director_budget_mode('original'), 'original')
         with self.assertRaisesRegex(ValueError, '档位'):
@@ -5741,6 +5741,31 @@ class MangaPromptModeTests(unittest.TestCase):
 
 
 class MangaDirectorStagingTests(unittest.TestCase):
+    def test_manga_resolution_grid_and_custom_dimensions(self):
+        source = (Path(__file__).parent / 'ui' / 'manga-studio.js').read_text('utf-8')
+        start = source.index('function mangaAlignSide(')
+        script = source[start:source.index('const loadMangaDirector=', start)] + """
+const assert = require('node:assert/strict');
+for (const [mode, cap] of [['auto',1048576], ['hd',1638400]]) {
+  for (const ratio of [1/40, .125, .52, 832/1216, .75, 1, 1.5, 2.4, 8, 40]) {
+    const {width, height} = mangaResolutionFor(ratio, {mode});
+    for (const n of [width, height]) assert(n >= 64 && n <= 2048 && n % 64 === 0);
+    assert(width * height <= cap);
+    assert.deepEqual(mangaResolutionFor(1/ratio, {mode}), {width:height, height:width});
+  }
+}
+for (const [mode, width, height] of [['auto',832,1216], ['auto',1024,1024],
+                                    ['hd',1536,1024], ['hd',1280,1280]]) {
+  assert.deepEqual(mangaResolutionFor(width/height, {mode}), {width, height});
+}
+assert.deepEqual(mangaResolutionFor(.5, {mode:'preset',preset:'1920x1088'}), {width:1920,height:1088});
+assert.deepEqual(mangaResolutionFor(2, {mode:'custom',width:1100,height:751}), {width:1088,height:768});
+assert.deepEqual(mangaResolutionFor(1, {mode:'custom',width:0,height:2120}), {width:64,height:2048});
+"""
+        for command in (['node', '--check', '-'], ['node', '-']):
+            result = subprocess.run(command, input=script, capture_output=True, encoding='utf-8', timeout=3)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_manga_director_presets_plan_and_fill(self):
         from assistant_settings import MANGA_DIRECTOR_STYLES
         self.assertEqual(set(MANGA_DIRECTOR_STYLES), {'master', 'toriyama', 'murata', 'inoue', 'fujimoto'})

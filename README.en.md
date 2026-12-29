@@ -6,11 +6,18 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT License](LICENSE.md)　|　[Check
 
 Edit prompts beside a preview, plan shots and organize a gallery on Windows. On Android, write prompts, generate images and retouch them **without a PC or a pairing code**. The APK has its own gallery. The optional LAN browser mode is for accessing your PC’s gallery instead.
 
-**[Windows portable ZIP](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip)** · **[Standalone Android APK](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-android.apk)** · [Checksums](../../releases/download/v2.0.152-public.1/SHA256SUMS.txt) · [Release v2.0.152-public.1](../../releases/tag/v2.0.152-public.1)
+**[Windows portable ZIP](../../releases/download/v2.0.160-public.1/NovelAI-Shang-2.0.160-public.1-win-x64.zip)** · **[Standalone Android APK](../../releases/download/v2.0.160-public.1/NovelAI-Shang-2.0.160-public.1-android.apk)** · [Checksums](../../releases/download/v2.0.160-public.1/SHA256SUMS.txt) · [Release v2.0.160-public.1](../../releases/tag/v2.0.160-public.1) · [Download from Shang](https://nai.shangworlds.com/downloads/)
 
 [Release notes](docs/RELEASE_NOTES.md#english) · [Getting started](docs/GETTING_STARTED.md#english) · [Feature guide](docs/FEATURE_GUIDE.md#english) · [Changelog](CHANGELOG.md) · [Report an issue](../../issues/new/choose)
 
-## Windows highlights · 2.0.152-public.1
+## Windows highlights · 2.0.160-public.1
+
+- **Check the cost of each panel.** In Manga Studio, fit images to panel shapes automatically at up to 1 MP or about 1.6 MP for more detail. Choose from six presets or set custom dimensions (64–2048 px). Swap width and height, fit the frame to the selected size and review each panel’s estimate.
+- **Choose where images are generated.** The account window offers NovelAI direct, a compatible third-party proxy and the [Shang relay](https://nai.shangworlds.com). Connection settings are encrypted locally. The relay deduplicates large uploads, resumes downloads and supports personal API keys, CDK redemption and incremental cloud style sync. [Pricing](https://nai.shangworlds.com/pricing) · [Style gallery](https://nai.shangworlds.com/gallery/)
+- **Top up without changing your AI setup.** Gold cards show purchase limits and estimated image counts at current rates. Check Afdian payments automatically or manually. Once credited, you can use economy mode. Built-in DeepSeek Flash and V4 Pro prompt writing is opt-in, supports deep thinking and reports the actual charge against purchased credits only. You can still use your own API with all 21 providers.
+- **13 stability fixes.** Double-clicking no longer submits a paid batch twice. Retry a failed archive without regenerating. Books and the shelf save together, and manga exports are atomic. UI updates verify the Ed25519 signature and file list and can be rolled back to the built-in UI.
+
+### Manga Studio and workspace
 
 - **From an image to a book.** Letter a single image, build panels or compose a whole page in a three-column workspace. Preview, insert and reorder pages in the right rail. Choose from 42 layouts and four paper ratios, fit panels to images, snap edges, drag numbers to change reading order, focus a panel or zoom from 50% to 260%.
 - **Continuity.** Continue from filled panels without replacing your story, descriptions or dialogue. Lock style, appearance and clothing independently, search 96 outfits and borrow just the style of another image by default. Choose detailed V5 prose or compact tags, five camera presets and optional wireframe guidance for full-page generation.
@@ -19,12 +26,13 @@ Edit prompts beside a preview, plan shots and organize a gallery on Windows. On 
 
 ## Standalone Android app · Preview
 
-On your phone, download `NovelAI-Shang-2.0.152-public.1-android.apk` from [Releases](../../releases/tag/v2.0.152-public.1) and sideload it. **No PC or pairing code is needed.** The app connects directly to your providers. Image generation and cloud AI still require internet access.
+On your phone, download `NovelAI-Shang-2.0.160-public.1-android.apk` from [Releases](../../releases/tag/v2.0.160-public.1) and sideload it. **No PC or pairing code is needed.** The app connects directly to your providers. Image generation and cloud AI still require internet access.
 
-**SHANG 2.0.152 · Studio White / Obsidian Darkroom**
+**SHANG 2.0.160 · Studio White / Obsidian Darkroom**
 
 The header shows the current model and balance. Swipe between Create, Palette, Gallery and Edit. Turn off blur in Settings.
 
+- **Account and top-ups.** Android also offers all three connections, gold top-up cards and Afdian checkout. Returning to the app can trigger a payment check and activate economy mode. Redeem CDKs, manage personal keys, sync cloud styles or choose either built-in DeepSeek model with optional deep thinking.
 - **NovelAI V5.** New drafts start with V5 Full. Both Full and Curated support 22 characters (six on earlier models), precise references, inpainting and PNG metadata. Paid base estimates use a 1.5× multiplier with a 2 Anlas minimum. With an available Opus V5 allowance, text-to-image up to 1 MP and 28 steps has no base charge. Unknown allowance shows the paid ceiling. References cost extra; edits scale with strength.
 - **QuickTag.** From Create or Palette → Styles, select an example or entry to save it or attach it to an AI draft without sending it. Prompts are saved before fetching the WebP cover (up to 480 px). In a browser, open the site separately and paste an example link or copied entry. Catalog lookup requires internet access.
 
@@ -49,10 +57,10 @@ The header shows the current model and balance. Swipe between Create, Palette, G
 
 **First connection.** Tap settings or the balance, or use **+ Connect** in the model sheet to jump to the same connection form.
 
-1. **NovelAI:** Paste your token, then save and test to see your Anlas balance.
-2. **AI assistant (optional):** Select one of 21 presets, paste your API key and test the connection to activate it. This sends one short request that your provider may bill. For a custom relay, enter the URL and model under advanced settings. You can also change the protocol and headers there.
+1. **Image connection:** For direct access, paste your NovelAI token and test the connection to see your Anlas balance. For a compatible proxy, enter its URL and dedicated key. For the Shang relay, sign in or register without a NovelAI token.
+2. **AI assistant (optional):** Select one of 21 presets, paste your API key and test the connection to activate it. This sends one short request that your provider may bill. For a custom relay, enter the URL and model under advanced settings. You can also change the protocol and headers there. Alternatively, sign in to Shang and enable built-in prompt writing with purchased credits.
 
-Credentials stay in memory unless you opt to save them in plain text. This APK is debug-signed. A different signature prevents an in-place update, so export your style JSON, save your artwork and keep the source files for your references before uninstalling. Uninstalling removes the local gallery and libraries.
+Check the save option for each connection. Android stores saved credentials or sessions in plain text on the device. Uncheck the option to use them only for this session. This APK is debug-signed. A different signature prevents an in-place update, so export your style JSON, save your artwork and keep the source files for your references before uninstalling. Uninstalling removes the local gallery and libraries.
 
 ## Windows interface language
 
@@ -60,9 +68,9 @@ Choose **English**, **日本語** or **简体中文** in the top bar next to the
 
 ## First session on Windows
 
-1. Extract [`NovelAI-Shang-2.0.152-public.1-win-x64.zip`](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip) to a new folder and run `NovelAI-Shang.exe`. Microsoft Edge WebView2 is required. Before upgrading, close the app and back up the [active data folder](docs/PRIVACY.md#english). New installs use `%LOCALAPPDATA%\NovelAI-Shang Public`; if only the previous folder exists, the app keeps using it.
+1. Extract [`NovelAI-Shang-2.0.160-public.1-win-x64.zip`](../../releases/download/v2.0.160-public.1/NovelAI-Shang-2.0.160-public.1-win-x64.zip) to a new folder and run `NovelAI-Shang.exe`. Microsoft Edge WebView2 is required. Before upgrading, close the app and back up the [active data folder](docs/PRIVACY.md#english). New installs use `%LOCALAPPDATA%\NovelAI-Shang Public`; if only the previous folder exists, the app keeps using it.
 2. Choose **English** from the **简体中文** menu beside the account button. Open **? Tour → First steps** to preview a sample prompt without generating an image. Or drop a PNG or WebP into the assistant to inspect available prompts and parameters.
-3. Connect your own NovelAI account for image generation. Configure a separate assistant connection for AI edits. These services meter usage separately. Review the outgoing data and costs before enabling automatic generation. [Data and privacy](docs/PRIVACY.md#english)
+3. In the account window, choose NovelAI direct, a third-party proxy or the Shang relay for image generation. For prompt writing, choose your own API or built-in AI. These services meter usage separately. Review the outgoing data and costs before enabling automatic generation. [Data and privacy](docs/PRIVACY.md#english)
 
 ![Selecting a weighted block and expanding a prompt in the wide Studio layout](docs/quick-tour.gif)
 
@@ -166,7 +174,7 @@ The five presets cover black-and-white screentones, full-color manga and webtoon
 ## Run
 
 1. Install Microsoft Edge WebView2.
-2. Download and extract [`NovelAI-Shang-2.0.152-public.1-win-x64.zip`](../../releases/tag/v2.0.152-public.1).
+2. Download and extract [`NovelAI-Shang-2.0.160-public.1-win-x64.zip`](../../releases/tag/v2.0.160-public.1).
 3. Run `NovelAI-Shang.exe` and configure your own service connections.
 
 New installs store data under `%LOCALAPPDATA%\NovelAI-Shang Public`. AI and generation requests use the connected services' quotas. Visual tasks use models that accept image input.

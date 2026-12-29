@@ -344,7 +344,7 @@ export function modelOptions(config) {
 export function buildAIRequest(config, { system, text, jpeg, compact = false, maxTokens = 2048 }) {
   const { url, model, protocol, base } = endpoint(config);
   const headers = apiHeaders(protocol, config.key, config.headers);
-  // The short connection probe and title generator keep their existing token caps.
+  // The short connection probe and gallery organizer keep their existing token caps.
   const { thinking, effort, speed } = compact ? defaults : modelOptions(config);
   const name = shortName(model);
   const level = effort === 'default' ? undefined : effort;
@@ -673,10 +673,6 @@ function namingHint(prompt) {
   return Array.from(hint).slice(0, 120).join('');
 }
 
-export function namingInput(jpeg, prompt, lang) {
-  return { system:'Short image title only (' + lang + ').', text:namingHint(prompt) || 'Title', jpeg, compact:true };
-}
-
 export async function organizeImage(config, { image, prompt, existingFolders, lang, signal }) {
   signal?.throwIfAborted();
   const jpeg = await preview(image, 448, 0.78);
@@ -694,13 +690,4 @@ export async function organizeImage(config, { image, prompt, existingFolders, la
   const title = galleryLabel(row.title, 120);
   if (!title) throw new Error(t('nameInvalid'));
   return { title, role:firstRole(row.role, existingFolders) };
-}
-
-export async function nameImage(config, { image, prompt, lang, signal, received }) {
-  const jpeg = await preview(image, 448, 0.78);
-  const answer = await complete(config, namingInput(jpeg, prompt, lang), signal, received);
-  const title = answer.startsWith('{') ? JSON.parse(answer).title : answer;
-  const clean = title.replace(/^["“「]|["”」]$/g, '').replace(/\.(png|jpe?g|webp)$/i, '').trim();
-  if (!clean || clean.length > 120 || /[<>:"/\\|?*\x00-\x1f]/.test(clean)) throw new Error('Invalid title');
-  return clean;
 }

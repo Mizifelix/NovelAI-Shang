@@ -12,6 +12,8 @@ function mockBridge() {
     id:'openai', protocol:'openai', model:'gpt-4o-mini', baseUrl:'https://offline.invalid/v1', key:'offline'
   })
   localStorage.nai = 'offline'
+  localStorage.autoNameOnGenerate = 'true'
+  localStorage.galleryNamingMode = 'ai'
   window.calls = {ai:[], generation:[], cancel:[], haptics:[], subscriptions:0}
   window.ShangAndroid = {
     setSystemBars() {},
@@ -67,8 +69,53 @@ function mockBridge() {
   window.idle = () => until(() => $('#cancel').hidden,'Task timeout')
 }
 
+async function studioFlow() {
+  const {listImages,getImage} = await import('./gallery-store.js')
+  await idle()
+  check($('#studioInput').offsetWidth && $('#studioPolarity .active').dataset.value === 'positive','Start with tags')
+  click('#studioPolarity [data-value=ai]')
+  input('#studioInput','add morning mist')
+  click('#studioPolarity [data-value=positive]')
+  input('#studioInput','quiet lake')
+  check($('#prompt').value === 'quiet lake' && $('#instruction').value === 'add morning mist' &&
+    $('#run span').textContent === '生成图片','Tags override a pending AI instruction')
+  click('#run')
+  await idle()
+  const [first] = await listImages()
+  check(!calls.ai.length && calls.generation.length === 1 && calls.generation[0].input === 'quiet lake' &&
+    first.title.startsWith('生成图片 · '),'Direct generation ignores legacy AI naming')
+
+  click('nav [data-page=gallery]')
+  await until(() => $('.tile button'),'Find generated image')
+  click('.tile button')
+  click('#rename')
+  const title = $('#title')
+  check(document.activeElement === title && title.selectionStart === 0 && title.selectionEnd === first.title.length,
+    'Quick rename selects the existing title')
+  input('#title','Morning')
+  click('#update')
+  await idle()
+  check((await getImage(first.id)).title === 'Morning' && !calls.ai.length,'Local rename makes no AI requests')
+
+  click('nav [data-page=studio]')
+  click('#studioPolarity [data-value=ai]')
+  check($('#studioInput').value === 'add morning mist' && $('#run span').textContent === 'AI 写词并生成',
+    'Switching back to AI restores the instruction')
+  window.answer = JSON.stringify({prompt:'misty lake',negative:'',characters:[]})
+  click('#run')
+  await idle()
+  check(calls.ai.length === 1 && calls.ai[0].includes('add morning mist') && $('#prompt').value === 'misty lake' &&
+    calls.generation.length === 2 && calls.generation[1].input === 'misty lake','Write and generate exactly once')
+  check($('#run span').textContent === '生成图片','Filled instruction consumed')
+  click('#run')
+  await idle()
+  check(calls.ai.length === 1 && calls.generation.length === 3 && calls.generation[2].input === 'misty lake',
+    'Generate again from the filled tags without another AI call')
+}
+
 async function compose() {
   await idle()
+  click('nav [data-page=write]')
   click('[data-for=positive]')
   input('#prompt','lake, 1.5::mist::, summer')
   click('[data-for=negative]')
@@ -143,6 +190,7 @@ async function compose() {
   check(!$('#positive').hidden,'Review prompt')
   click('#undoFill')
   check($('#aiResult').hidden && $('#prompt').value === 'lake, 1.5::mist::, summer' &&
+    $('#studioInput').value === $('#prompt').value &&
     $('#undesired').value === '{rain}, snow' && $(positive).value === '[blue_eyes], scarf' &&
     $(negative).value === '-2::glasses::, hat' && $('#positions button').title === '0.50, 0.50','Undo all four regions')
   check($('#positive .chips').textContent.includes('lake') && $('#people .chips').textContent.includes('scarf'),'Undo refreshes chips')
@@ -183,6 +231,7 @@ async function archive() {
 
 async function resume() {
   await idle()
+  click('nav [data-page=write]')
   check($('#sendFilter').checked,'Master state survived reload')
   click('#filterSettings')
   check($('#rule-common').value === 'mist' && $('#filterPresets [value=school]').checked,'Global rules survived reload')
@@ -212,6 +261,7 @@ async function resume() {
 }
 
 async function liveFlow() {
+  click('nav [data-page=write]')
   const state = () => $('#aiLiveStatus').dataset.state
   input('#instruction','  ')
   check($('#run span').textContent === '生成图片','Whitespace is not an instruction')
@@ -284,6 +334,7 @@ async function liveFlow() {
 
 async function exchangeFilters() {
   await idle()
+  click('nav [data-page=write]')
   click('[data-for=ai]')
   click('#filterSettings')
   const picker = $('#filterFile')
@@ -381,12 +432,14 @@ function runPages(pages) {
         assert.deepEqual(errors,[])
       }
       assert.equal(await evalJS('document.body.dataset.ready'),'true')
-      await evalJS("click('nav [data-page=write]')")
       for (const run of steps) await evalJS('(' + run + ')()')
       assert.deepEqual(errors,[])
     }
   })
 }
+
+test('Chrome: studio direct generation, local rename and one-shot AI writing', () =>
+  runPages([[390,[studioFlow]]]))
 
 test('Chrome: desktop filter import, invalid file isolation and Android JSON round trip', () =>
   runPages([[360,[exchangeFilters]]]))

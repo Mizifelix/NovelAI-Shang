@@ -14,6 +14,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from threading import Thread
 import time
 import urllib.error
 import urllib.parse
@@ -35,6 +37,8 @@ from PIL import Image, ExifTags
 import gallery_png
 import image_edit
 import workflow_core
+from ota_updater import OTAUpdater
+from relay_client import AI_CREDIT_HINT, RelayCancelled, RelayClient, normalize_url
 from mobile_server import MobileServer
 from send_filter import filter_prompt_tags
 from network_transport import open_response
@@ -47,7 +51,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.152'
+VERSION = '2.0.160'
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
@@ -436,6 +440,38 @@ def estimate_cost(draft, account):
             'count': int(count), 'balance': account['anlas'],
             'after': account['anlas'] - total, 'affordable': account['anlas'] >= total,
             'account': account}
+
+
+def _queue_key(token):
+    return token if isinstance(token, str) else token.queue_key
+
+
+def _relay_pricing_input(draft, quote):
+    # Do not disclose prompts, seeds or source pixels for a price preview.
+    edit = image_edit.settings(draft)
+    params = {key: int(draft[key]) for key in ('width', 'height', 'steps')}
+    params['ref_count'] = quote['reference_count']
+    if edit:
+        params['strength'] = edit['strength']
+    return dict(action=edit['mode'] if edit else 'generate', model=quote['model'], parameters=params)
+
+
+def _credit_quote(quote, price):
+    account = quote['account']
+    total = price * quote.get('count', 1)
+    balance = account['anlas']
+    pool = '经济池' if account['pool_mode'] == 'economy' else '付费池'
+    quote.update(mode='paid', per_image=price, paid_per_image=price, total=total,
+                 balance=balance, after=balance - total, affordable=balance >= total,
+                 reason=f'尚中转站 · {pool} · 积分计费')
+    if 'reference_count' in quote:
+        quote['reference_cost_per_image'] = 70 * quote['reference_count']
+
+
+def _visible_quote(quote):
+    if quote['account'].get('balance_unknown'):
+        return dict(quote, balance='未知', after='未知')
+    return quote
 
 
 def _png_io(operation, *args):
@@ -1231,6 +1267,7 @@ class Store:
                 staged = {}
                 staging = None
                 removed = []
+                committed = restored = False
                 try:
                     with closing(sqlite3.connect(self.db)) as conn, conn:
                         conn.execute('PRAGMA secure_delete=ON')
@@ -1258,20 +1295,40 @@ class Store:
                         if candidates:
                             from gallery_folders import cleanup_empty_after_change
                             removed = cleanup_empty_after_change(self, conn, candidates)
-                    # Failure to remove a backup after commit cannot undo the SQLite deletion.
+                    committed = True
                     undo.pop_all()
-                except Exception:
+                except Exception as cause:
+                    failures = []
                     for name in reversed(removed):
-                        self.folder_path(name).mkdir()
+                        try:
+                            self.folder_path(name).mkdir(exist_ok=True)
+                        except OSError as error:
+                            failures.append(f'{name}: {error}')
                     for path, backup in staged.items():
-                        if not path.exists():
-                            backup.rename(path)
+                        try:
+                            if not path.exists():
+                                backup.rename(path)
+                            elif not backup.samefile(path):
+                                raise FileExistsError('原路径已被其他文件占用')
+                        except OSError as error:
+                            failures.append(f'{backup.name} → {path}: {error}')
+                    if failures:
+                        # Keep legacy PNG/JSON compensation errors from hiding the recovery paths.
+                        try:
+                            undo.close()
+                        except OSError as error:
+                            failures.append(str(error))
+                        raise RuntimeError(f'删除回滚不完整，暂存目录：{staging}；未恢复：' + '；'.join(failures)) from cause
+                    restored = True
                     raise
                 finally:
-                    for backup in staged.values():
-                        backup.unlink(missing_ok=True)
-                    if staging is not None:
-                        staging.rmdir()
+                    if staging is not None and (committed or restored):
+                        try:
+                            for backup in staged.values():
+                                backup.unlink(missing_ok=True)
+                            staging.rmdir()
+                        except OSError as error:
+                            logging.warning('删除暂存目录清理失败，%s：%s', staging, error)
         return len(ids)
 
     def purge_deleted_image(self, tid):
@@ -2292,6 +2349,9 @@ class Api:
         self._workflows = Workflows(self._store)
         self._window = None
         self._account = None
+        self._relay = RelayClient(self._store.root, crypt)
+        self._ota = OTAUpdater(self._store.root, VERSION)
+        self._artist_sync_lock = threading.Lock()
         from chatgpt_client import ChatGPTClient
         self._chatgpt = ChatGPTClient(self._store, crypt)
         from ai_providers import AIProviders
@@ -2300,7 +2360,9 @@ class Api:
         self._attachments = Attachments()
         from generation_queue import GenerationQueue
         self._generation_queue = GenerationQueue()
+        self._binding_key = secrets.token_bytes(32)
         self._generated_character_sorts = {}
+        self._generated_sort_lock = threading.Lock()
         self._image_actions = set()
         from continuous_generation import ContinuousGeneration
         self._continuous = ContinuousGeneration(self)
@@ -2368,6 +2430,10 @@ class Api:
                 'ai_auto_generate': self._store.get('ai_auto_generate', False),
                 'artist_ai_image': self._store.get('artist_ai_image', True),
                 'ai_chat_mode': self.ai_chat_mode(),
+                'shang_hosted_ai': self._store.get('shang_hosted_ai', False),
+                'shang_hosted_ai_model': self._store.get('shang_hosted_ai_model', ''),
+                'shang_hosted_ai_thinking': self._store.get('shang_hosted_ai_thinking', False),
+                'shang_logged_in': self._relay.state()['logged_in'],
                 'ai_recent_selections': self.ai_recent_selections(),
                 'ai_switcher_recent_models': self._ai.recent_selections(include_tail=True),
                 'ai_pinned_models': self.ai_pinned_models(),
@@ -2387,7 +2453,9 @@ class Api:
                 'auto_cleanup_empty_folders': self._store.get('auto_cleanup_empty_folders', None),
                 'generated_auto_organize': self._store.get('generated_auto_organize', None),
                 'seamless_delete': self._store.get('seamless_delete', False),
-                'connected': (self._store.root / 'account.bin').exists(),
+                'connection_mode': self._relay.state()['mode'],
+                'connected': (self._relay.state()['mode'] != 'official' or
+                              (self._store.root / 'account.bin').exists()),
                 'models': MODELS, 'model_aliases': MODEL_ALIASES, 'data_dir': str(self._store.root),
                 'workflow_mode': self._store.get('workflow_mode', False), 'workflow_id': self._store.get('workflow_id', None)}
 
@@ -2545,7 +2613,32 @@ class Api:
         return self._continuous.plan(run_id)
 
     def continuous_quote(self, run_id):
-        return self._continuous.quote(run_id)
+        quote = self._continuous.quote(run_id)
+        frames = quote['precise_frames']
+        if frames and quote['account'].get('mode') == 'shang_relay':
+            # The original scheduler adds five Anlas for the reference. Replace
+            # its approval with an actual one-reference quote, not five credits.
+            with self._continuous.lock:
+                run = self._continuous.runs[run_id]
+                approval = run['approval']
+                route = approval['token'] if approval else self._relay.route()
+                if not route or route.mode != 'shang_relay' or route.pool_mode != quote['account']['pool_mode']:
+                    raise ValueError('通道已变化，请重新确认费用')
+                run['approval'] = None
+                params = _relay_pricing_input(dict(run['draft'], image_edit=None), quote)
+            price = route.quote('generate-image', params)
+            extra = price - quote['base_per_image']
+            total = quote['base_per_image'] * quote['count'] + extra * frames
+            quote.update(total=total, per_image=price, max_cost=price, paid_per_image=price,
+                         reference_cost_per_image=extra, after=quote['balance'] - total,
+                         affordable=quote['balance'] >= total,
+                         reason=f'尚中转站 · 精确参考 {frames} 次 × {extra} 积分')
+            with self._continuous.lock:
+                if run['approval'] or len(run['steps']) - len(run['completed']) != quote['count']:
+                    raise ValueError('任务进度已变化，请重新确认费用')
+                if approval and quote['affordable']:
+                    run['approval'] = dict(approval, max_cost=price)
+        return _visible_quote(quote)
 
     def continuous_start(self, run_id, steps, max_cost):
         return self._continuous.start(run_id, steps, max_cost)
@@ -2739,6 +2832,71 @@ class Api:
     def ai_state(self):
         return self._ai.state()
 
+    def _shang_ai_config(self, route):
+        summary = route.account()
+        if not summary['ai_hosted_enabled']:
+            return dict(enabled=False, ai_paid_credits=summary['ai_paid_credits'])
+        return self._relay.ai_config(route=route)
+
+    def relay_ai_config(self):
+        return self._shang_ai_config(self._relay._shang())
+
+    def set_shang_hosted_ai(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError('内置 AI 开关须为布尔值')
+        if enabled:
+            route = self._relay._shang()
+            if not self._shang_ai_config(route)['enabled']:
+                raise ValueError('内置 AI 暂未开放，请切换自有 API')
+            if route.owner != self._relay._shang().owner:
+                raise ValueError('尚中转站账号已切换，请重新开启')
+        self._store.put('shang_hosted_ai', enabled)
+        return enabled
+
+    def _hosted_ai_route(self):
+        if not self._store.get('shang_hosted_ai', False):
+            raise ValueError('请先开启 Shang 内置 AI 写词')
+        return self._relay._shang()
+
+    def set_shang_hosted_ai_options(self, model, thinking):
+        if not isinstance(model, str) or type(thinking) is not bool:
+            raise ValueError('内置 AI 模型须为字符串，深度思考须为布尔值')
+        route = self._hosted_ai_route()
+        config = self._shang_ai_config(route)
+        if not config['enabled']:
+            raise ValueError('内置 AI 暂未开放，请切换自有 API')
+        models = {item['model']: item for item in config.get('models', [])}
+        choice = models.get(model or config['model'])
+        if not choice:
+            raise ValueError('内置 AI 模型不可用，请刷新后重新选择')
+        thinking = thinking and choice['thinking_allowed']
+        if route.owner != self._hosted_ai_route().owner:
+            raise ValueError('尚中转站账号已切换，请重新开启')
+        with self._store.draft_transaction() as store:
+            store.put('shang_hosted_ai_model', model)
+            store.put('shang_hosted_ai_thinking', thinking)
+        return dict(model=model, thinking=thinking, config=config)
+
+    def _shang_ai_settings(self, route):
+        config = self._shang_ai_config(route)
+        if not config['enabled']:
+            raise ValueError('内置 AI 暂未开放，请切换自有 API')
+        if not config.get('models'):
+            # Older relays only accept the original single-model request body.
+            return config, {}
+        models = {item['model']: item for item in config['models']}
+        with self._store.lock:
+            model = self._store.get('shang_hosted_ai_model', '')
+            thinking = self._store.get('shang_hosted_ai_thinking', False)
+        choice = models.get(model) or models[config['model']]
+        options = dict(model=choice['model'], thinking=thinking and choice['thinking_allowed'])
+        return {**config, **choice}, options
+
+    def relay_ai_quote(self, action, text, draft, mode, max_output_tokens):
+        route = self._hosted_ai_route()
+        _, options = self._shang_ai_settings(route)
+        return self._relay.ai_quote(action, text, draft, mode, max_output_tokens, **options, route=route)
+
     def ai_save_profile(self, value):
         return self._ai.save_profile(value)
 
@@ -2873,9 +3031,80 @@ class Api:
                 return dict(layout or {}, manga_continuity=continuity)
         return layout
 
+    def _ask_shang_ai(self, pid, message, context, send_filter, allow_empty, chat_mode,
+                      request_id, conversation_id, workspace_id, selected_model, reasoning):
+        from chatgpt_client import decode_reply_json, parse_prompt_reply, prompt_result_has_text
+        from send_filter_settings import filter_outbound_structure, filter_outbound_text
+
+        # Pin the same login for summary, quote and settlement. Never send the profile,
+        # credentials, conversation history or the unfiltered editor snapshot.
+        route = self._hosted_ai_route()
+        draft = filter_outbound_context(context, send_filter)
+        draft = filter_outbound_structure(draft, send_filter, context['characters'])
+        text = filter_outbound_text(message, send_filter, context['characters'])
+        if not text.strip():
+            raise ValueError('请填写写词需求')
+        config, options = self._shang_ai_settings(route)
+        # A new server default or a restored capability must not change a visible selection.
+        if selected_model and (selected_model != config['model'] or
+                               reasoning['thinking'] != options.get('thinking', False)):
+            raise ValueError('内置 AI 模型或思考模式已变化，请刷新后重新发送')
+        if config['ai_paid_credits'] <= 0 or config['ai_paid_credits'] < config['min_credits']:
+            raise ValueError(AI_CREDIT_HINT)
+        payload = dict(action='optimize' if prompt_result_has_text(draft) else 'write',
+                       text=text, draft=draft, mode=chat_mode, max_output_tokens=config['max_output_tokens'], **options)
+        quote = self._relay.ai_quote(**payload, route=route)
+        cap = quote['max_credits']
+        if quote['eligible'] is not True:
+            if (quote['ai_paid_credits'] < config['min_credits'] or
+                    str(quote['reason']).upper() in ('INSUFFICIENT_CREDITS', 'INSUFFICIENT_PAID_CREDITS',
+                                                    'AI_INSUFFICIENT_PAID_CREDITS', 'AI_PAID_CREDITS_REQUIRED')):
+                raise ValueError(AI_CREDIT_HINT)
+            raise ValueError('内置 AI 暂不可用，请切换自有 API：' + str(quote['reason']))
+        if type(cap) is not int or cap < config['min_credits']:
+            raise ValueError('内置 AI 报价无效，未发送')
+        if any(quote.get(key, value) != value for key, value in options.items()):
+            raise ValueError('内置 AI 报价与所选模型或思考模式不符，请刷新后重试')
+        if quote['ai_paid_credits'] < cap:
+            raise ValueError(AI_CREDIT_HINT)
+        if not self._store.get('shang_hosted_ai', False):
+            raise ValueError('内置 AI 已关闭，未发送')
+
+        trace = self._ai._begin(pid, request_id, config['model_label'], 'prompt', conversation_id, workspace_id)
+        trace.emit('input_text', message)
+        try:
+            reply = self._relay.ai_chat(**payload, language=self._store.get('ui_language', 'zh-CN'),
+                                        max_approved_credits=cap, route=route)
+        except Exception as error:
+            trace.finish('error', str(error))
+            raise
+        if route == self._relay.route():
+            self._account = None
+        billing = reply['billing']
+        model = billing.get('model') or reply.get('model') or config['model']
+        label = billing.get('model_label') or reply.get('model_label')
+        thinking = billing.get('thinking', reply.get('thinking', options.get('thinking', False)))
+        reasoning_tokens = reply['usage'].get('reasoning_tokens')
+        result = dict(pid=pid, request_id=request_id, workspace_id=workspace_id, mode='prompt',
+                      model=model, model_label=label or (config['model_label'] if model == config['model'] else model),
+                      thinking=thinking or bool(reasoning_tokens),
+                      billing=billing, relay_request_id=reply['request_id'])
+        try:
+            content = reply['content']
+            trace.emit('usage', reply['usage'])
+            trace.emit('text_done', content if isinstance(content, str) else dumps(content))
+            parsed = decode_reply_json(content) if isinstance(content, str) else content
+            result['prompts'] = parse_prompt_reply(parsed, draft, allow_empty, context)
+        except ValueError as error:
+            # A settled request still has a receipt even if its text cannot be applied.
+            trace.finish('error', str(error))
+            return dict(result, error='内置 AI 回复未填入：' + str(error))
+        trace.finish('ready', '回复完整，等待填入')
+        return result
+
     def ai_ask(self, pid, message, model, context, reasoning, attachment_ids, request_id,
                current_image_id=None, budget_draft=None, send_filter=None, conversation_id=None, chatgpt_profile_id=None, workspace_id=None, reverse_images=None, skills=None, references=None, image_modes=None, pure_chat=None, chat_mode=None,
-               transient_edit_image=None):
+               transient_edit_image=None, shang_hosted_ai=False):
         from assistant_settings import (ACTIVE_EDIT_TURN, ACTIVE_MANGA_TURN, STRICT_TURN,
                                         validate_active_edit_context)
         from ai_attachments import decode_attachment, reference_attachments, _clean_image, MAX_BYTES, MAX_TOTAL
@@ -2909,6 +3138,14 @@ class Api:
         active_edit = validate_active_edit_context(context.pop('active_edit_context', None))
         manga = context.pop('active_manga_context', None)
         active_manga = self._manga_turn(manga, budget_draft, send_filter) if chat_mode == 'prompt' else None
+        if shang_hosted_ai is True:
+            if pure_chat or attachment_ids or references or current_image_id or transient_edit_image or reverse_images:
+                raise ValueError('内置 AI 仅支持文字写词和优化，图片、附件或纯净对话请切换自有 API')
+            with ExitStack() as turn:
+                turn.callback(ACTIVE_EDIT_TURN.reset, ACTIVE_EDIT_TURN.set(active_edit))
+                turn.callback(ACTIVE_MANGA_TURN.reset, ACTIVE_MANGA_TURN.set(active_manga))
+                return self._ask_shang_ai(pid, message, context, send_filter, allow_empty, chat_mode,
+                                          request_id, conversation_id, workspace_id, model, reasoning)
         if pure_chat:
             skills = None
         else:
@@ -3041,7 +3278,7 @@ class Api:
         from image_prompt_reverse import ResearchJob
         job = ResearchJob(self, spec, draft)
         self._research_jobs[job.id] = job
-        return {'id': job.id, 'quote': job.quote, 'ai_calls': job.calls, 'folder': job.folder}
+        return {'id': job.id, 'quote': _visible_quote(job.quote), 'ai_calls': job.calls, 'folder': job.folder}
 
     def reverse_auto_step(self, job_id, phase):
         return self._research_jobs[job_id].step(phase)
@@ -5010,14 +5247,78 @@ class Api:
         return self._artists
 
     def artist_styles(self):
-        return self._artist_styles().list()
+        local = self._artist_styles().list()
+        cloud = self._store.get(self._cloud_key(), None)
+        if cloud:
+            for sid, item in cloud['items'].items():
+                text = item['tags']
+                negative = item.get('negative_tags', '')
+                local.append(dict(id='cloud:' + sid, category='cloud', name=item['name'], text=text,
+                                  section_known=True, reference_detached=True,
+                                  source_path=item.get('category', ''), model_hint=item.get('model_hint'),
+                                  prompt_data=dict(positive=text, negative=negative, characters=[])
+                                  if negative else None, has_example=False, thumb=None))
+        return local
+
+    def _cloud_key(self):
+        return 'relay_artists_v1:' + self._relay.state()['base_url']
+
+    def _sync_artists(self):
+        # Sequence and rows are a single SQLite value; no writes to the user's
+        # artist_styles_v1, manual sections, examples, or prompt bundles.
+        with self._artist_sync_lock:
+            key = self._cloud_key()
+            cloud = self._store.get(key, {'sequence': 0, 'items': {}})
+            items = cloud['items']
+            changed = removed = 0
+            while True:
+                since = cloud['sequence']
+                delta = self._relay.sync_artists(since)
+                if self._cloud_key() != key:
+                    raise ValueError('中转站已切换，请重新同步画师串')
+                end = delta['sequence']
+                if type(end) is not int or end < since or not isinstance(delta['items'], list):
+                    raise ValueError('云端画师串同步序号无效')
+                for item in sorted(delta['items'], key=lambda row: row['seq']):
+                    seq = item['seq']
+                    if type(seq) is not int or not since < seq <= end:
+                        raise ValueError('云端画师串条目序号无效')
+                    sid = str(item['id'])
+                    if not re.fullmatch(r'[\w.-]{1,128}', sid):
+                        raise ValueError('云端画师串标识无效')
+                    if item.get('deleted'):
+                        removed += int(items.pop(sid, None) is not None)
+                        continue
+                    entry = dict(item)
+                    for field in ('tags', 'negative_tags'):
+                        value = item.get(field) or ''
+                        if isinstance(value, list):
+                            value = ', '.join(value)
+                        if not isinstance(value, str):
+                            raise ValueError('云端画师串标签格式无效')
+                        entry[field] = value
+                    if not entry['tags'].strip() or not isinstance(entry['name'], str):
+                        raise ValueError('云端画师串名称或标签无效')
+                    items[sid] = entry
+                    changed += 1
+                cloud['sequence'] = end
+                if not delta.get('has_more', len(delta['items']) == 500):
+                    break
+                if end == since:
+                    raise ValueError('云端画师串分页序号未前进')
+            self._store.put(key, cloud)
+            return dict(sequence=end, count=len(items), updated=changed, deleted=removed,
+                        message=f'云端推荐：更新 {changed} 条，移除 {removed} 条，共 {len(items)} 条')
 
     def artist_save_quicktag(self, url, only_artist=False):
         return self._quicktag_save(url, only_artist)
 
     def artist_categories(self):
         from artist_sections import CATEGORIES
-        return [{'id': key, 'label': label} for key, label in CATEGORIES]
+        categories = [{'id': key, 'label': label} for key, label in CATEGORIES]
+        if self._store.run('SELECT 1 FROM state WHERE key=?', (self._cloud_key(),)):
+            categories.insert(1, {'id': 'cloud', 'label': '云端推荐'})
+        return categories
 
     def artist_roll_preferences(self):
         try:
@@ -5100,6 +5401,8 @@ class Api:
         return self._artist_styles().save_from_gallery(image_id, row['title'], snapshot, category, data)
 
     def artist_style_save(self, value, image_source=None):
+        if value.get('category') == 'cloud' or str(value.get('id')).startswith('cloud:'):
+            raise ValueError('云端推荐为只读分区，请另存到个人分区')
         data = None
         if image_source is not None:
             from artist_styles import MAX_UPLOAD, resize_example
@@ -5369,8 +5672,9 @@ class Api:
 
     def quote_manga_cost(self, draft):
         # Preview only. The generation queue still re-quotes with a live account.
-        account = self._account or dict(active=False, tier=0, usage=None, anlas=0)
-        return estimate_cost(draft, account)
+        if self._account or self._relay.route() is not None:
+            return self.quote_cost(draft, refresh=self._account is None)
+        return estimate_cost(draft, dict(active=False, tier=0, usage=None, anlas=0))
 
     def _manga_previous(self, context):
         from image_naming import effective_image_snapshot, naming_rows
@@ -5795,12 +6099,16 @@ class Api:
             reply = _manga_word_audit(panel, cast, changes)
         return _manga_audit_result(reply, panel, cast, changes, settings, context.get('target_dialogue', ''), vision)
 
-    def save_manga_project(self, project_id, page):
+    def save_manga_project(self, project_id, page, shelf=None):
         # Store transforms and gallery IDs, never duplicate the original images.
-        if not isinstance(page, dict) or not all(isinstance(page.get(k), list)
-                                                  for k in ('trees', 'slots', 'bubbles')):
-            raise ValueError('漫画拼页工程无效')
-        self._store.put('manga_page:' + project_id, page)
+        for record in (page,) if shelf is None else (page, shelf):
+            if not isinstance(record, dict) or not all(isinstance(record.get(k), list)
+                                                       for k in ('trees', 'slots', 'bubbles')):
+                raise ValueError('漫画拼页工程无效')
+        with self._store.draft_transaction() as tx:
+            tx.put('manga_page:' + project_id, page)
+            if shelf is not None:
+                tx.put('manga_page:shelf:v1', shelf)
 
     def begin_manga_export(self, count):
         """One native folder choice per book. The browser never supplies an output path."""
@@ -5835,8 +6143,25 @@ class Api:
                 raise ValueError('页面超过 4000 万像素')
             page.verify()
         filename = str(number).zfill(max(3, len(str(count)))) + '.png'
-        with (folder / filename).open('xb') as output:
-            output.write(raw)
+        target = folder / filename
+        temporary = folder / (filename + '.' + secrets.token_hex(12) + '.tmp')
+        output = temporary.open('xb')
+        try:
+            with output:
+                if output.write(raw) != len(raw):
+                    raise OSError('漫画页面未完整写入')
+                output.flush()
+                os.fsync(output.fileno())
+            if temporary.stat().st_size != len(raw):
+                raise OSError('漫画页面文件大小不符')
+            # Windows rename refuses an existing destination (also on exFAT).
+            # POSIX rename overwrites; publish via an exclusive hard link there.
+            if os.name == 'nt':
+                temporary.rename(target)
+            else:
+                os.link(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def end_manga_export(self, token):
         self._manga_exports.pop(token, None)
@@ -5924,17 +6249,94 @@ class Api:
         if not token or any(ch.isspace() for ch in token):
             raise ValueError('请填写完整 Token')
         (self._store.root / 'account.bin').write_bytes(crypt(token.encode('utf-8')))
+        if self._relay.state()['mode'] != 'official':
+            self.relay('official', {})
         return True
 
+    def ota_started(self, generation):
+        self._ota.mark_started(generation)
+
+    def ota_ready(self, generation):
+        self._ota.mark_ready(generation)
+
+    def relay(self, action, data):
+        if action == 'state':
+            return dict(self._relay.state(), has_official_token=(self._store.root / 'account.bin').exists())
+        if action == 'sync':
+            return self._sync_artists()
+        if action == 'check_update':
+            return self._ota.check_update()
+        if action == 'apply_update':
+            return self._ota.apply_update()
+        if action == 'rollback_to_builtin':
+            return self._ota.rollback_to_builtin()
+        if action == 'resume':
+            route = self._relay.route()
+            if not route or route.mode != 'shang_relay':
+                raise ValueError('请先连接尚中转站')
+            request_id = 'resume:' + secrets.token_hex(16)
+
+            def save_result(raw):
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    ids = [self._store.archive(archive.read(entry), '尚中转站 · 续领')
+                           for entry in archive.infolist() if Path(entry.filename).suffix.lower() in ('.png', '.webp')]
+                if not ids:
+                    raise ValueError('续领结果中没有图片')
+                return dict(status='archived', ids=ids, message=f'已续领 {len(ids)} 张图片到图库')
+
+            def claim():
+                return self._relay_operation(request_id, save_result, route.resume, data.get('key') or data.get('job_id'))
+
+            return self._generation_queue.run(route.queue_key, request_id, claim)
+        if action in ('payment_qr', 'open_payment', 'open_pricing', 'open_gallery'):
+            base = self._relay.state()['base_url']
+            if action == 'open_gallery':
+                url = normalize_url(base) + '/gallery/'
+            elif action == 'open_pricing':
+                url = base + '/pricing'
+            else:
+                url = urllib.parse.urljoin(base + '/', data['url'])
+                parts = urllib.parse.urlsplit(url)
+                if parts.scheme != 'https' or not parts.hostname or parts.username is not None or '\\' in url:
+                    raise ValueError('支付地址必须为 HTTPS 链接')
+            if action != 'payment_qr':
+                if not webbrowser.open(url):
+                    raise RuntimeError('无法打开浏览器，请检查默认浏览器设置')
+                return True
+            if parts.netloc != urllib.parse.urlsplit(base).netloc:
+                raise ValueError('收款码地址与中转站不一致')
+            with open_response(urllib.request.Request(url), timeout=15) as response:
+                raw = response.read(2 * 1024 * 1024 + 1)
+            if len(raw) > 2 * 1024 * 1024:
+                raise ValueError('收款码图片过大')
+            with Image.open(io.BytesIO(raw), formats=['PNG', 'JPEG', 'WEBP']) as qr:
+                qr.verify()
+                return data_url(raw, Image.MIME[qr.format])
+        changes_site = action in ('set_base_url', 'login', 'register')
+        if changes_site:
+            previous = self._relay.state()
+        result = self._relay.action(action, data)
+        if action == 'logout' or (changes_site and previous['base_url'] != result['base_url']):
+            self.set_shang_hosted_ai(False)
+        if action in ('official', 'third_party', 'login', 'register', 'shang_relay', 'logout') or (
+                action == 'set_base_url' and previous['mode'] != result['mode']):
+            self._account = None
+        return result
+
     def _token(self):
+        route = self._relay.route()
+        if route is not None:
+            return route
         token_file = self._store.root / 'account.bin'
         if not token_file.exists():
             raise ValueError('请先连接账号')
         return crypt(token_file.read_bytes(), decrypt=True).decode('utf-8')
 
-    def _request(self, url, payload=None, token=None):
+    def _request(self, url, payload=None, token=None, approved=None):
         if token is None:
             token = self._token()
+        if not isinstance(token, str):
+            return token.request(url.rsplit('/', 1)[1], payload, approved)
         image_request = url in ('https://image.novelai.net/ai/generate-image',
                                 image_edit.UPSCALE_URL, image_edit.DIRECTOR_URL)
         request = urllib.request.Request(url, data=None if payload is None else dumps(payload).encode('utf-8'),
@@ -5972,6 +6374,13 @@ class Api:
             raise RuntimeError(f'NovelAI {error.code}: {message}') from None
 
     def account(self, token=None):
+        if token is None:
+            token = self._relay.route()
+        if token is not None and not isinstance(token, str):
+            result = token.account()
+            if token == self._relay.route():
+                self._account = result
+            return result
         raw = self._request('https://image.novelai.net/user/subscription', token=token)
         try:
             account = json.loads(raw)
@@ -5990,18 +6399,55 @@ class Api:
         result = {'tier': account['tier'], 'active': account['active'],
                 'anlas': balance['fixedTrainingStepsLeft'] + balance['purchasedTrainingSteps'],
                 'usage': usage}
-        self._account = result
+        if self._relay.state()['mode'] == 'official':
+            self._account = result
         return result
 
+    def _account_binding(self, token):
+        pool = '' if isinstance(token, str) else token.pool_mode
+        identity = dumps([_queue_key(token), pool]).encode()
+        return hashlib.blake2s(identity, key=self._binding_key).hexdigest()
+
     def quote_cost(self, draft, refresh=False, token=None):
-        account = self.account(token) if refresh else self._account
-        if refresh:
+        # Bind a single route for both price and account, including queued retries.
+        batch = refresh and token is None and int(draft['count']) > 1
+        route = token
+        if token is None:
+            route = self._token() if batch else self._relay.route()
+        account = self.account(route) if refresh else self._account
+        if refresh and route is None:
             self._account = account
-        return estimate_cost(draft, account)
+        quote = estimate_cost(draft, account)
+        if batch:
+            quote['account_binding'] = self._account_binding(route)
+        if not account:
+            return quote
+        if account.get('balance_unknown'):
+            # The continuous/research schedulers use numeric arithmetic internally.
+            # Never present that internal ceiling as an actual account balance.
+            if token is not None:
+                quote.update(affordable=True, balance=2**53 - 1)
+            else:
+                quote.update(affordable=True, balance='未知', after='未知')
+            quote['reason'] = '中转未提供余额，按官方计费规则估算'
+        elif account.get('mode') == 'shang_relay':
+            price = route.quote('generate-image', _relay_pricing_input(draft, quote))
+            _credit_quote(quote, price)
+        return quote
 
     def cost_steps(self, draft):
-        return [dict(estimate_cost(dict(draft, steps=step), self._account), steps=step)
-                for step in range(1, 51)]
+        rows = []
+        for step in range(1, 51):
+            quote = estimate_cost(dict(draft, steps=step), self._account)
+            if self._account and self._account.get('mode') == 'shang_relay':
+                # Preview all 50 steps locally; never issue a burst of 50 paid-service requests.
+                economy = (self._account['pool_mode'] == 'economy' and not image_edit.settings(draft)
+                           and draft['width'] * draft['height'] <= 1048576 and step <= 28)
+                price = ((50 if quote['model'].startswith('nai-diffusion-5-') else 15)
+                         + 70 * quote['reference_count'] if economy else 30 + 14 * quote['paid_per_image'])
+                _credit_quote(quote, price)
+            rows.append(dict(quote, steps=step))
+        return rows
 
     def generation_status(self, request_ids):
         return self._generation_queue.status(request_ids)
@@ -6035,14 +6481,33 @@ class Api:
         self._store.put('director_budget_mode', budget_mode)
         return budget_mode
 
+    def _tool_quote(self, quote, token):
+        account = quote['account']
+        if not account:
+            return quote
+        if account.get('balance_unknown'):
+            quote.update(balance='未知', affordable=True, reason='中转未提供余额，按官方计费规则估算')
+        elif account.get('mode') == 'shang_relay':
+            params = dict(width=quote['input_width'], height=quote['input_height'])
+            if 'req_type' in quote:
+                params['req_type'] = quote['req_type']
+                price = token.quote('augment-image', params)
+                # A comparison against official Anlas would mix currencies.
+                quote.update(original_total=price, saver_total=price)
+            else:
+                price = token.quote('upscale', dict(params, scale=quote['scale']))
+            _credit_quote(quote, price)
+        return quote
+
     def quote_director_tool(self, image_id, req_type, refresh=False, image_data=None, budget_mode='original'):
         if image_id:
             size = self._gallery_tool_size(image_id)
         else:
             with Image.open(io.BytesIO(self._director_source(image_id, image_data))) as source:
                 size = _oriented_size(source)
-        account = self.account() if refresh else self._account
-        return image_edit.director_quote(*size, req_type, account, budget_mode)
+        token = self._relay.route()
+        account = self.account(token) if refresh else self._account
+        return self._tool_quote(image_edit.director_quote(*size, req_type, account, budget_mode), token)
 
     def run_director_tool(self, image_id, req_type, prompt='', emotion='', defry=0, max_cost=0,
                           folder=None, image_data=None, request_id=None, budget_mode='original', keep_all_outputs=False):
@@ -6072,49 +6537,52 @@ class Api:
             image_edit.strip_input_pixels(snapshot)
             with Image.open(io.BytesIO(data)) as source:
                 size = _oriented_size(source)
-            quote = image_edit.director_quote(*size, req_type, self.account(token), budget_mode)
+            quote = self._tool_quote(image_edit.director_quote(*size, req_type, self.account(token), budget_mode), token)
             if not quote['affordable']:
                 return {'status': 'insufficient', 'quote': quote}
             if quote['total'] > max_cost:
-                return {'status': 'approval_required', 'quote': quote}
+                return {'status': 'approval_required', 'quote': _visible_quote(quote)}
             if self._generation_queue.cancel_requested(request_id):
-                return {'status': 'cancelled'}
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
             # Only encode a fitted PNG after rechecking the approved cost.
             payload = image_edit.director_payload(data, req_type, prompt=prompt, emotion=emotion, defry=defry,
                                                   budget_mode=budget_mode)
             if self._generation_queue.cancel_requested(request_id):
-                return {'status': 'cancelled'}
-            raw = self._request(image_edit.DIRECTOR_URL, payload, token)
-            ids = []
-            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                images = [(member.filename, archive.read(member)) for member in archive.infolist()
-                          if not member.is_dir() and Path(member.filename).suffix.lower() in ('.png', '.webp')]
-            if not images:
-                raise ValueError('导演工具结果中没有图片')
-            label = image_edit.DIRECTOR_TOOLS[req_type]
-            if req_type == 'bg-removal' and not keep_all_outputs:
-                label = '一键去背景'
-                if len(images) > 1:
-                    images = [image_edit.pick_bg_removal_primary(images)]
-            with self._store.lock:
-                for index, (_, pixels) in enumerate(images, 1):
-                    suffix = ' · ' + label
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
+            def save_result(raw):
+                ids = []
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    images = [(member.filename, archive.read(member)) for member in archive.infolist()
+                              if not member.is_dir() and Path(member.filename).suffix.lower() in ('.png', '.webp')]
+                if not images:
+                    raise ValueError('导演工具结果中没有图片')
+                label = image_edit.DIRECTOR_TOOLS[req_type]
+                if req_type == 'bg-removal' and not keep_all_outputs:
+                    label = '一键去背景'
                     if len(images) > 1:
-                        suffix += f' {index}/{len(images)}'
-                    name = title[:120 - len(suffix)].rstrip() + suffix
-                    result = dict(snapshot, title=name, director_tool=req_type)
-                    ids.append(self._store.archive(pixels, name, result,
-                                                   folder=destination, parent_id=image_id or None))
-                if image_id:
-                    inherit_workspace_send_filters(self._store, 'image:' + image_id, ids)
-            return {'status': 'generated', 'ids': ids, 'folder': destination}
+                        images = [image_edit.pick_bg_removal_primary(images)]
+                with self._store.lock:
+                    for index, (_, pixels) in enumerate(images, 1):
+                        suffix = ' · ' + label
+                        if len(images) > 1:
+                            suffix += f' {index}/{len(images)}'
+                        name = title[:120 - len(suffix)].rstrip() + suffix
+                        result = dict(snapshot, title=name, director_tool=req_type)
+                        ids.append(self._store.archive(pixels, name, result,
+                                                       folder=destination, parent_id=image_id or None))
+                    if image_id:
+                        inherit_workspace_send_filters(self._store, 'image:' + image_id, ids)
+                return {'status': 'generated', 'ids': ids, 'folder': destination}
+
+            return self._image_request(image_edit.DIRECTOR_URL, payload, token, quote, request_id, save_result)
 
         return self._run_image_tool(token, request_id, execute)
 
     def quote_upscale(self, image_id, scale=2, refresh=False):
         size = self._gallery_tool_size(image_id)
-        account = self.account() if refresh else self._account
-        return image_edit.upscale_quote(*size, scale, account)
+        token = self._relay.route()
+        account = self.account(token) if refresh else self._account
+        return self._tool_quote(image_edit.upscale_quote(*size, scale, account), token)
 
     def upscale_image(self, image_id, scale=2, max_cost=0, folder=None, fit_limit=False, request_id=None):
         if type(max_cost) not in (int, float) or not 0 <= max_cost < math.inf:
@@ -6134,7 +6602,7 @@ class Api:
                 destination = self.image_folder(image_id) if folder is None else folder
             with Image.open(io.BytesIO(data)) as source:
                 size = _oriented_size(source)
-            quote = image_edit.upscale_quote(*size, scale, self.account(token))
+            quote = self._tool_quote(image_edit.upscale_quote(*size, scale, self.account(token)), token)
             if quote['exceeds_limit'] and not fit_limit:
                 return {'status': 'fit_required', 'quote': quote}
             if not quote['affordable']:
@@ -6142,33 +6610,55 @@ class Api:
             if quote['total'] > max_cost:
                 return {'status': 'approval_required', 'quote': quote}
             if self._generation_queue.cancel_requested(request_id):
-                return {'status': 'cancelled'}
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
             snapshot = json.loads(row['snapshot'])
             image_edit.strip_input_pixels(snapshot)
             width, height = quote['input_width'], quote['input_height']
             payload = dict(image=image_edit.image_png(data, (width, height)),
                            model='nai-diffusion-5-curated', declared_blur_sigma=0)
             if self._generation_queue.cancel_requested(request_id):
-                return {'status': 'cancelled'}
-            raw = self._request(image_edit.UPSCALE_URL, payload, token)
-            suffix = f' · {scale}×放大'
-            title = row['title'][:120 - len(suffix)].rstrip() + suffix
-            snapshot.update(title=title, upscaled_from=image_id, upscale_scale=scale)
-            ids = []
-            with zipfile.ZipFile(io.BytesIO(raw)) as archive, self._store.lock:
-                for name in archive.namelist():
-                    if Path(name).suffix.lower() in ('.png', '.webp'):
-                        ids.append(self._store.archive(archive.read(name), title, snapshot,
-                                                       folder=destination, parent_id=image_id))
-                if not ids:
-                    raise ValueError('放大结果中没有图片')
-                inherit_workspace_send_filters(self._store, 'image:' + image_id, ids)
-            return {'status': 'generated', 'ids': ids, 'folder': destination}
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
+            def save_result(raw):
+                suffix = f' · {scale}×放大'
+                title = row['title'][:120 - len(suffix)].rstrip() + suffix
+                snapshot.update(title=title, upscaled_from=image_id, upscale_scale=scale)
+                ids = []
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive, self._store.lock:
+                    for name in archive.namelist():
+                        if Path(name).suffix.lower() in ('.png', '.webp'):
+                            ids.append(self._store.archive(archive.read(name), title, snapshot,
+                                                           folder=destination, parent_id=image_id))
+                    if not ids:
+                        raise ValueError('放大结果中没有图片')
+                    inherit_workspace_send_filters(self._store, 'image:' + image_id, ids)
+                return {'status': 'generated', 'ids': ids, 'folder': destination}
+
+            return self._image_request(image_edit.UPSCALE_URL, payload, token, quote, request_id, save_result)
 
         return self._run_image_tool(token, request_id, execute)
 
+    def _relay_operation(self, request_id, archive, operation, *args):
+        queue = self._generation_queue
+        try:
+            return operation(*args, archive=archive, shutdown=queue.shutdown,
+                             cancelled=lambda: queue.cancel_requested(request_id))
+        except Exception as error:
+            if hasattr(error, 'recovery'):
+                action = '重试保存' if error.recovery == 'result_downloaded' else '继续领取'
+                return dict(status='failed', recovery=error.recovery, relay_key=error.relay_key,
+                            message=f'{error}；请在账号面板{action}，无需重新付费生成')
+            if isinstance(error, RelayCancelled):
+                return dict(status='cancelled', recovery='not_submitted')
+            raise
+
+    def _image_request(self, url, payload, token, quote, request_id, archive):
+        if isinstance(token, str):
+            return archive(self._request(url, payload, token))
+        return self._relay_operation(request_id, archive, token.request,
+                                     url.rsplit('/', 1)[1], payload, quote['per_image'])
+
     def _run_image_tool(self, token, request_id, execute):
-        result = self._generation_queue.run(token, request_id, execute)
+        result = self._generation_queue.run(_queue_key(token), request_id, execute)
         if result['status'] == 'generated':
             # A balance read failure must not turn a completed charge into a retry.
             try:
@@ -6213,15 +6703,17 @@ class Api:
             return []
         submitted = []
         for image_id in dict.fromkeys(ids):
-            with self._store.lock:
-                job = self._generated_character_sorts.get(image_id)
+            with self._generated_sort_lock:
+                # Reuse only work in flight. A new generation can reproduce the same image ID.
+                job = next((j for j in self._generated_character_sorts.values()
+                            if j['image_id'] == image_id and not j['future'].done()), None)
                 if job is None:
                     job = {'image_id': image_id, 'request_id': secrets.token_hex(16),
                            'options': copy.deepcopy(options), 'future': Future(), 'thread': None}
-                    self._generated_character_sorts[image_id] = job
                     job['thread'] = threading.Thread(target=self._run_generated_character_sort, args=(job,),
                                                      name='generated-character-sort-' + image_id)
                     job['thread'].start()
+                    self._generated_character_sorts[job['request_id']] = job
                 submitted.append({key: copy.deepcopy(job[key]) for key in ('image_id', 'request_id', 'options')})
         return submitted
 
@@ -6236,28 +6728,50 @@ class Api:
             result = action(selection['pid'], job['image_id'], selection['model'],
                 selection['reasoning'], job['request_id'], options['mode'], options['profileId'], 'image:' + job['image_id'], options.get('autoRenameFolderRole', False), options.get('cleanupEmpty', None))
         except Exception as error:
-            # The traceback can hold the full image and encoded provider request.
-            error.__context__ = error.__cause__ = None
-            job['future'].set_exception(error.with_traceback(None))
-            if not isinstance(error, ImageActionBusy):
-                self._record_character_sort(job['image_id'], {'status': 'error', 'message': str(error),
-                    'source_mode': options.get('mode', 'auto'), 'model': options.get('selection', {}).get('model', ''),
-                    'request_id': job['request_id']})
+            try:
+                if not isinstance(error, ImageActionBusy):
+                    self._record_character_sort(job['image_id'], {'status': 'error', 'message': str(error),
+                        'source_mode': options.get('mode', 'auto'), 'model': options.get('selection', {}).get('model', ''),
+                        'request_id': job['request_id']})
+            finally:
+                # Publish only after the last write. Tracebacks may retain the full image.
+                error.__context__ = error.__cause__ = None
+                job['future'].set_exception(error.with_traceback(None))
         else:
             job['future'].set_result(result)
+        finally:
+            with self._generated_sort_lock:
+                jobs = self._generated_character_sorts
+                rid = job['request_id']
+                # Keep unclaimed receipts in completion order, not submission order.
+                # The UI already knows options errors and won't claim those.
+                if jobs.pop(rid, None) is job and 'error' not in options:
+                    job['receipt'] = True
+                    jobs[rid] = job
+                    done = [key for key, item in jobs.items() if item.get('receipt')]
+                    for key in done[:-128]:
+                        del jobs[key]
 
     def generated_character_sort_result(self, image_id, request_id):
-        with self._store.lock:
-            job = self._generated_character_sorts[image_id]
-            if job['request_id'] != request_id:
-                raise ValueError('归档请求不属于这张生成图片')
-        return job['future'].result()
+        with self._generated_sort_lock:
+            job = self._generated_character_sorts.get(request_id)
+            if job is None or job['image_id'] != image_id:
+                raise ValueError('归档请求不属于这张生成图片或结果已过期')
+        try:
+            return job['future'].result()
+        finally:
+            with self._generated_sort_lock:
+                self._generated_character_sorts.pop(request_id, None)
 
-    def _wait_generated_character_sorts(self):
-        with self._store.lock:
+    def _wait_generated_character_sorts(self, timeout=None):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        with self._generated_sort_lock:
             threads = [job['thread'] for job in self._generated_character_sorts.values()]
         for thread in threads:
-            thread.join()
+            thread.join(None if deadline is None else max(0, deadline - time.monotonic()))
+            if thread.is_alive():
+                return False
+        return True
 
     def generate(self, draft, max_cost=0, send_filter=None, destination=None, request_id=None, source_image_id=None, character_sort=None):
         return self._generate(draft, max_cost, send_filter, destination, request_id, source_image_id, character_sort)
@@ -6277,12 +6791,11 @@ class Api:
         draft = copy.deepcopy(draft)
         draft.setdefault('use_coords', False)
         draft.setdefault('precise_references', [])
-        if edit and source_image_id and not draft['image_edit'].get('image'):
-            with self._store.lock:
-                pixels = self._gallery_image_path(source_image_id).read_bytes()
-            draft['image_edit']['image'] = base64.b64encode(pixels).decode('ascii')
+        if not str(draft['seed']).strip():
+            draft['seed'] = secrets.randbelow(2**32)
         send_filter = copy.deepcopy(send_filter)
-        if destination is not None and (not isinstance(destination, dict) or set(destination) != {'folder'}
+        if destination is not None and (not isinstance(destination, dict)
+                or set(destination) not in ({'folder'}, {'folder', 'account_binding'})
                 or destination['folder'] is not None and not isinstance(destination['folder'], str)):
             raise ValueError('生成目标文件夹格式无效')
         folder = (self._workflows.generation_folder(draft) if 'workflow' in draft else
@@ -6297,7 +6810,8 @@ class Api:
             self._store.folder_path(folder)
         if research and self._research_closing:
             raise ValueError('软件正在退出，未提交生图')
-        request = build_request(draft, send_filter, reference_root=self._store.root)
+        frame = draft
+        draft = frame.copy()
         draft.pop('cast_bible', None)  # A manga page lock must not leak into unrelated gallery edits.
         if edit:
             draft['image_edit'] = edit
@@ -6312,6 +6826,8 @@ class Api:
             if any(draft[key] != expected[key] for key in ('positive', 'negative', 'characters')):
                 raise ValueError('工作流提交内容已变化，请重新载入当前分镜')
         token = self._token()
+        if destination and 'account_binding' in destination and destination['account_binding'] != self._account_binding(token):
+            raise ValueError('批次报价后账号或积分池已改变，未提交生图，请重新确认')
         if expected_token is not None and token != expected_token:
             raise ValueError('NovelAI 账号已改变，自动研究已停止，请重新确认')
         request_id = request_id or secrets.token_hex(16)
@@ -6328,66 +6844,76 @@ class Api:
             # Re-entered after every queue wait, including a generation-lock retry.
             if research:
                 check_research()
+            outgoing = frame
+            if edit and source_image_id and not frame['image_edit'].get('image'):
+                with self._store.lock:
+                    pixels = self._gallery_image_path(source_image_id).read_bytes()
+                outgoing = dict(frame, image_edit=dict(frame['image_edit'], image=base64.b64encode(pixels).decode('ascii')))
+            request = build_request(outgoing, send_filter, reference_root=self._store.root)
+            if self._generation_queue.cancel_requested(request_id):
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
             quote = self.quote_cost(dict(draft, count=1), True, token)
             if research:
                 check_research()
             if not quote['affordable']:
                 return {'status': 'insufficient', 'quote': quote}
             if quote['per_image'] > max_cost:
-                return {'status': 'approval_required', 'quote': quote}
+                return {'status': 'approval_required', 'quote': _visible_quote(quote)}
             if self._generation_queue.cancel_requested(request_id):
-                return {'status': 'cancelled'}
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
             if before_send is None:
                 self.checkpoint(draft, '生成前')
             else:
                 before_send(draft)
             if self._generation_queue.cancel_requested(request_id):
-                return {'status': 'cancelled'}
+                return {'status': 'cancelled', 'recovery': 'not_submitted'}
             if research:
                 check_research()
-            raw = self._request('https://image.novelai.net/ai/generate-image', request, token)
-            snapshot = copy.deepcopy(draft)
-            snapshot['core_layout_version'] = 1
-            snapshot['seed'] = request['parameters']['seed']
-            snapshot['request'] = copy.deepcopy(request)
-            snapshot['request']['parameters'].pop('director_reference_images', None)
-            snapshot['request']['parameters'].pop('image', None)
-            snapshot['request']['parameters'].pop('mask', None)
-            if 'workflow' in snapshot:
-                snapshot['workflow']['scene']['parameters'] = {key: copy.deepcopy(snapshot[key]) for key in WORKFLOW_PARAMETERS}
-            ids = []
-            with self._store.lock:
-                # Resolve again at commit, not before waiting for the account queue or network.
-                # An in-flight image is archived exactly once, even if its category changed.
-                destination_folder = folder
+            def save_result(raw):
+                snapshot = copy.deepcopy(draft)
+                snapshot['core_layout_version'] = 1
+                snapshot['seed'] = request['parameters']['seed']
+                snapshot['request'] = copy.deepcopy(request)
+                snapshot['request']['parameters'].pop('director_reference_images', None)
+                snapshot['request']['parameters'].pop('image', None)
+                snapshot['request']['parameters'].pop('mask', None)
+                if 'workflow' in snapshot:
+                    snapshot['workflow']['scene']['parameters'] = {key: copy.deepcopy(snapshot[key]) for key in WORKFLOW_PARAMETERS}
+                ids = []
+                with self._store.lock:
+                    # Resolve again at commit, not before waiting for the account queue or network.
+                    # An in-flight image is archived exactly once, even if its category changed.
+                    destination_folder = folder
+                    if research:
+                        from image_prompt_reverse import research_folder
+                        destination_folder = research_folder(self._store, folder)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        for name in archive.namelist():
+                            if Path(name).suffix.lower() in ('.png', '.webp'):
+                                title = draft['title'].strip() or ' · '.join(c['name'] for c in draft['characters']) or time.strftime('%m-%d %H:%M')
+                                data = archive.read(name)
+                                if (manga or research) and self._store.run('SELECT id FROM images WHERE id=?', (hashlib.sha256(data).hexdigest(),)):
+                                    # A fixed seed can reproduce an existing file. Do not let normal import dedup move it.
+                                    key = 'research_trial_id' if research else 'edit_result_id'
+                                    unique = {**snapshot, key: secrets.token_hex(16)}
+                                    data = image_with_snapshot(data, unique, read_metadata(data)[0], title)
+                                ids.append(self._store.archive(data, title, snapshot, folder=destination_folder, parent_id=parent_id))
+                    if not ids:
+                        raise ValueError('返回结果中没有图片')
+                    if source_image_id:
+                        inherit_workspace_send_filters(self._store, 'image:' + source_image_id, ids)
+                    if 'workflow' in draft:
+                        self._workflows.attach(draft['workflow']['project_id'], draft['workflow']['scene_id'], ids)
                 if research:
-                    from image_prompt_reverse import research_folder
-                    destination_folder = research_folder(self._store, folder)
-                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    for name in archive.namelist():
-                        if Path(name).suffix.lower() in ('.png', '.webp'):
-                            title = draft['title'].strip() or ' · '.join(c['name'] for c in draft['characters']) or time.strftime('%m-%d %H:%M')
-                            data = archive.read(name)
-                            if (manga or research) and self._store.run('SELECT id FROM images WHERE id=?', (hashlib.sha256(data).hexdigest(),)):
-                                # A fixed seed can reproduce an existing file. Do not let normal import dedup move it.
-                                key = 'research_trial_id' if research else 'edit_result_id'
-                                unique = {**snapshot, key: secrets.token_hex(16)}
-                                data = image_with_snapshot(data, unique, read_metadata(data)[0], title)
-                            ids.append(self._store.archive(data, title, snapshot, folder=destination_folder, parent_id=parent_id))
-                if not ids:
-                    raise ValueError('返回结果中没有图片')
-                if source_image_id:
-                    inherit_workspace_send_filters(self._store, 'image:' + source_image_id, ids)
-                if 'workflow' in draft:
-                    self._workflows.attach(draft['workflow']['project_id'], draft['workflow']['scene_id'], ids)
-            if research:
-                return {'status': 'generated', 'ids': ids, 'folder': destination_folder, 'character_sorts': []}
-            try:
-                sorts = self._queue_generated_character_sort(ids, character_sort)
-            except Exception as error:
-                return {'status': 'generated', 'ids': ids, 'character_sorts': [], 'character_sort_error': str(error)}
-            return {'status': 'generated', 'ids': ids, 'character_sorts': sorts}
-        return self._generation_queue.run(token, request_id, execute)
+                    return {'status': 'generated', 'ids': ids, 'folder': destination_folder, 'character_sorts': []}
+                try:
+                    sorts = self._queue_generated_character_sort(ids, character_sort)
+                except Exception as error:
+                    return {'status': 'generated', 'ids': ids, 'character_sorts': [], 'character_sort_error': str(error)}
+                return {'status': 'generated', 'ids': ids, 'character_sorts': sorts}
+
+            return self._image_request('https://image.novelai.net/ai/generate-image', request, token, quote, request_id, save_result)
+        return self._generation_queue.run(_queue_key(token), request_id, execute)
 
 
 
@@ -6422,14 +6948,26 @@ def live_ui_dir():
     return Path(__file__).parent / 'ui'
 
 
-def render_ui_html(ui: Path | None = None) -> str:
+def render_ui_html(ui: Path | None = None, *, ota=None) -> str:
     """按 ui-manifest.json 组装单页 UI HTML。"""
     ui_dir = ui or live_ui_dir()
-    order = json.loads((ui_dir / 'ui-manifest.json').read_text(encoding='utf-8'))
-    html = (ui_dir / 'index.html').read_text(encoding='utf-8')
-    html = html.replace('/* APP_CSS */', '\n'.join((ui_dir / name).read_text(encoding='utf-8') for name in order['styles']))
+
+    def read(name):
+        path = ui_dir / name
+        if ota is not None:
+            if (not re.fullmatch(r'[\w-]+(?:\.[\w-]+)*\.(?:css|js|json|html)', name)
+                    or path.resolve().parent != ui_dir.resolve()):
+                raise ValueError('界面资源路径无效')
+            path = ota.resolve_ui_file(name) or path
+        return path.read_text(encoding='utf-8')
+
+    order = json.loads(read('ui-manifest.json'))
+    html = read('index.html')
+    if ota is not None and ('/* APP_CSS */' not in html or '// APP_JS' not in html):
+        raise ValueError('热更新缺少工作台入口')
+    html = html.replace('/* APP_CSS */', '\n'.join(read(name) for name in order['styles']))
     for marker, name in order['scripts']:
-        html = html.replace('// ' + marker, (ui_dir / name).read_text(encoding='utf-8'))
+        html = html.replace('// ' + marker, read(name))
     return html
 
 
@@ -6456,6 +6994,27 @@ def _start_ui_server(payload: bytes, api=None):
     """通过本机回环 HTTP 提供组装后的 UI，规避 WebView2 NavigateToString 体积上限导致白屏卡死。"""
     drag_token = secrets.token_urlsafe(16)
     gzip_payload = gzip.compress(payload, compresslevel=6)
+    ota = api._ota if api is not None else None
+    cached_generation = 0
+    cached_ui = None
+
+    def updated_ui(send_body):
+        nonlocal cached_generation, cached_ui
+        with ota.verified_ui():
+            if ota.active and cached_generation != ota.generation:
+                try:
+                    page = render_ui_html(ota=ota).encode('utf-8')
+                except (OSError, ValueError, KeyError, TypeError):
+                    ota.rollback_to_builtin()
+                # Never send a mixture of a failed slot and the builtin page.
+                if ota.active:
+                    cached_ui = page, gzip.compress(page, compresslevel=6)
+                    cached_generation = ota.generation
+            if not ota.active:
+                return payload, gzip_payload
+            if send_body:
+                ota.watch_ready(lambda: api._window.load_url(root_url))
+            return cached_ui
 
     class UiHandler(BaseHTTPRequestHandler):
         def _send_meta(self, status: int, content_type: str = '', length: int = 0, filename='', *, compressed=None):
@@ -6501,6 +7060,14 @@ def _start_ui_server(payload: bytes, api=None):
                 compressed = any(re.fullmatch(r'gzip(?:\s*;\s*q\s*=\s*(?:1(?:\.0*)?|0\.\d*[1-9]\d*))?',
                                               item.strip(), re.I) for item in accepted.split(','))
                 body = gzip_payload if compressed else payload
+                if ota is not None and ota.active:
+                    if self.path != f'/?ota={ota.generation}':
+                        self.send_response(302)
+                        self.send_header('Location', f'/?ota={ota.generation}')
+                        self.send_header('Cache-Control', 'no-store')
+                        self.end_headers()
+                        return
+                    body = updated_ui(send_body)[int(compressed)]
                 self._send_meta(200, 'text/html; charset=utf-8', len(body), compressed=compressed)
                 if send_body:
                     self.wfile.write(body)
@@ -6523,7 +7090,29 @@ def _start_ui_server(payload: bytes, api=None):
     if api is not None:
         api._drag_export_base = f'http://127.0.0.1:{server.server_address[1]}/export-drag/{drag_token}'
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server, f'http://127.0.0.1:{server.server_address[1]}/'
+    root_url = f'http://127.0.0.1:{server.server_address[1]}/'
+    return server, root_url
+
+
+CLOSE_TIMEOUT = 20
+
+
+def _close_step(operation, timeout):
+    # Some bridge and CLI calls have no timeout parameter. Stop waiting, never kill a writer.
+    from concurrent.futures import Future
+    result = Future()
+
+    def run():
+        try:
+            result.set_result(operation())
+        except Exception as error:
+            result.set_exception(error)
+
+    Thread(target=run).start()
+    try:
+        return result.result(timeout)
+    except TimeoutError as error:
+        raise TimeoutError('退出等待超时，后台操作未被强制终止') from error
 
 
 def main():
@@ -6544,31 +7133,57 @@ def main():
     def finish_close():
         nonlocal closing
         from ai_providers import wait_for_codex
+        deadline = time.monotonic() + CLOSE_TIMEOUT
+
+        def remaining():
+            seconds = deadline - time.monotonic()
+            if seconds <= 0:
+                raise TimeoutError('退出等待超时')
+            return seconds
+
         api._research_closing = True
-        # Do not permanently close the generation queue on a failed final save.
+        detached = False
         try:
-            saved = api._window.evaluate_js("""
-                typeof draft === 'undefined' ? true : Promise.all([flush(), promptPreferenceWrite, chatDockWrite, mangaProjectWrite]).then(([result]) => {
+            saved = _close_step(lambda: api._window.evaluate_js("""
+                typeof draft === 'undefined' ? true : Promise.all([
+                    flush(), promptPreferenceWrite, chatDockWrite,
+                    // Previously signed UI bundles expose only the serialized write promise.
+                    typeof flushMangaProjects === 'function' ? flushMangaProjects() : mangaProjectWrite
+                ]).then(([result]) => {
                     if (result === false) throw Error('画稿尚未保存');
                     return true;
                 }).catch(error => {reportSaveFailure(error); return false;})
-            """)
-        except Exception:
+            """), remaining())
+            if saved is False:
+                api._research_closing = closing = False
+                return
+            api._generation_queue.close()
+            for job in tuple(api._research_jobs.values()):
+                job.stopped = True
+            _close_step(api.stop_mobile_server, remaining())
+            if not api._generation_queue.wait_idle(remaining()):
+                raise TimeoutError('图片生成或入库仍在进行')
+            if not api._wait_generated_character_sorts(remaining()):
+                raise TimeoutError('图片归档仍在进行')
+            _close_step(wait_for_codex, remaining())
+            if not api._store.lock.acquire(timeout=remaining()):
+                raise TimeoutError('文件事务仍在进行')
+            try:
+                api.close()
+            finally:
+                api._store.lock.release()
+            api._window.events.closing -= save_on_close
+            detached = True
+            api._window.destroy()
+        except Exception as error:
+            api._generation_queue.reopen()
             api._research_closing = closing = False
-            raise
-        if saved is False:
-            api._research_closing = closing = False
-            return
-        api.stop_mobile_server()
-        for job in tuple(api._research_jobs.values()):
-            job.stopped = True
-        api._generation_queue.close()
-        api._generation_queue.wait_idle()
-        api._wait_generated_character_sorts()
-        wait_for_codex()
-        api._window.events.closing -= save_on_close
-        api.close()
-        api._window.destroy()
+            if detached:
+                api._window.events.closing += save_on_close
+            message = f'未退出：{error}。请稍后重试，已提交的中转任务可在账号面板续领。'
+            logging.warning(message, exc_info=True)
+            api._window.evaluate_js(f'toast({json.dumps(message)}, true)')
+
     def save_on_close():
         nonlocal closing
         if not closing:

@@ -1,4 +1,6 @@
-import { base64, request } from './http.js'
+import { base64, decodeBase64, request } from './http.js'
+import { claimRelayJob, getRelayConfig, relay, relayImages } from './relay-client.js'
+import { t } from './i18n.js'
 
 export const MODELS = {
   'nai-diffusion-5-full': 'V5 Full',
@@ -29,26 +31,48 @@ export const characterLimit = model => isV5(model) ? 22 : 6
 export const supportsReference = model => isV5(model) || model.startsWith('nai-diffusion-4-5-')
 const auth = token => 'Bearer ' + token.trim().replace(/^Bearer\s+/i, '')
 
+function connection({mode,thirdUrl,thirdToken}, token) {
+  if (mode === 'official') return {url:'https://image.novelai.net',authorization:auth(token)}
+  if (!thirdUrl || !thirdToken) throw new Error(t('unauthorized'))
+  return {url:thirdUrl,authorization:auth(thirdToken)}
+}
+
 export async function subscription(token, signal) {
-  const body = await request({
-    url: 'https://image.novelai.net/user/subscription', method: 'GET',
-    headers: { Authorization: auth(token), Accept: 'application/json' }, responseType: 'text', signal
-  })
+  const config = getRelayConfig()
+  if (config.mode === 'shang_relay') {
+    const summary = await relay.summary(signal)
+    const credits = summary.available ?? summary.balance
+    if (!Number.isSafeInteger(credits)) throw new Error(t('invalidReply'))
+    return {relay:true,summary,credits,anlas:null,opus:false}
+  }
+  const {url,authorization} = connection(config,token)
+  const third = config.mode === 'third_party'
+  let body
+  try {
+    body = await request({
+      url:url + '/user/subscription', method:'GET',
+      headers:{Authorization:authorization,Accept:'application/json'}, responseType:'text',signal
+    })
+  } catch (error) {
+    if (third && error.status === 404) return {unavailable:true,anlas:null,opus:false}
+    throw error
+  }
+  const malformed = message => new Error(third ? t('invalidReply') : message)
   let account
   try {
     account = JSON.parse(body)
   } catch {
-    throw new Error('NovelAI 余额响应不是有效的 JSON，请稍后刷新')
+    throw malformed('NovelAI 余额响应不是有效的 JSON，请稍后刷新')
   }
   if (!Number.isInteger(account?.tier) || typeof account.active !== 'boolean') {
-    throw new Error('NovelAI 订阅信息不完整，请刷新余额')
+    throw malformed('NovelAI 订阅信息不完整，请刷新余额')
   }
   const { tier, active, trainingStepsLeft, usage = null } = account
   if (!Number.isInteger(trainingStepsLeft?.fixedTrainingStepsLeft) ||
       !Number.isInteger(trainingStepsLeft.purchasedTrainingSteps)) {
-    throw new Error('NovelAI 余额信息不完整，请稍后刷新')
+    throw malformed('NovelAI 余额信息不完整，请稍后刷新')
   }
-  if (usage !== null && typeof usage.isNegative !== 'boolean') throw new Error('NovelAI V5 额度信息不完整，请刷新余额')
+  if (usage !== null && typeof usage.isNegative !== 'boolean') throw malformed('NovelAI V5 额度信息不完整，请刷新余额')
   const anlas = trainingStepsLeft.fixedTrainingStepsLeft + trainingStepsLeft.purchasedTrainingSteps
   return { anlas, opus: active && tier >= 3, active, tier, usage }
 }
@@ -70,7 +94,7 @@ function referenceList(reference) {
 
 export function generationQuote({ model, width, height, steps, image, mask, strength, reference, usage,
   referenceCount = referenceList(reference).length, count = 1 }, account = null) {
-  if (account === null) return { known:false, account:null }
+  if (account === null || account.relay || account.unavailable) return { known:false, account:null }
   // Older callers pass an explicit Opus flag and keep the allowance on the draft.
   const legacy = typeof account === 'boolean'
   const opus = legacy ? account : account.active && account.tier >= 3
@@ -331,10 +355,13 @@ export async function foreground(images) {
 }
 
 export async function director(token, blob, options, signal) {
+  signal?.throwIfAborted()
   const payload = await prepareDirector(blob, options)
-  const images = await postImages('augment-image', token, payload, signal)
+  const images = await postImages('augment-image', token, payload, signal, {saver:options.saver})
   return options.tool === 'bg-removal' && !options.saveAll ? [await foreground(images)] : images
 }
+
+export { director as augment }
 
 export const fitsUpscale = (width, height, scale) =>
   scale === 2 && width * height * 4 <= 64 * MP && Math.max(width, height) * 2 <= 16384
@@ -391,7 +418,7 @@ export async function upscale(token, blob, scale, signal, onProgress) {
       ctx.drawImage(source, left, top, w, h, 0, 0, w, h)
       const [result] = await postImages('upscale', token, {
         image:await encode(ctx), model:'nai-diffusion-5-curated', declared_blur_sigma:0
-      }, signal)
+      }, signal, {width:w,height:h})
       signal?.throwIfAborted()
       const tile = await createImageBitmap(result)
       try {
@@ -413,17 +440,33 @@ export async function upscale(token, blob, scale, signal, onProgress) {
   }
 }
 
-async function postImages(endpoint, token, payload, signal) {
+function jobInput(endpoint, payload, dimensions) {
+  if (endpoint === 'upscale') return {operation:'upscale',model:payload.model,parameters:dimensions}
+  if (endpoint === 'augment-image') {
+    const {width,height,req_type} = payload
+    return {operation:'director',model:'director',parameters:{width,height,req_type,...dimensions}}
+  }
+  const {width,height,steps,strength,director_reference_images = []} = payload.parameters
+  return {operation:payload.action,model:payload.model.replace(/-inpainting$/,''),
+    parameters:{width,height,steps,strength,ref_count:director_reference_images.length}}
+}
+
+export async function resumeRelayImages(signal) {
+  return unzipImages(await claimRelayJob(signal))
+}
+
+async function postImages(endpoint, token, payload, signal, dimensions) {
+  const config = getRelayConfig()
+  if (config.mode === 'shang_relay') {
+    return unzipImages(await relayImages(payload,jobInput(endpoint,payload,dimensions),signal))
+  }
+  const {url,authorization} = connection(config,token)
   const encoded = await request({
-    url: 'https://image.novelai.net/ai/' + endpoint, method: 'POST',
-    headers: { Authorization: auth(token), 'Content-Type': 'application/json', Accept: 'application/zip' },
+    url:url + '/ai/' + endpoint, method:'POST',
+    headers:{Authorization:authorization,'Content-Type':'application/json',Accept:'application/zip'},
     body: JSON.stringify(payload), responseType: 'base64', signal
   })
-  if (Uint8Array.fromBase64) return unzipImages(Uint8Array.fromBase64(encoded))
-  const binary = atob(encoded)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return unzipImages(bytes)
+  return unzipImages(decodeBase64(encoded))
 }
 
 // Use central directory lengths: streamed ZIPs can leave local sizes blank and

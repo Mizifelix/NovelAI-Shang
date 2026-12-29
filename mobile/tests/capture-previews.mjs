@@ -175,7 +175,9 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
 
   await send('Emulation.setScrollbarsHidden',{hidden:true})
   await navigate('?demo')
-  await shoot('01-home-light', `$('#preview').offsetHeight >= innerHeight * .62 && !$('#write').offsetWidth &&
+  await shoot('01-home-light', `$('#preview').offsetHeight >= innerHeight * .5 && !$('#write').offsetWidth && $('#studioInput').offsetHeight &&
+    $('#studioPolarity .active').dataset.value === 'positive' && $('#seePrompt').offsetHeight &&
+    $('#studioComposer').getBoundingClientRect().bottom <= $('#run').getBoundingClientRect().top &&
     $('#run').textContent.includes('生成图片') && $('#price').textContent.includes('V5 额度内')`)
   await evalJS("click('#theme')")
   await shoot('15-home-dark', "document.documentElement.dataset.theme === 'dark'")
@@ -188,7 +190,7 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   await evalJS(`click('nav [data-page=gallery]')`)
   await shoot('03-gallery-light', `document.querySelectorAll('.tile').length === 4`)
   await evalJS("click('#galleryOrganize')")
-  await shoot('29-gallery-organize', "$('#galleryOrganizePanel').offsetHeight && !$('#autoNameOnGenerate').checked")
+  await shoot('29-gallery-organize', "$('#startOrganize').offsetHeight && $('#namingMode').value === 'local' && !$('#autoNameOnGenerate')")
   await evalJS("click('#galleryOrganize'); settle()")
   await evalJS(`click('[data-cols="3"]'); click('#galleryMulti'); click('.tile button'); click('.tile:nth-child(3) button')`)
   await shoot('26-gallery-batch', `$('#batchCount').textContent.includes('2')`)
@@ -219,9 +221,9 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
       getComputedStyle($('#mediaBar')).backgroundColor === 'rgb(255, 255, 255)'`)
   }
   await evalJS("click('#backgrounds [data-bg=grid]')")
-  await evalJS(`click('nav [data-page=write]'); click('[data-for=ai]')
-    input('#instruction','雾气笼罩远山，水墨般的渐层。')`)
-  await shoot('21-writing-light', "$('#aiQuickFold').ariaExpanded === 'false'")
+  await evalJS(`click('#studioPolarity [data-value=ai]')
+    input('#studioInput','雾气笼罩远山，水墨般的渐层。'); click('#seePrompt')`)
+  await shoot('21-writing-light', "$('#instruction').offsetHeight && $('#instruction').value === $('#studioInput').value && $('#aiQuickFold').ariaExpanded === 'false'")
   await evalJS("click('#savePrompt'); input('#promptTitle','雨后远山'); click('#promptSave')")
   await until("!$('#promptEditor').open")
   await evalJS("click('#promptBadge')")
@@ -230,7 +232,7 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
   await shoot('23-guide-light', "$('#quickGuideDialog').open")
   await evalJS("click('#guideCards [data-jump=studio]')")
   await send('Emulation.setDeviceMetricsOverride',{width:932,height:430,mobile:true,deviceScaleFactor:2})
-  await shoot('24-studio-landscape', "$('#write').offsetWidth && $('#studio').offsetWidth && innerWidth === 932")
+  await shoot('24-studio-landscape', "$('#write').offsetWidth && $('#studio').offsetWidth && !$('#studioComposer').offsetHeight && innerWidth === 932")
   await evalJS("click('nav [data-page=params]'); click('#sizeGroup [data-value=landscape]'); $('#sizeGroup').scrollIntoView()")
   await shoot('25-params-landscape', "$('#params').offsetWidth && $('#studio').offsetWidth")
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:true,deviceScaleFactor:2})
@@ -248,7 +250,7 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
       touchPoints:[{x:rect.x+x*rect.width, y:rect.y+y*rect.height}]})
   }
   await send('Input.dispatchTouchEvent',{type:'touchEnd', touchPoints:[]})
-  await shoot('04-edit-dark', `!$('#undo').disabled && document.documentElement.dataset.theme === 'dark' &&
+  await shoot('04-edit-dark', `!$('#undo').disabled && !$('#studioComposer').offsetHeight && document.documentElement.dataset.theme === 'dark' &&
     getComputedStyle($('#brushSize')).appearance === 'none' && $('#mediaBar #quickUpscale').offsetWidth`)
   await evalJS(`click('[data-tool=director]'); $('#tools').scrollIntoView()`)
   await shoot('07-director-dark', `$('#director').offsetWidth`)
@@ -329,9 +331,11 @@ await withChrome(async ({ evalJS, send, errors, url }) => {
     files.items.add(new File([await new Promise(r=>portrait.toBlob(r))],'远山.png',{type:'image/png'}))
     $('#upload').files=files.files
     $('#upload').dispatchEvent(new Event('change'))
-    input('#prompt','misty mountains, sunrise, atmospheric perspective')
+    input('#studioInput','misty mountains, sunrise, atmospheric perspective')
   })()`)
-  await shoot('20-canvas-light', "$('#photo').naturalHeight === 1216 && $('#exportBar').offsetHeight")
+  await shoot('20-canvas-light', `$('#photo').naturalHeight === 1216 && $('#exportBar').offsetHeight &&
+    $('#studioInput').offsetHeight && $('#prompt').value === $('#studioInput').value &&
+    $('#studioComposer').getBoundingClientRect().bottom <= $('#run').getBoundingClientRect().top`)
   await evalJS("click('#quickUpscale'); $('#quote').scrollIntoView({block:'end'})")
   await shoot('33-upscale-light', `$('#factor button:only-child')?.offsetWidth &&
     $('#factor').textContent.includes('2× 官方高清') && $('#factor').textContent.includes('1664×2432') &&
@@ -378,7 +382,7 @@ await withChrome(async ({ send, evalJS, errors }) => {
       p {margin:0; color:#6D6258; letter-spacing:1px}
       footer {margin-top:28px; padding-top:18px; border-top:1px solid #1E1A171D; font:14px monospace; letter-spacing:2px}
     </style>
-    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.152</span></header>
+    <header><div>SHANG</div><strong>移动创作工作室</strong><i></i><span>NOVELAI-SHANG　/　ANDROID 2.0.160</span></header>
     <main></main>
     <footer><span>WARM IVORY　 /　 WARM OBSIDIAN</span><span>V5 FULL　 /　 V5 CURATED</span></footer>`
   await evalJS('document.body.innerHTML=' + JSON.stringify(sheet))

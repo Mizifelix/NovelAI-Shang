@@ -85,6 +85,21 @@
           </button>
           <button id="aiSettings" type="button" class="quiet" title="管理 AI 连接">连接</button>
         </div>
+        <div id="relayAiCard" hidden>
+          <label><input id="relayAiEnabled" type="checkbox" role="switch" disabled>
+            <span>✨ 使用 Shang 内置 AI 写词<small>（DeepSeek · 免配置，仅扣充值本金）</small></span>
+          </label>
+          <div id="relayAiOptions" hidden>
+            <select id="relayAiModel" aria-label="内置 DeepSeek 模型" aria-describedby="relayAiUnitPrice relayAiPrice"></select>
+            <label><input id="relayAiThinking" type="checkbox" role="switch" aria-describedby="relayAiPrice" disabled>深度思考</label>
+          </div>
+          <small id="relayAiUnitPrice" hidden></small>
+          <div>
+            <span id="relayAiPaid"></span><span id="relayAiPrice" role="status"></span>
+            <button id="relayAiRefresh" type="button" class="text-btn" title="刷新内置 AI 价格与充值余额">刷新</button>
+            <button id="relayAiRecharge" type="button" class="text-btn" aria-controls="accountDialog">充值 ↗</button>
+          </div>
+        </div>
         <div id="aiRecentModels" role="group" aria-label="最近使用的 5 套 AI 设置" hidden></div>
         <details id="aiSettingsDetails" class="ai-settings-fold">
           <summary title="展开平台下拉与刷新" aria-label="平台、模型、刷新与预设">⚙</summary>
@@ -177,6 +192,7 @@
       <button type="button" id="chatManualApply" class="quiet" hidden>填入对应任务</button>
       <div class="chat-send-row">
         <button type="button" id="chatSend" class="primary" title="Ctrl+Enter" disabled>发送并替换提示词</button>
+        <button type="button" id="relayAiSend" class="primary" title="使用 Shang 内置 DeepSeek 写词并填入 · Ctrl+Enter" hidden>内置 AI 写入</button>
         <button type="button" id="chatNew" class="quiet" title="新建对话" aria-label="新建对话">＋ 新建对话</button>
         <button type="button" id="chatNewReplaceOldToggle" class="quiet chat-new-replace-toggle" role="switch" aria-checked="false" aria-label="开新窗口自动去掉旧窗口" title="开启后，点「＋」新开窗口会自动去掉上一个旧对话窗口（减少旧历史重复耗 Token）">删旧</button>
       </div>
@@ -782,7 +798,135 @@
   <footer class="preview-controls"><button id="previewPrevious" class="quiet" title="上一张 · ←">←</button><button id="previewNext" class="quiet" title="下一张 · →">→</button><button id="previewDelete" class="quiet danger" title="永久删除当前图片 · Delete">永久删除</button><span class="preview-tip">单击图片返回 · 双击切换比例 · 滚轮缩放 · 拖动平移 · Esc 关闭</span><button id="previewZoomOut" class="quiet" aria-label="缩小">−</button><span id="previewZoom">100%</span><button id="previewZoomIn" class="quiet" aria-label="放大">＋</button><button id="previewFit" class="quiet">适应窗口</button><button id="previewActual" class="quiet">100%</button></footer>
 </dialog>
 <dialog id="saveDialog"><form method="dialog" class="modal-content"><div class="modal-heading"><h2 id="saveDialogTitle">保存预设</h2><button value="cancel" class="close" aria-label="关闭">×</button></div><label>名称<input id="presetName" autocomplete="off" required></label><div class="modal-actions"><button id="overwritePreset" type="button" class="quiet" hidden>更新原预设</button><button id="confirmSavePreset" type="button" class="primary">保存</button></div></form></dialog>
-<dialog id="accountDialog"><div class="modal-content"><div class="modal-heading"><h2>连接 NovelAI</h2><button class="close" data-close="accountDialog" aria-label="关闭">×</button></div><p id="accountStartHint">这是生图账号。打开账号页获取 NovelAI 的长期令牌，粘贴到下方再保存。不要填登录密码或 AI 助手的密钥。</p><label>Persistent API Token<input id="token" aria-describedby="accountStartHint" type="password" placeholder="粘贴 Token" autocomplete="off"></label><div class="modal-actions"><button id="tokenPage" class="quiet">打开账号页 ↗</button><button id="connectBtn" class="primary">保存并连接</button></div><div id="accountStatus" class="subtle"></div></div></dialog>
+<dialog id="accountDialog" aria-labelledby="relayTitle">
+  <div class="modal-content">
+    <div class="modal-heading"><h2 id="relayTitle">连接 NovelAI</h2><span id="relayCurrent" class="subtle"></span><button class="close" data-close="accountDialog" aria-label="关闭">×</button></div>
+    <fieldset id="relayControls">
+      <div id="relayChannels" class="segmented" role="group" aria-label="生图通道" hidden>
+        <button data-channel="official" aria-controls="relayOfficial" aria-pressed="true">官方直连</button>
+        <button data-channel="third_party" aria-controls="relayThird" aria-pressed="false">第三方中转</button>
+        <button data-channel="shang_relay" aria-controls="relayShang" aria-pressed="false">尚中转站</button>
+      </div>
+      <section id="relayOfficial" class="relay-stack">
+        <p id="accountStartHint">这是生图账号。打开账号页获取 NovelAI 的长期令牌，粘贴到下方再保存。不要填登录密码或 AI 助手的密钥。</p>
+        <label>Persistent API Token<input id="token" aria-describedby="accountStartHint" type="password" placeholder="粘贴 Token，已保存可留空" autocomplete="off"></label>
+        <div class="modal-actions"><button id="tokenPage" class="quiet">打开账号页 ↗</button><button id="connectBtn" class="primary">保存并连接</button></div>
+      </section>
+      <section id="relayThird" class="relay-stack" hidden>
+        <label>兼容中转地址<input id="relayThirdURL" type="url" placeholder="https://example.com/nai" spellcheck="false" autocomplete="off"></label>
+        <label>API Key<input type="password" id="relayThirdKey" placeholder="粘贴中转密钥" autocomplete="off"></label>
+        <div class="relay-row"><small>仅向此地址发送中转密钥、提示词与生图素材。</small><button class="primary" data-relay="third_party">测通并保存</button></div>
+      </section>
+      <section id="relayShang" class="relay-stack" hidden>
+        <div class="relay-row relay-server">
+          <label>服务器地址<input id="relayBaseURL" type="url" value="https://nai.shangworlds.com" autocomplete="off" spellcheck="false"></label>
+          <button type="button" id="relayResetDefault" class="quiet" aria-controls="relayBaseURL" title="恢复至 https://nai.shangworlds.com，切换站点需要重新登录">恢复默认</button>
+        </div>
+        <div class="segmented" role="group" aria-label="生图轨道">
+          <button data-pool="economy" aria-pressed="true">经济池省点</button>
+          <button data-pool="paid" aria-pressed="false">付费池高配</button>
+        </div>
+        <div id="relayAuth" class="relay-stack">
+          <div class="relay-row"><strong id="relayAuthTitle">账号登录</strong><button class="text-btn" id="relaySwitchAuth">QQ · Gmail 邮箱注册</button></div>
+          <div id="relaySignup" class="relay-stack" hidden>
+            <label>邮箱<input id="relayEmail" type="email" placeholder="QQ 或 Gmail" autocomplete="off" spellcheck="false"></label>
+            <div class="relay-row"><input id="relayOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位邮箱验证码" aria-label="邮箱验证码"><button data-relay="otp">发送验证码</button></div>
+          </div>
+          <div class="relay-pair">
+            <label>用户名<input id="relayUser" maxlength="80" autocomplete="off" spellcheck="false"></label>
+            <label>密码<input id="relayPassword" type="password" autocomplete="off"></label>
+          </div>
+          <button id="relayAuthenticate" class="primary" data-relay="login">登录并连接</button>
+        </div>
+        <div id="relaySecret" class="relay-card" hidden>
+          <label>初始密码 · 仅显示一次，请保存<input id="relayInitialPassword" readonly autocomplete="off" spellcheck="false"></label>
+          <button data-copy="relayInitialPassword">复制密码</button>
+        </div>
+        <div id="relayMember" class="relay-stack" hidden>
+          <div class="relay-row"><strong id="relayWho" translate="no"></strong><button class="quiet" data-relay="logout">退出登录</button><button class="primary" data-relay="shang_relay">应用通道与轨道</button></div>
+          <div id="relayWallet" class="relay-stack" hidden>
+            <div class="relay-card relay-row relay-summary">
+              <div><small>生图可用总积分</small><strong id="relayBalance">—</strong><small data-membership hidden></small></div>
+              <div><small>内置 AI 写词可用充值本金</small><strong id="relayAiPrincipal">—</strong><small>不含赠点</small></div>
+              <div><small>今日剩余 / 每日限额</small><strong id="relayDaily">—</strong></div>
+              <button data-relay="balance" class="quiet">刷新余额</button>
+            </div>
+            <button id="relayResume" data-relay="resume" class="accent-btn" hidden>续领上次任务结果</button>
+          </div>
+            <details id="relayRecharge">
+              <summary>自助充值 · 订单与 CDK 兑换</summary>
+              <div class="relay-stack">
+                <div class="relay-row"><input id="relayCDK" aria-label="CDK 兑换码" placeholder="输入 CDK 兑换码" autocomplete="off" spellcheck="false"><button data-relay="redeem" class="accent-btn">兑换积分</button></div>
+                <div class="relay-row">
+                  <strong>充值套餐</strong>
+                  <button class="text-btn" data-relay="open_pricing">计费说明 ↗</button>
+                  <button class="text-btn" data-relay="products">刷新套餐</button>
+                </div>
+                <div id="relayProductGrid" role="group" aria-label="选择充值套餐"></div>
+                <small>省点基础估算 · 按本金与赠点合计计算，实际张数随生图参数而变。</small>
+                <select id="relayProducts" aria-label="选择充值套餐" hidden></select>
+                <select id="relayProductSelect" aria-label="已选充值套餐"></select>
+                <button data-relay="order" data-channel-type="afdian" disabled>爱发电支付 ↗</button>
+                <div class="relay-pair">
+                  <button data-relay="order" data-channel-type="manual">人工收款码</button>
+                  <button data-relay="order" data-channel-type="epay">易支付 ↗</button>
+                </div>
+                <div id="relayOrder" class="relay-card relay-stack" hidden>
+                  <strong id="relayWaiting" role="status" hidden>等待到账</strong>
+                  <strong id="relayOrderInfo"></strong>
+                  <button class="accent-btn" hidden data-relay="check_order">🔄 检测支付到账</button>
+                  <button id="relayPay" data-relay="open_payment" hidden>打开支付页 ↗</button>
+                  <button class="text-btn" data-relay="orders">刷新订单</button>
+                  <div id="relayProof" class="relay-stack" hidden>
+                    <img id="relayQR" alt="人工收款码" hidden>
+                    <p id="relayPayNote"></p>
+                    <label>交易单号或凭证链接<input id="relayProofRef" maxlength="128" autocomplete="off" spellcheck="false"></label>
+                    <label>付款备注<input id="relayProofNote" maxlength="1000" autocomplete="off" placeholder="付款人、时间等"></label>
+                    <button class="primary" data-relay="proof">提交付款凭证</button>
+                  </div>
+                </div>
+                <div id="relaySuccess" class="relay-card relay-stack" hidden>
+                  <strong id="relaySuccessTitle" role="status"></strong>
+                  <div>
+                    <button id="relayStartDrawing" type="button" class="primary">开始生图</button>
+                    <button id="relayEnableDeepSeek" type="button" class="quiet" hidden>✨ 一键启用内置 DeepSeek 写词</button>
+                  </div>
+                </div>
+                <div class="relay-row"><strong>我的订单</strong><button class="text-btn" data-relay="orders">刷新订单与余额</button></div>
+                <div id="relayOrders" class="relay-list"></div>
+              </div>
+            </details>
+            <details id="relayAccess">
+              <summary>个人 API Key · 酒馆 / ComfyUI</summary>
+              <div class="relay-stack">
+                <div class="relay-row"><input id="relayEndpoint" aria-label="下游接入地址" readonly value="https://nai.shangworlds.com/nai"><button data-copy="relayEndpoint">复制地址</button></div>
+                <div class="relay-pair">
+                  <label>名称<input id="relayKeyName" value="SillyTavern / ComfyUI" maxlength="100" autocomplete="off"></label>
+                  <label>积分上限 · 0 不限<input id="relayKeyLimit" type="number" value="100" min="0" step="1"></label>
+                </div>
+                <button data-relay="create_key" class="primary">创建并复制 API Key</button>
+                <div id="relayCreated" class="relay-card" hidden>
+                  <label>仅显示一次，请妥善保管<input id="relayNewKey" type="password" readonly autocomplete="off" placeholder="个人 API Key"></label>
+                  <button data-copy="relayNewKey">再次复制</button>
+                </div>
+                <div class="relay-row"><strong>我的密钥</strong><button data-relay="keys" class="text-btn">刷新列表</button></div>
+                <div id="relayKeys" class="relay-list"></div>
+              </div>
+            </details>
+        </div>
+      </section>
+      <div id="relayCloud" hidden>
+        <button class="quiet" data-relay="sync" title="增量同步到画师串库的「云端推荐」分区">☁️ 云端画师串同步</button>
+        <button class="quiet" data-shang hidden title="尚画风图鉴 · 浏览画风与投稿赚积分" data-relay="open_gallery">🎨 画风图鉴 · 投稿赚积分 ↗</button>
+        <button class="text-btn" data-shang hidden data-relay="open_pricing">计费说明 ↗</button>
+        <button class="quiet" data-relay="check_update">🔄 云端热更新</button>
+        <button class="accent-btn" data-relay="apply_update" hidden>应用更新</button>
+        <button class="text-btn" data-relay="rollback_to_builtin">回退内置版</button>
+      </div>
+    </fieldset>
+    <div id="accountStatus" class="subtle" role="status"></div>
+  </div>
+</dialog>
 <dialog id="generationRetryDialog"><div class="modal-content"><div class="modal-heading"><h2>重试失败图片</h2><button class="close" data-close="generationRetryDialog" aria-label="关闭">×</button></div><p id="generationRetryStatus" aria-live="polite"></p><p class="subtle">上次请求可能已扣点，再次发送可能重复扣点。</p><div class="modal-actions"><button class="quiet" data-close="generationRetryDialog">取消</button><button id="generationRetryConfirm" class="primary" disabled>确认重试</button></div></div></dialog>
 <dialog id="advancedDialog"><div class="modal-content"><div class="modal-heading"><h2>参数</h2><button class="close" data-close="advancedDialog" aria-label="关闭">×</button></div><div class="settings-grid"><label>宽<input id="width" type="number" min="64" max="2048" step="64"></label><label>高<input id="height" type="number" min="64" max="2048" step="64"></label><label>Guidance Rescale<input id="cfg_rescale" type="number" min="0" max="1" step="0.01"></label></div><p id="advancedCost" class="subtle" aria-live="polite"></p><div class="modal-actions"><button id="applyAdvanced" class="primary">应用</button></div></div></dialog>
 <dialog id="inspectDialog" class="inspect-dialog"><div class="modal-content"><div class="modal-heading"><h2>图片记录</h2><button class="close" data-close="inspectDialog" aria-label="关闭">×</button></div><div id="inspectContent" class="inspect-content"></div><div class="modal-actions"><button id="copyRecord" class="quiet">复制给 AI</button><button id="inspectReuse" class="primary">载入这张图</button></div></div></dialog>
@@ -1127,7 +1271,7 @@
         <label><input type="radio" name="mangaBlueprintStrength" value="0.82">强约束 0.82</label>
       </div>
       <label class="page-only" title="empty speech bubble, no text"><input type="checkbox" id="mangaBlankBubbles" checked>保留空白气泡</label>
-      <label><input type="checkbox" id="mangaSaver" checked>省点模式（不超过 1 百万像素）</label>
+      <label title="勾选切到自动省点，取消切到自动高清；其余档位在画风与一致中设置"><input type="checkbox" id="mangaSaver" checked>按框省点（≤1 MP · 最多 28 步）</label>
       <details class="page-only" id="mangaCommon"><summary>整页共用词 · V5</summary>
         <textarea id="mangaPagePositive" aria-label="整页正面词" rows="3" placeholder="整页共用画面与风格"></textarea>
         <textarea id="mangaPageNegative" aria-label="整页负面词" rows="2" placeholder="整页负面词"></textarea>
@@ -1163,6 +1307,31 @@
   <aside class="manga-toolbox" aria-label="画风与一致设置">
     <details id="mangaCastQuick">
       <summary>🎨 画风与一致<span>收起 ×</span></summary>
+      <section id="mangaResolution">
+        <h3>📐 分辨率控制（NovelAI）<small>随本保存</small></h3>
+        <div class="manga-pills" role="radiogroup" aria-label="漫画生成分辨率">
+          <label><input type="radio" name="mangaResolutionMode" value="auto" checked>🪄 自动适配画框 · 省点 (≤1MP)</label>
+          <label><input type="radio" name="mangaResolutionMode" value="hd">✨ 自动适配画框 · 高清 (~1.6MP)</label>
+          <label><input type="radio" name="mangaResolutionMode" value="preset">📐 锁定标准预设</label>
+          <label><input type="radio" name="mangaResolutionMode" value="custom">✏️ 自定义宽高</label>
+        </div>
+        <select id="mangaResPreset" aria-label="锁定标准预设" hidden>
+          <option value="832x1216">832 × 1216 · 标准竖</option>
+          <option value="1216x832">1216 × 832 · 标准横</option>
+          <option value="1024x1024">1024 × 1024 · 标准方</option>
+          <option value="1024x1536">1024 × 1536 · 大竖</option>
+          <option value="1536x1024">1536 × 1024 · 大横</option>
+          <option value="1920x1088">1920 × 1088 · 宽屏 HD</option>
+        </select>
+        <div id="mangaResCustom" hidden>
+          <label>宽<input id="mangaResWidth" type="number" min="64" max="2048" step="64" value="832"></label>×
+          <label>高<input id="mangaResHeight" type="number" min="64" max="2048" step="64" value="1216"></label>
+          <button class="quiet" id="mangaResSwap">⇄ 互换横竖</button>
+          <small>64–2048 px，自动对齐到最接近的 64 倍数。</small>
+        </div>
+        <output id="mangaResolutionStatus"></output>
+        <button class="quiet" id="mangaMatchResolution" hidden title="调整当前画格分隔线或整页比例，可用 Ctrl+Z 撤销">🪄 画框贴合所选分辨率</button>
+      </section>
       <section>
         <button class="quiet" id="mangaAnchorCurrent" disabled>📌 把当前格设为外挂图</button>
         <small>全书共用，只借勾选的部分。更换或移除画格图不会取消借图。</small>
@@ -1201,7 +1370,7 @@
         </div>
       </section>
       <section>
-        <h3>精确参考图<small class="manga-extra-cost">开启后每张 +5 点</small></h3>
+        <h3>精确参考图<small class="manga-extra-cost">费用已计入报价</small></h3>
         <input id="mangaAutoFillReference" type="checkbox" hidden>
         <div id="mangaReferenceType" class="manga-pills" role="radiogroup" aria-label="精确参考图">
           <label><input type="radio" name="mangaReferenceType" value="off" checked>关（省点）</label>

@@ -193,8 +193,9 @@ async function runImageAIAction(image,options,organize,character=false){
   try{
     request=beginAIRequest(selection,isCharacter?'character_sort':'image_name',{requestId:options.requestId,workspaceId,cid:'',conversationTitle:'',
       workspaceTitle:image.title,target:{kind:'image',image_id:imageId},profileId});
-    job={request,organize:isOrganize,character:isCharacter,result:null,error:null,inputTitle:selected?.id===imageId?$('imageTitle').value:null,
+    job={request,generated:!!options.requestId,organize:isOrganize,character:isCharacter,result:null,error:null,inputTitle:selected?.id===imageId?$('imageTitle').value:null,
       message:isCharacter?'正在识别主要角色…':(mode==='prompt'?'正在按提示词':'正在识别并')+(isOrganize?'命名和归档…':'命名…')};
+    imageNameJobs.delete(imageId);
     imageNameJobs.set(imageId,job);syncImageNamingUI();request.dispatched=true;
     const method=isCharacter?'ai_sort_image_by_character':isOrganize?'ai_organize_image':'ai_name_image';
     const result=options.requestId?await api.generated_character_sort_result(imageId,options.requestId)
@@ -230,6 +231,10 @@ async function runImageAIAction(image,options,organize,character=false){
     toast(message,true);
   }finally{
     if(request)await endAIRequest(request,failure);
+    if(options.requestId&&imageNameJobs.size>128){
+      const receipts=[...imageNameJobs].filter(([id,item])=>item.generated&&!item.request.running&&id!==selected?.id);
+      for(const [id] of receipts.slice(0,-128))imageNameJobs.delete(id);
+    }
     syncImageNamingUI();
   }
   return job?.result||null;

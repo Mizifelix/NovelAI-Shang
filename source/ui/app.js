@@ -68,6 +68,15 @@ function galleryCacheAPI(bridge){
   return new Proxy(bridge,{get(target,name){
     if(name==='activate_image_draft'&&(target.load_image_draft!==originalLoad||target.switch_image_prompt_version!==originalSwitch))return undefined;
     const method=target[name];
+    // Post-review additionally compares balance >= approved cost. An absent
+    // third-party subscription is not a spending limit; keep the price cap.
+    if(name==='quote_cost')return async(job,refresh)=>{
+      const quote=await method.call(target,job,refresh);
+      if(refresh&&quote.account?.balance_unknown){
+        quote.balance={toString:()=>'未知',valueOf:()=>Number.POSITIVE_INFINITY};
+      }
+      return quote;
+    };
     // Empty-folder cleanup must retain the virtual destinations for new manga.
     if(name==='folders')return ()=>method.call(target,true);
     // Artist examples use a single captured scope argument. A card removed while
@@ -99,6 +108,8 @@ function galleryCacheAPI(bridge){
       try{
         const result=research.has(name)&&window.taskNotify
           ?await observeReverseCall(name,args,()=>method.apply(target,args)):await method.apply(target,args);
+        if((name==='upscale_image'||name==='run_director_tool')&&result.message&&
+           (result.status==='failed'||result.status==='retry_timeout'))throw Error(result.message);
         if((name==='upscale_image'||name==='run_director_tool')&&result.status==='generated'){
           const requestId=args[name==='upscale_image'?5:8];
           for(const task of generationJobs.values())if(task.pending.has(requestId))task.resultIds=result.ids;
@@ -478,6 +489,7 @@ function toast(message, error = false) {
   clearTimeout(toastTimer);
   $('toast').textContent = message;
   $('toast').title = message;
+  $('toast').classList.toggle('billing-receipt',message.startsWith('本次内置 AI（'));
   $('toast').classList.toggle('error', error);
   $('toast').hidden = false;
   toastTimer = setTimeout(() => $('toast').hidden = true, error ? 9000 : 2300);
@@ -2537,10 +2549,231 @@ function openAdvanced() {
   $('advancedDialog').showModal();
   previewAdvancedCost();
 }
+const relayLabels={official:'官方直连',third_party:'第三方中转',shang_relay:'尚中转站'};
+let connectionMode='official';
+const shangAI={loggedIn:false,selected:false,config:null,model:'',thinking:false,
+  session:0,revision:0,sending:false,saving:false,refreshing:false};
+function setShangAIConfig(config){
+  shangAI.config=config;
+  const models=config.enabled?(config.models?.length?config.models:[config]):[];
+  $('relayAiModel').innerHTML=models.map(item=>
+    '<option value="'+escapeHTML(item.model)+'">'+escapeHTML(item.model_label)+'</option>').join('');
+}
+function shangAIUnitPrice(item,thinking){
+  if(thinking&&item.thinking_price_label)return item.thinking_price_label;
+  const label=item.price_label||item.unit_price_label||item.unit_price_text||item.price_text||item.pricing_label;
+  if(label)return label;
+  const input=item.input_yuan_per_million??item.input_price_yuan_per_million;
+  const output=item.output_yuan_per_million??item.output_price_yuan_per_million;
+  return input!=null&&output!=null?'每百万 Token · 输入 ¥'+input+' · 输出 ¥'+output:'';
+}
+function renderShangAI(){
+  const {loggedIn,selected,config,sending,saving,model,thinking}=shangAI;
+  const busy=sending||saving||shangAI.refreshing;
+  $('relayAiCard').hidden=!loggedIn;
+  $('relayAiEnabled').checked=selected;
+  $('relayAiEnabled').disabled=busy||(!selected&&!config?.enabled);
+  $('relayAiRefresh').disabled=busy;
+  $('relayAiOptions').hidden=!selected||!config?.enabled;
+  // Preserve the provider's own readiness/disabled state, including when no API is configured.
+  $('chatSend').hidden=selected||saving;
+  $('relayAiSend').hidden=!selected&&!saving;
+  $('relayAiSend').disabled=busy||!config?.enabled;
+  $('relayAiSend').textContent=sending?'写词中…':'内置 AI 写入';
+  $('relayAiPaid').textContent=config?'充值 '+config.ai_paid_credits+' 点':'';
+  let price=shangAI.refreshing?'正在读取…':'未读取价格，请刷新',unit='';
+  if(config?.enabled){
+    const item=config.models?.find(m=>m.model===model)||config.models?.find(m=>m.model===config.model)||config;
+    const allowed=config.thinking_allowed===true&&item.thinking_allowed!==false&&!!config.models?.length;
+    const active=allowed&&thinking;
+    $('relayAiModel').value=item.model;
+    $('relayAiModel').disabled=busy||!(config.models?.length>1);
+    $('relayAiThinking').checked=active;
+    $('relayAiThinking').disabled=busy||!allowed;
+    $('relayAiThinking').title=allowed?'深度思考可能增加耗时和点数':'当前服务或模型不支持深度思考';
+    const field=active?'thinking_typical_range_credits':'typical_range_credits';
+    const range=item[field]??(item.model===config.model?config[field]:null);
+    const points=Array.isArray(range)?range.join('~'):range&&typeof range==='object'?range.min+'~'+range.max:range;
+    price=[item.period_label||config.period_label,points!=null?'预计 '+points+' 点/次':'以实时报价为准'].filter(Boolean).join(' ');
+    unit=shangAIUnitPrice(item,active);
+    if(!unit&&item.model===config.model)unit=shangAIUnitPrice(config,active);
+    if(config.ai_paid_credits<(item.min_credits??config.min_credits))price+=' · 赠点不可用，请充值或切换自有 API';
+  }else if(config)price='暂未开放，请使用自有 API';
+  $('relayAiPrice').textContent=price;
+  $('relayAiUnitPrice').textContent=unit;
+  $('relayAiUnitPrice').hidden=!selected||!unit;
+}
+async function refreshShangAI(){
+  const revision=++shangAI.revision;
+  shangAI.refreshing=true;
+  renderShangAI();
+  try{
+    const config=await api.relay_ai_config();
+    if(revision!==shangAI.revision)return;
+    setShangAIConfig(config);
+  }catch(error){
+    if(revision===shangAI.revision)chatStatus('内置 AI 价格刷新失败：'+error.message,true);
+  }finally{
+    if(revision===shangAI.revision){shangAI.refreshing=false;renderShangAI();}
+  }
+}
+function shangAILogin(loggedIn){
+  ++shangAI.session;
+  ++shangAI.revision;
+  shangAI.loggedIn=loggedIn;
+  shangAI.refreshing=false;
+  shangAI.config=null;
+  if(!loggedIn)shangAI.selected=false;
+  renderShangAI();
+  if(loggedIn)void refreshShangAI();
+}
+function showShangBilling({billing,model_label,thinking},session){
+  if(session!==shangAI.session)return;
+  const {charged_credits,estimated_yuan,paid_balance_after}=billing;
+  const mode=model_label+' · 思考'+(thinking?'开':'关');
+  toast('本次内置 AI（'+mode+'）消耗 '+charged_credits+' 点（约 ¥'+Number(estimated_yuan).toFixed(3)+'）· 充值余额 '+paid_balance_after+' 点');
+  if(shangAI.config){
+    shangAI.config.ai_paid_credits=paid_balance_after;
+    renderShangAI();
+  }
+  // The header includes gifts, less reservations. Never substitute the principal balance.
+  if(connectionMode==='shang_relay')void refreshBalance().catch(error=>{
+    $('relayAiPrice').textContent='顶栏余额刷新失败：'+error.message;
+  });
+}
+async function sendShangPrompt(){
+  if(!shangAI.selected||$('relayAiSend').disabled)return;
+  const input=$('chatInput'),message=input.value,revision=chatInputRevision,session=shangAI.session;
+  if(!message.trim()){input.focus();return;}
+  if(switchingImage||chatActionsBusy()){chatStatus('请等当前工作区加载完成再发送');return;}
+  const key=aiAttachmentScope().key;
+  if(isPureChat()||aiAttachments.length||aiAttachmentPending.has(key)||chatReferenceDrafts.get(key)?.length||
+     $('chatUseCurrentImage').checked||($('aiUseEditSourceToggle').checked&&aiActiveEdit()?.source)){
+    chatStatus('内置 AI 仅支持文字写词和优化，图片、附件或纯净对话请切换自有 API',true);
+    return;
+  }
+  let request,failure;
+  const model=$('relayAiModel').value,thinking=$('relayAiThinking').checked;
+  shangAI.sending=true;
+  renderShangAI();
+  try{
+    const target=captureChatTarget(),context=chatContext(),filterSettings=effectiveSendFilter(sendFilter);
+    const protectionSource=target.scene?clone({positive:target.scene.positive,negative:target.scene.negative,characters:target.scene.actions}):clone(draft);
+    if(aiChatMode==='strict')protectionSource.strictTurn=true;
+    // A hosted task has no workspace model to pin when the user switches documents.
+    request=beginAIRequest({pid:currentAI(),model:''},'prompt',{target,context,filterSettings,protectionSource,
+      message,instructionText:message,chat_mode:aiChatMode});
+    failureAutoSeen.add(failureAnalysisKey(request.activity));
+    chatStatus('Shang 内置 AI 正在写词…');
+    await flushDirtyDraft();
+    if(request.conversationDeleted)throw Error('原对话已删除，未发送');
+    if(session!==shangAI.session||!shangAI.selected)throw Error('内置 AI 连接已变更，未发送');
+    request.dispatched=true;
+    const reply=await api.ai_ask(request.pid,message,model,context,{thinking},[],request.id,null,target.draft,filterSettings,
+      request.cid,null,request.workspaceId,null,null,null,null,false,request.chat_mode,null,true);
+    showShangBilling(reply,session);
+    if(reply.error)throw Error(reply.error);
+    request.result=reply.prompts;
+    request.applying=true;
+    const applied=await applyChatTargetResult(reply.prompts,target,filterSettings,protectionSource,request);
+    if(applied)notifyActiveFlowApplied(request);
+    recordAIApply(request,applied,applied?'已填入对应任务':'原任务已编辑，结果已保留');
+    const visible=!chatPendingRestore&&key===aiAttachmentScope().key;
+    if(visible?revision===chatInputRevision&&input.value===message:chatInputDrafts.get(key)===message){
+      if(visible)input.value='';
+      chatInputDrafts.delete(key);chatEditedDrafts.delete(key);
+    }
+    if(aiSelectedRequestId===request.id)chatStatus(request.message,false,request.viewCleanup);
+  }catch(error){
+    failure=error;
+    if(request?.result&&!request.applied)recordAIApply(request,false,error.message);
+    if(!request||aiSelectedRequestId===request.id)chatStatus(error.message,true);
+  }finally{
+    shangAI.sending=false;
+    renderShangAI();
+    if(request)endAIRequest(request,failure);
+  }
+}
+async function saveShangAIOptions(event){
+  const {session,model,thinking}=shangAI;
+  shangAI.saving=true;
+  // An empty preference follows the relay default until the user picks a model.
+  if(event.target===$('relayAiModel')||model)shangAI.model=$('relayAiModel').value;
+  shangAI.thinking=$('relayAiThinking').checked;
+  renderShangAI();
+  try{
+    const saved=await api.set_shang_hosted_ai_options(shangAI.model,$('relayAiThinking').checked);
+    if(session!==shangAI.session)return;
+    shangAI.model=saved.model;
+    shangAI.thinking=saved.thinking;
+    setShangAIConfig(saved.config);
+  }catch(error){
+    if(session===shangAI.session){
+      Object.assign(shangAI,{model,thinking});
+      chatStatus(error.message,true);
+    }
+  }finally{shangAI.saving=false;renderShangAI();}
+}
+function bindShangAI(initial){
+  if(document.body.classList.contains('remote-web-client')||!api.relay_ai_config)return;
+  shangAI.selected=initial.shang_hosted_ai;
+  shangAI.model=initial.shang_hosted_ai_model;
+  shangAI.thinking=initial.shang_hosted_ai_thinking;
+  shangAILogin(initial.shang_logged_in);
+  $('relayAiEnabled').onchange=async event=>{
+    shangAI.saving=true;
+    const enabled=event.target.checked,session=shangAI.session;
+    renderShangAI();
+    try{
+      const selected=await api.set_shang_hosted_ai(enabled);
+      if(session!==shangAI.session)return;
+      shangAI.selected=selected;
+      if(selected)await refreshShangAI();
+    }catch(error){chatStatus(error.message,true);}
+    finally{shangAI.saving=false;renderShangAI();}
+  };
+  $('relayAiModel').onchange=$('relayAiThinking').onchange=saveShangAIOptions;
+  $('relayAiRefresh').onclick=refreshShangAI;
+  $('relayAiSend').onclick=sendShangPrompt;
+  $('chatInput').addEventListener('keydown',event=>{
+    if(!(shangAI.selected||shangAI.saving)||event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!event.repeat)void sendShangPrompt();
+  },true);
+}
+function showRelayWallet(account){
+  const member=account.membership,badge=$('relayWallet').querySelector('[data-membership]'),daily=$('relayDaily');
+  const label=typeof member==='string'?member:
+    member?.active===false?'':member?.plan_name||member?.name||(member?.active?'会员':'');
+  badge.textContent=label;
+  badge.hidden=!label;
+  $('relayBalance').textContent=account.anlas;
+  $('relayAiPrincipal').textContent=account.ai_paid_credits;
+  if(account.ai_hosted_enabled!==true||account.ai_paid_credits<=0)$('relayEnableDeepSeek').hidden=true;
+  if(shangAI.config){
+    shangAI.config.ai_paid_credits=account.ai_paid_credits;
+    if(!account.ai_hosted_enabled)shangAI.config.enabled=false;
+    renderShangAI();
+  }
+  daily.textContent=(account.daily_remaining??'—')+' / '+(account.daily_credit_limit??'—');
+  daily.parentElement.hidden=account.daily_remaining==null&&account.daily_credit_limit==null;
+  return label;
+}
 function setAccount(account) {
   accountInfo = account;
   const names = {0:'Paper',1:'Tablet',2:'Scroll',3:'Opus'};
-  $('accountLabel').textContent = `${names[account.tier]} · ${account.anlas} Anlas`;
+  const mode=account.mode||'official';
+  connectionMode=mode;
+  const amount=account.balance_unknown?'余额未知':account.anlas+(mode==='shang_relay'?' 积分':' Anlas');
+  const channel=relayLabels[mode]+(mode==='official'?' '+names[account.tier]:'');
+  $('accountLabel').innerHTML=escapeHTML(channel)+'<span> · </span><b>'+escapeHTML(amount)+'</b>';
+  $('accountBtn').title=channel+' · '+amount;
+  if(mode==='shang_relay'){
+    const label=showRelayWallet(account),daily=$('relayDaily');
+    $('accountBtn').title+=' · '+(account.pool_mode==='paid'?'付费池':'经济池');
+    if(label)$('accountBtn').title+=' · '+label;
+    if(!daily.parentElement.hidden)$('accountBtn').title+=' · 今日剩余 '+daily.textContent;
+  }
   $('accountBtn').classList.add('connected');
   $('freePreset').hidden = !!imageEdit || !(account.active && account.tier >= 3) || preciseReferences().some(reference=>reference.enabled);
 }
@@ -2574,7 +2807,8 @@ function renderCost(quote) {
   const usage = quote.account.usage;
   const allowance = !imageEdit && quote.model.startsWith('nai-diffusion-5-') && usage !== null
     ? ` · V5 额度 ${usage.percent}%${usage.purchasedPercent ? ` + ${usage.purchasedPercent}%` : ''}` : '';
-  $('costBalance').textContent = `余额 ${quote.balance} → 预计剩余 ${quote.after}${quote.affordable ? '' : ' · 点数不足'}${allowance}`;
+  $('costBalance').textContent = quote.account.balance_unknown?'中转未提供余额，按实际用量结算':
+    `余额 ${quote.balance} → 预计剩余 ${quote.after}${quote.affordable ? '' : ' · 点数不足'}${allowance}`;
 }
 async function updateDisplayedCost(serial) {
   if(imageEdit?.mode==='director')return updateDirectorCost(serial);
@@ -2625,15 +2859,15 @@ async function refreshBalance() {
   clearTimeout(costTimer);++costSerial;scheduledCost=null;
   try {
     setAccount(await api.account());
-    await updateDisplayedCost(++costSerial);
-    toast('余额已刷新');
   } catch (error) {
     accountInfo = null;
     $('accountBtn').classList.remove('connected');
-    $('accountLabel').textContent = '连接失败';
+    $('accountBtn').title=$('accountLabel').textContent=relayLabels[connectionMode]+' · 连接失败';
     renderCost({known:false});
     throw error;
   } finally { $('refreshBalance').disabled = false; }
+  // A pool/price error does not invalidate a successful account refresh.
+  scheduleCost();
 }
 async function previewAdvancedCost() {
   const serial = ++advancedCostSerial;
@@ -2662,10 +2896,41 @@ async function useFreePreset() {
   draft.steps = 28;
   renderDraft(); persist(); toast('V4.5 · 标准画幅 · 28 Steps');
 }
+function recoveryLabel(state){
+  return state==='result_downloaded'?'重试保存':'继续领取';
+}
+function rememberFailedFrames(task,frames,recovery){
+  const id=recovery?++generationJobSerial:task.id;
+  failedGenerationJobs.set(id,{id,imageId:task.imageId,editPixels:task.editPixels,manga:task.manga,
+    sourceWorkspace:task.sourceWorkspace,sourceLocalFilter:clone(task.sourceLocalFilter),job:clone(task.job),
+    filter:clone(task.filter),folder:task.folder,generateFrame:task.generateFrame,frames,inFlight:false,
+    relayKey:recovery?.relay_key,recovery:recovery?.recovery});
+}
+async function resumeRelayResult(key){
+  const task=[...failedGenerationJobs.values()].find(item=>item.relayKey===key);
+  if(task){task.inFlight=true;renderFailedGenerationJobs();}
+  try{
+    const result=await api.relay('resume',{key});
+    if(result.status!=='archived'){
+      if(task&&result.recovery)task.recovery=result.recovery;
+      throw Error(result.message||'已取消领取，未重新提交');
+    }
+    if(task)failedGenerationJobs.delete(task.id);
+    invalidateGalleryImages(result.ids);
+    await Promise.all([refreshImages(),refreshBalance()]).catch(error=>toast('已入库，刷新失败：'+error.message,true));
+    return result.message;
+  }finally{
+    if(task){task.inFlight=false;renderFailedGenerationJobs();}
+  }
+}
 function renderFailedGenerationJobs() {
   const tasks=[...failedGenerationJobs.values()];
   $('failedGenerationJobs').hidden=!tasks.length;
-  $('failedGenerationJobs').innerHTML=tasks.map(task=>`<div class="generation-failed-row"><span>任务 ${task.id} · 未保存 ${task.frames.length} 张</span><button class="text-btn" data-retry-generation="${task.id}" ${task.inFlight?'disabled':''}>重试失败</button><button class="text-btn" data-dismiss-generation="${task.id}" ${task.inFlight?'disabled':''}>忽略</button></div>`).join('');
+  $('failedGenerationJobs').innerHTML=tasks.map(task=>{
+    const disabled=task.inFlight?'disabled':'';
+    const resume=task.relayKey?`<button class="accent-btn" data-claim-generation="${task.id}" ${disabled}>${recoveryLabel(task.recovery)}</button>`:'';
+    return `<div class="generation-failed-row"><span>任务 ${task.id} · 未保存 ${task.frames.length} 张</span>${resume}<button class="text-btn" data-retry-generation="${task.id}" ${disabled}>${resume?'重新付费生成':'重试失败'}</button><button class="text-btn" data-dismiss-generation="${task.id}" ${disabled}>忽略</button></div>`;
+  }).join('');
 }
 async function openGenerationRetry(id) {
   if(generationRetryTarget)return;
@@ -2680,7 +2945,8 @@ async function openGenerationRetry(id) {
     const quote=await api.quote_cost({...clone(task.job),count:task.frames.length},true);
     if(generationRetryTarget!==target)return;
     setAccount(quote.account);target.maxCost=quote.per_image;
-    $('generationRetryStatus').textContent=`仅重试任务 ${task.id} 未保存的 ${task.frames.length} 张，保留原提示词和 Seed。当前连接预计额外 ${quote.total} 点${quote.affordable?'':'，余额不足'}。`;
+    const warning=task.relayKey?'原任务可免费'+recoveryLabel(task.recovery)+'。此操作会重新付费生成。':'';
+    $('generationRetryStatus').textContent=warning+`仅重试任务 ${task.id} 未保存的 ${task.frames.length} 张，保留原提示词和 Seed。当前连接预计额外 ${quote.total} 点${quote.affordable?'':'，余额不足'}。`;
     $('generationRetryConfirm').disabled=!quote.affordable;
   }catch(error){if(generationRetryTarget===target)$('generationRetryStatus').textContent=error.message;}
 }
@@ -2693,7 +2959,7 @@ async function confirmGenerationRetry() {
     ...(before.generateFrame?{generateFrame:before.generateFrame,characterSortOptions:null}:{}),frames:before.frames.map(clone),count:before.frames.length,started:0,completed:0,cancelled:false,pending:new Set(),states:{},failed:[],maxCost};
   try{return await runGenerationTask(task,false);}
   finally{
-    if(task.started)failedGenerationJobs.delete(before.id);else before.inFlight=false;
+    if(task.started&&!before.relayKey)failedGenerationJobs.delete(before.id);else before.inFlight=false;
     renderFailedGenerationJobs();
   }
 }
@@ -2703,7 +2969,7 @@ const generationNotices=new Map();
 function syncGenerationNotices(jobs,message){
   if(!window.taskNotify)return;
   for(const task of jobs){
-    if(task.continuous||task===mangaBoardTask)continue;
+    if(task.continuous||Object.hasOwn(task,'mangaJobId'))continue;
     const name=task.upscaleSource?'放大':task.directorRequest?'导演工具':task.job.image_edit?'改图':'跑图';
     const next=Math.min(task.completed+1,task.count);
     const title=`🎨 正在${name==='导演工具'?'使用':''}${name} (${next}/${task.count})`;
@@ -2797,6 +3063,16 @@ async function stopGenerationJobs(includeSequences=true) {
     ? [stops[i].label+'：'+(result.reason.message||String(result.reason))] : []);
   if(errors.length)toast('取消等待失败：'+errors.join('；'),true);
 }
+let lastManualGeneration;
+function registerManualGeneration(task){
+  // Compare the user's inputs, not the random seeds assigned to individual frames.
+  const key=JSON.stringify([task.job,task.imageId,task.filter,task.folder,task.manga,task.sourceWorkspace,connectionMode]);
+  const now=Date.now(),previous=lastManualGeneration;
+  if(previous&&previous.key===key&&previous.image===task.editPixels?.image&&previous.mask===task.editPixels?.mask&&
+     (previous.registering||now-previous.time<700))return false;
+  task.registration=lastManualGeneration={key,time:now,registering:true,image:task.editPixels?.image,mask:task.editPixels?.mask};
+  return true;
+}
 async function generate(customCount = null) {
   if(draftCreation)await draftCreation;
   if(lineageBrowserOpen)return;
@@ -2815,16 +3091,24 @@ async function generate(customCount = null) {
   if((imageEdit||editLoading)&&!imageEditReady())return;
   const job={...clone(draft),count,advanced_prompts_enabled:advancedPromptsActive()};
   if(imageEdit)job.image_edit=imageEditParameters();
-  const frames=Array.from({length:count},(_,index)=>{
+  const task = {imageId:workflowActive?null:draftImageId, ...captureWorkspaceSendFilter(), job, filter:effectiveSendFilter(),
+    folder:archiveFolder, count, started:0, completed:0, cancelled:false,pending:new Set(),states:{},failed:[]};
+  if($('mangaAssistEnabled').checked)task.manga=activeMangaContext(job);
+  if(imageEdit)captureImageEdit(task);
+  if(!registerManualGeneration(task))return toast('相同任务刚刚已登记，稍后可再次追加');
+  task.id=++generationJobSerial;
+  task.frames=Array.from({length:count},(_,index)=>{
     const frame=clone(job);frame.count=1;
     frame.seed=String(job.seed).trim()===''?crypto.getRandomValues(new Uint32Array(1))[0]:(Number(job.seed)+index)>>>0;
     return frame;
   });
-  const task = {id:++generationJobSerial, imageId:workflowActive?null:draftImageId, ...captureWorkspaceSendFilter(), job, filter:effectiveSendFilter(), frames,
-    folder:archiveFolder, count, started:0, completed:0, cancelled:false,pending:new Set(),states:{},failed:[]};
-  if($('mangaAssistEnabled').checked)task.manga=activeMangaContext(job);
-  if(imageEdit)captureImageEdit(task);
-  return runGenerationTask(task,true);
+  try{return await runGenerationTask(task,true);}
+  finally{
+    if(lastManualGeneration===task.registration){
+      if(!task.started||Date.now()-task.registration.time>=700)lastManualGeneration=null;
+      else setTimeout(()=>{if(lastManualGeneration===task.registration)lastManualGeneration=null;},700);
+    }
+  }
 }
 function generationSavedText(task) {
   return `已保存 ${task.completed} 张`+(task.balanceError?'，余额刷新失败：'+task.balanceError:'');
@@ -2832,7 +3116,7 @@ function generationSavedText(task) {
 async function runGenerationTask(task,saveDraft) {
   // The board shares the generation queue, not the editor's archive preference.
   // Consume the dispatch-only field before quoting, retry capture or submission.
-  if(task===mangaBoardTask){
+  if(Object.hasOwn(task,'mangaJobId')){
     task.folder=task.job.mangaArchiveKind==='page'?'漫画/成品页':'漫画/分镜素材';
     delete task.job.mangaArchiveKind;
     for(const frame of task.frames)delete frame.mangaArchiveKind;
@@ -2843,7 +3127,11 @@ async function runGenerationTask(task,saveDraft) {
   const explicit = Object.hasOwn(task,'maxCost');
   const ceiling = explicit ? task.maxCost : displayedCost && displayedCost.key === costKey(task.job,task.sourceWorkspace)
     ? Math.min(displayedCost.unit, displayedCost.total / task.count) : 0;
-  if(!task.continuous&&typeof capturePostGenReview==='function')task.review=captureFrameReview(task);
+  if(!task.continuous&&typeof capturePostGenReview==='function'){
+    if(task.autoGeneration&&task.reviewSelection?.model===''&&capturePostGenReview()){
+      chatStatus('内置 AI 仅支持写词，本次自动生图不进行看图审核');
+    }else task.review=captureFrameReview(task);
+  }
   const characterSorting=Object.hasOwn(task,'characterSortOptions')?Promise.resolve(task.characterSortOptions):captureGeneratedCharacterSort();
   const job = task.job, projectId = job.workflow ? job.workflow.project_id : null;
   generationJobs.set(task.id, task);
@@ -2852,12 +3140,14 @@ async function runGenerationTask(task,saveDraft) {
   try {
     const characterSortOptions=await characterSorting;
     let approved=ceiling;
+    const destination={folder:task.folder};
     // Sequence frames are assembled and live-quoted by the scheduler after
     // resolving their Director Reference. The editor draft has no such slot.
     if(!task.continuous){
       if(saveDraft)await flush();
       else await flushSendFilterWrites();
       const quote = await api.quote_cost({...clone(job),count:task.count}, true);
+      if(quote.account_binding)destination.account_binding=quote.account_binding;
       setAccount(quote.account);
       const withinLimit=quote.per_image<=ceiling;
       if(!saveDraft&&(!explicit||task.autoGeneration)&&!withinLimit)task.failed.push(...task.frames.map(clone));
@@ -2865,10 +3155,10 @@ async function runGenerationTask(task,saveDraft) {
       if (!withinLimit) throw new Error('生图点数超出已确认上限，请重新确认');
       if(!task.autoGeneration)approved=quote.per_image;
     }
-    const outcomes = await Promise.allSettled(task.frames.map(async frame => {
-      if (task.cancelled) return;
+    if(task.registration)task.registration.registering=false;
+    async function submit(frame){
       const requestId=newPromptCoreId();
-      let generated=false;
+      let generated=false,recoverable=false;
       task.started++;
       try{
         task.pending.add(requestId);watchGenerationStatus();renderGenerationJobs();
@@ -2876,8 +3166,13 @@ async function runGenerationTask(task,saveDraft) {
         const output=task.manga?mangaRequestDraft(frame,task.manga):frame;
         const outgoing=task.editPixels?{...output,image_edit:{...output.image_edit,...task.editPixels}}:output;
         const parent=task.editPixels?task.imageId:task.imageId??task.job.workflow?.scene.image_id??null;
-        const result=task.generateFrame?await task.generateFrame(frame,approved,requestId):await api.generate(outgoing, approved, task.filter, {folder:task.folder},requestId,parent,characterSortOptions);
+        const result=task.generateFrame?await task.generateFrame(frame,approved,requestId):await api.generate(outgoing, approved, task.filter, destination,requestId,parent,characterSortOptions);
         task.pending.delete(requestId);delete task.states[requestId];
+        if(result.recovery==='claim_pending'||result.recovery==='result_downloaded'){
+          recoverable=true;
+          if(!task.continuous)rememberFailedFrames(task,[clone(frame)],result);
+          throw Error(result.message);
+        }
         if(result.status==='cancelled'){
           if(task.approvalRequired)task.failed.push(clone(frame));
           return;
@@ -2891,7 +3186,7 @@ async function runGenerationTask(task,saveDraft) {
           }
           throw new Error('超额请求未提交');
         }
-        if (result.status !== 'generated') throw new Error('生成结果状态异常');
+        if (result.status !== 'generated') throw new Error(result.message||'生成结果状态异常');
         generated=true;task.completed++;
         inheritWorkspaceSendFilter(task.sourceLocalFilter,result.ids);
         refreshConciseAuditTerms();
@@ -2905,11 +3200,21 @@ async function runGenerationTask(task,saveDraft) {
         if(task.review&&!task.cancelled){
           for(const id of result.ids)await reviewGeneratedFrame(task,frame,id,approved);
         }
-      }catch(error){if(!generated)task.failed.push(clone(frame));throw error;}
+      }catch(error){if(!generated&&!recoverable)task.failed.push(clone(frame));throw error;}
       finally{task.pending.delete(requestId);delete task.states[requestId];renderGenerationJobs();}
-    }));
-    const failures = outcomes.filter(result => result.status === 'rejected');
-    if (failures.length) throw new Error(`${task.approvalRequired?'生图点数超出已确认上限，请重新确认。':''}${failures.length} 个生成请求出错：${failures[0].reason.message}`);
+    }
+    // One active frame and one queued bridge call; never materialize 50 pixel payloads.
+    let next=0;
+    const failures=[];
+    async function dispatch(){
+      while(!task.cancelled&&next<task.frames.length){
+        try{await submit(task.frames[next++]);}
+        catch(error){failures.push(error);}
+      }
+    }
+    await Promise.all([dispatch(),dispatch()]);
+    if(task.approvalRequired)task.failed.push(...task.frames.slice(next).map(clone));
+    if (failures.length) throw new Error(`${task.approvalRequired?'生图点数超出已确认上限，请重新确认。':''}${failures.length} 个生成请求出错：${failures[0].message}`);
     let account;
     try { account=await api.account(); }
     catch(error) {
@@ -2927,33 +3232,722 @@ async function runGenerationTask(task,saveDraft) {
     throw new Error(message, {cause:error});
   } finally {
     generationJobs.delete(task.id);
-    if(task.failed.length&&!task.continuous)failedGenerationJobs.set(task.id,{id:task.id,imageId:task.imageId,editPixels:task.editPixels,manga:task.manga,sourceWorkspace:task.sourceWorkspace,sourceLocalFilter:clone(task.sourceLocalFilter),job:clone(job),filter:clone(task.filter),folder:task.folder,generateFrame:task.generateFrame,frames:task.failed,inFlight:false});
+    if(task.failed.length&&!task.continuous)rememberFailedFrames(task,task.failed);
     if(![...generationJobs.values()].some(task=>task.pending.size)){clearTimeout(generationStatusTimer);generationStatusTimer=null;generationStatusError='';}
     renderGenerationJobs(message);
     scheduleCost();
   }
 }
-async function connect() {
+async function connect(switchOfficial=false) {
   clearTimeout(costTimer);++costSerial;scheduledCost=null;
   displayedCost = null;
-  const token = $('token').value.trim();
+  const token = switchOfficial ? $('token').value.trim() : '';
   $('connectBtn').disabled = true;
   $('accountStatus').textContent = '连接中…';
   try {
     if (token) { await api.save_token(token); $('token').value = ''; }
+    else if(switchOfficial)await api.relay('official',{});
+    if(switchOfficial)connectionMode='official';
     const account = await api.account();
     setAccount(account);
     scheduleCost();
     $('accountStatus').textContent = '已连接';
-    $('accountDialog').close(); toast('已连接');
+    if(switchOfficial){$('accountDialog').close();toast('已连接');}
   } catch (error) {
     accountInfo = null;
     $('accountBtn').classList.remove('connected');
-    $('accountLabel').textContent = '连接失败';
+    $('accountBtn').title=$('accountLabel').textContent=relayLabels[connectionMode]+' · 连接失败';
     $('accountStatus').textContent = error.message;
     renderCost({known:false});
     throw error;
   } finally { $('connectBtn').disabled = false; }
+}
+
+function bindRelayAccount(){
+  const dialog=$('accountDialog'),controls=$('relayControls'),status=$('accountStatus');
+  const buttons=selector=>controls.querySelectorAll(selector);
+  const actionButton=action=>controls.querySelector('[data-relay="'+action+'"]');
+  const rpc=(action,data={})=>api.relay(action,data);
+  const value=id=>$(id).value.trim();
+  const paidNotice='✅ 支付已到账，积分已充入账户！';
+  function notice(message,error=false){
+    status.textContent=message;
+    status.style.fontWeight=message===paidNotice?'bold':'';
+    status.classList.toggle('error',error);
+  }
+  // Recommendations are a read-only source, never a destination for local edits.
+  $('artistDialog').addEventListener('beforetoggle',event=>{
+    if(event.newState==='open'&&$('artistCategory').value==='cloud')$('artistCategory').value='pending';
+  });
+  // The shared sequence preview subtracts the price from a numeric balance.
+  // Unsupported subscription endpoints cannot provide a remainder.
+  document.addEventListener('beforetoggle',event=>{
+    if(event.target.id!=='sequenceQuoteDialog'||event.newState!=='open')return;
+    const detail=$('sequenceQuoteCost').querySelector('p');
+    if(detail.textContent.includes('余额 未知 点')){
+      detail.textContent=detail.textContent.replace(/^(?:当前)?余额 未知 点.*$/m,'第三方未提供余额，按实际用量结算。');
+    }
+  },true);
+  if(document.body.classList.contains('remote-web-client')||!api.relay)return;
+
+  $('relayChannels').hidden=$('relayCloud').hidden=false;
+  const productSelect=$('relayProducts'),visibleSelect=$('relayProductSelect'),checkButton=actionButton('check_order');
+  const server=$('relayBaseURL'),waiting=$('relayWaiting'),success=$('relaySuccess'),enableAI=$('relayEnableDeepSeek');
+  const checkLabel='🔄 我已付款 · 立即核验到账';
+  checkButton.textContent=checkLabel;
+  const paymentNames={manual:'人工',epay:'易支付',afdian:'爱发电',mock:'模拟'};
+  const pendingStages=['PENDING_PAYMENT','CREATED'];
+  let state,pool,order,payURL,channels,products=[],orders=[],keys,walletTimer;
+  let watch,checking=false,retryAt=0,session=0;
+  let claimSelector,openRecharge=false;
+  $('relayStartDrawing').onclick=()=>{
+    dialog.close();
+    $('generateBtn').focus();
+  };
+  enableAI.onclick=()=>run('enable_ai');
+  $('relayResetDefault').onclick=()=>{
+    server.value=server.defaultValue;
+    return run('set_base_url');
+  };
+  server.oninput=()=>{
+    if(server.value.trim()===state.base_url)return;
+    closeOrder();
+    $('relayMember').hidden=true;
+    $('relayAuth').hidden=false;
+    $('relayPassword').value=$('relayOtp').value='';
+  };
+  server.onblur=event=>{
+    if(event.relatedTarget!==$('relayResetDefault')&&dialog.open&&
+      (server.value!==state.base_url||$('relayMember').hidden===state.logged_in))void run('set_base_url');
+  };
+  server.onkeydown=event=>{
+    if(event.key==='Enter'&&!event.isComposing)server.blur();
+  };
+  $('relayAiRecharge').onclick=()=>{
+    openRecharge=true;
+    dialog.showModal();
+  };
+  function showClaims({pending_jobs:jobs}){
+    const button=$('relayResume');
+    button.hidden=!jobs.length;
+    if(claimSelector)claimSelector.hidden=jobs.length<2;
+    if(!jobs.length)return;
+    function select(job){
+      button.dataset.key=job.key;
+      button.textContent=recoveryLabel(job.recovery);
+    }
+    select(jobs[0]);
+    if(jobs.length<2)return;
+    if(!claimSelector){
+      claimSelector=document.createElement('select');
+      claimSelector.setAttribute('aria-label','待领取的中转任务');
+      button.before(claimSelector);
+    }
+    claimSelector.replaceChildren(...jobs.map(job=>new Option(
+      recoveryLabel(job.recovery)+' · '+(job.job_id||job.key),job.key)));
+    claimSelector.onchange=()=>select(jobs[claimSelector.selectedIndex]);
+  }
+  function selectChannel(mode){
+    for(const button of buttons('[data-shang]'))button.hidden=mode!=='shang_relay';
+    for(const tab of buttons('[data-channel]')){
+      const selected=tab.dataset.channel===mode;
+      tab.setAttribute('aria-pressed',String(selected));
+      $(tab.getAttribute('aria-controls')).hidden=!selected;
+    }
+  }
+  function selectPool(mode){
+    pool=mode;
+    for(const button of buttons('[data-pool]'))button.setAttribute('aria-pressed',String(button.dataset.pool===pool));
+    actionButton('shang_relay').hidden=state.mode==='shang_relay'&&state.pool_mode===pool;
+  }
+  function registerMode(register){
+    $('relaySignup').hidden=!register;
+    $('relaySwitchAuth').textContent=register?'已有账号 · 登录':'QQ · Gmail 邮箱注册';
+    $('relayAuthTitle').textContent=register?'邮箱注册':'账号登录';
+    $('relayPassword').placeholder=register?'至少 12 个字符':'';
+    $('relayAuthenticate').dataset.relay=register?'register':'login';
+    $('relayAuthenticate').textContent=register?'注册并连接':'登录并连接';
+  }
+  function resetPrivateFields(){
+    ++session;
+    retryAt=0;
+    for(const id of ['token','relayThirdKey','relayPassword','relayOtp','relayEmail','relayInitialPassword','relayNewKey','relayCDK','relayProofRef','relayProofNote'])$(id).value='';
+    $('relayCreated').hidden=$('relaySecret').hidden=true;
+    closeOrder();
+    success.hidden=enableAI.hidden=true;
+    $('relaySuccessTitle').textContent='';
+    $('relayDaily').textContent=$('relayBalance').textContent=$('relayAiPrincipal').textContent='—';
+    $('relayWallet').querySelector('[data-membership]').hidden=true;
+    $('relayRecharge').open=$('relayAccess').open=false;
+    $('relayQR').removeAttribute('src');
+    productSelect.replaceChildren();
+    visibleSelect.replaceChildren();
+    $('relayProductGrid').innerHTML='';
+    $('relayOrders').replaceChildren();
+    $('relayKeys').replaceChildren();
+    orders=[];keys=[];channels=null;products=[];
+    updatePaymentButtons();
+  }
+  function showState(next){
+    state=next;
+    connectionMode=state.mode;
+    $('relayCurrent').textContent='当前 · '+relayLabels[state.mode];
+    $('relayThirdURL').value=state.third_party_url;
+    $('relayThirdKey').placeholder=state.third_party_url?'已保存 · 地址不变可留空':'粘贴中转密钥';
+    server.value=state.base_url;
+    $('relayEndpoint').value=state.base_url+'/nai';
+    $('relayUser').value=$('relayWho').textContent=state.username;
+    $('relayAuth').hidden=state.logged_in;
+    $('relayMember').hidden=!state.logged_in;
+    $('relayWallet').hidden=!state.logged_in;
+    $('relayAccess').hidden=state.mode!=='shang_relay'||!state.logged_in;
+    showClaims(state.mode==='shang_relay'?state:{pending_jobs:[]});
+    selectChannel(state.mode);
+    selectPool(state.pool_mode);
+    registerMode(false);
+  }
+
+  function amount(fen){
+    return '¥'+(fen/100).toFixed(2);
+  }
+  const points=n=>Number(n).toLocaleString('zh-CN');
+  function productCards(pricing){
+    const economy=pricing?.economy??pricing?.pools?.economy??pricing?.image?.economy;
+    const rates=[['V4.5','v45'],['V5','v5']].map(([label,key])=>{
+      const rate=economy?.[key]?.base_credits??economy?.[key+'_base_credits']??economy?.[key+'_base']
+        ??economy?.[key+'_credits']??pricing?.['economy_'+key+'_base_credits']
+        ??pricing?.['economy_'+key+'_credits']??economy?.[key];
+      return [label,Number(rate)];
+    }).filter(([,rate])=>Number.isFinite(rate)&&rate>0);
+    $('relayProductGrid').innerHTML=products.map((product,index)=>{
+      const principal=Number(product.credits),bonus=Number(product.bonus_credits??0),limit=Number(product.max_per_user);
+      const estimate=rates.map(([label,rate])=>label+' 约 '+points(Math.floor((principal+bonus)/rate))+' 张').join(' · ');
+      const featured=bonus>0||limit===1||/新人|尝鲜/.test(product.name);
+      return `<button type="button" class="relay-product${featured?' is-featured':''}" data-product-index="${index}" aria-pressed="false">
+        <span class="relay-product-title">${escapeHTML(product.name||product.sku)}</span>
+        ${limit>0?'<span class="relay-product-limit">限购 '+limit+' 次</span>':''}
+        <strong class="relay-product-price">${amount(product.price_fen).replace(/\.00$/,'')}</strong>
+        <span class="relay-product-credits">${points(principal)} ${bonus>0?'<b>+ '+points(bonus)+' 赠点</b>':'点'}</span>
+        <small class="relay-product-estimate">${estimate||'省点费率暂不可用'}</small>
+      </button>`;
+    }).join('');
+  }
+  function updatePaymentButtons(){
+    const product=products[productSelect.selectedIndex];
+    visibleSelect.selectedIndex=productSelect.selectedIndex;
+    for(const card of buttons('[data-product-index]')){
+      card.setAttribute('aria-pressed',String(Number(card.dataset.productIndex)===productSelect.selectedIndex));
+    }
+    const enabled={
+      manual:channels?.manual_pay_enabled!==false,
+      epay:channels?.epay_enabled!==false,
+      afdian:channels?.afdian_enabled===true&&product?.afdian_ready===true
+    };
+    const labels={manual:'人工收款码',epay:'易支付 ↗',afdian:state?.logged_in?'去爱发电付款 ↗':'爱发电支付 ↗'};
+    for(const button of buttons('[data-channel-type]')){
+      const channel=button.dataset.channelType;
+      button.disabled=!product||!enabled[channel];
+      button.textContent=enabled[channel]?labels[channel]:paymentNames[channel]+' · 未开放';
+    }
+  }
+  productSelect.onchange=updatePaymentButtons;
+  visibleSelect.onchange=()=>{
+    productSelect.selectedIndex=visibleSelect.selectedIndex;
+    updatePaymentButtons();
+  };
+  async function loadProducts(){
+    const current=session,sku=productSelect.value;
+    const [catalog,pricing]=await Promise.allSettled([rpc('products'),rpc('pricing')]);
+    if(current!==session)return;
+    if(catalog.status==='rejected')throw catalog.reason;
+    ({items:products,channels}=catalog.value);
+    actionButton('redeem').disabled=$('relayCDK').disabled=channels?.cdk_enabled===false;
+    $('relayCDK').placeholder=$('relayCDK').disabled?'CDK 兑换未开放':'输入 CDK 兑换码';
+    for(const select of [productSelect,visibleSelect]){
+      select.replaceChildren(...products.map(product=>{
+        const service=product.name&&(select===visibleSelect||!/算力|礼包|特惠/.test(product.name))?product.name:'生图服务';
+        const title=[service,'实付 '+amount(product.price_fen),'纯点数 '+product.credits,
+          '赠点 '+(product.bonus_credits??0)].join(' · ');
+        return new Option(title,product.sku);
+      }));
+      if(!products.length)select.add(new Option('暂无在售套餐',''));
+    }
+    if(products.some(product=>product.sku===sku))productSelect.value=sku;
+    productCards(pricing.value);
+    updatePaymentButtons();
+    if(pricing.status==='rejected')throw Error('无法读取省点费率：'+pricing.reason.message);
+  }
+  function orderStage(item){
+    const stage=item.review_status||item.status;
+    if(item.channel==='afdian'&&pendingStages.includes(stage)&&(item.paid===true||item.payment_status==='PAID'))return 'PAID';
+    return stage;
+  }
+  function orderLabel(item){
+    const stage={CREATED:'待付款',PENDING_PAYMENT:'待付款',PAID:'已支付',PENDING_REVIEW:'待审核',CONFIRMED:'已到账',REJECTED:'已驳回'};
+    return [item.order_id,amount(item.amount_fen),paymentNames[item.channel],
+      stage[orderStage(item)]||item.payment_status,item.reviewer_note].filter(Boolean).join(' · ');
+  }
+  function closeOrder(){
+    if(watch)clearTimeout(watch.timer);
+    watch=null;
+    order=null;
+    payURL='';
+    waiting.hidden=$('relayOrder').hidden=checkButton.hidden=true;
+  }
+  function scheduleCheck(current){
+    if(current!==watch||!dialog.open)return;
+    const now=Date.now(),remaining=current.started+120000-now;
+    if(remaining<=0){
+      waiting.textContent='等待到账 · 自动核验已结束，仍可手动核验';
+      return;
+    }
+    const delay=Math.max(now-current.started<30000?6000:15000,retryAt-now);
+    current.timer=setTimeout(async()=>{
+      if(current!==watch||!dialog.open)return;
+      try{
+        if(!controls.disabled&&!checking&&Date.now()<current.started+120000){
+          const message=await refreshOrders(current.id,true);
+          if(message===paidNotice)notice(message);
+        }
+      }catch(error){
+        notice(error.message,true);
+      }finally{scheduleCheck(current);}
+    },Math.min(remaining,delay));
+  }
+  async function loadOrders(paidId){
+    const current=session,{items}=await rpc('orders');
+    if(current!==session)return;
+    orders=items;
+    const receipt=watch&&orders.find(item=>item.order_id===watch.id&&item.paid===true);
+    if(receipt)return confirmPayment(receipt.order_id,receipt);
+    // The order list can lag behind the payment check.
+    if(paidId){
+      const checked=orders.find(item=>item.order_id===paidId);
+      if(checked)checked.paid=true;
+    }
+    renderOrders();
+  }
+  function renderOrders(){
+    const list=$('relayOrders');
+    list.textContent=orders.length?'':'暂无订单';
+    orders.forEach((item,index)=>{
+      const button=document.createElement('button');
+      button.textContent=orderLabel(item);
+      button.dataset.relay='view_order';
+      button.dataset.index=index;
+      button.disabled=!['manual','epay','afdian'].includes(item.channel)||!pendingStages.includes(orderStage(item));
+      if(item.order_id===order){
+        if(button.disabled)closeOrder();
+        else checkButton.hidden=item.channel!=='afdian';
+      }
+      if(!button.disabled&&item.channel==='afdian'&&item.order_id!==order){
+        const row=document.createElement('div'),check=checkButton.cloneNode(true);
+        check.textContent=checkLabel;
+        row.className='relay-row';
+        check.hidden=false;
+        check.dataset.id=item.order_id;
+        row.append(button,check);
+        list.append(row);
+      }else list.append(button);
+    });
+  }
+  async function refreshWallet(){
+    if(state?.logged_in&&connectionMode!=='shang_relay'){
+      const current=session,account=await rpc('wallet');
+      if(current===session)showRelayWallet(account);
+      return account;
+    }
+    await refreshBalance();
+    return accountInfo;
+  }
+  async function canOfferAI(account){
+    return !shangAI.selected&&account.ai_hosted_enabled===true&&account.ai_paid_credits>0
+      &&(await api.ai_state()).profiles.length===0;
+  }
+  function creditTotal(item){
+    return item.credited_credits??item.total_credits??
+      (item.credits!=null?Number(item.credits)+Number(item.bonus_credits??0):null);
+  }
+  async function confirmPayment(id,receipt){
+    const current=session,matched=watch?.id===id;
+    const item=orders.find(row=>row.order_id===id);
+    const total=creditTotal(receipt)??(receipt.order&&creditTotal(receipt.order))??
+      (item&&creditTotal(item))??(matched?watch.total:null);
+    const activate=state?.logged_in&&(!watch||(watch.activate&&watch.mode===connectionMode));
+    if(matched)closeOrder();
+    notice(paidNotice);
+    toast(paidNotice);
+    success.hidden=enableAI.hidden=true;
+    if(activate&&(state.mode!=='shang_relay'||state.pool_mode!=='economy')){
+      const next=await rpc('shang_relay',{base_url:state.base_url,pool_mode:'economy'});
+      if(current!==session)return '';
+      showState(next);
+    }
+    const [wallet]=await Promise.all([refreshWallet(),loadOrders(id)]);
+    if(current!==session)return '';
+    $('relaySuccessTitle').textContent='✓ 充值成功 · 已到账'+(total!=null?' +'+points(total)+' 点':'')+
+      (connectionMode==='shang_relay'?'，可立即开始生图':' · 已保留当前生图通道');
+    success.hidden=false;
+    if(dialog.open)success.scrollIntoView({block:'nearest'});
+    if(await canOfferAI(wallet)&&current===session&&!success.hidden)enableAI.hidden=false;
+    return paidNotice;
+  }
+  async function refreshOrders(id,automatic=false){
+    if(!id){
+      await Promise.all([refreshWallet(),loadOrders()]);
+      return '订单与余额已刷新';
+    }
+    if(checking)return '正在核验到账…';
+    const paused='等待到账 · 核验过于频繁，已暂停，请稍后再试';
+    if(Date.now()<retryAt)return paused;
+    const current=session,pending=watch;
+    checking=true;
+    try{
+      const receipt=await rpc('check_order',{id}).catch(error=>{
+        // The desktop bridge serializes RelayError's HTTP status into its message.
+        if(error.status!==429&&!/\b429\b|RATE_LIMITED/.test(error.message))throw error;
+        if(current===session){
+          retryAt=Date.now()+30000;
+          waiting.textContent=paused;
+        }
+        return null;
+      });
+      if(current!==session||pending!==watch)return '';
+      if(!receipt)return paused;
+      if(receipt.paid===true)return await confirmPayment(id,receipt);
+      if(watch)waiting.textContent='等待到账 · 暂未检测到付款，可稍后再核验';
+      if(!automatic){
+        await Promise.all([refreshWallet(),loadOrders()]);
+        if(pending&&pending!==watch&&!success.hidden)return paidNotice;
+      }
+      return '暂未检测到支付到账，请稍后再试。';
+    }finally{checking=false;}
+  }
+  async function showOrder(item,product){
+    if(watch&&watch.id===item.order_id){
+      await rpc('open_payment',{url:payURL});
+      return;
+    }
+    closeOrder();
+    success.hidden=enableAI.hidden=true;
+    order=item.order_id;
+    if(!order)throw Error('订单缺少单号，请刷新订单。');
+    $('relayQR').hidden=true;
+    $('relayQR').removeAttribute('src');
+    $('relayOrderInfo').textContent=orderLabel(item);
+    $('relayOrder').hidden=false;
+    $('relayPay').hidden=true;
+    checkButton.hidden=item.channel!=='afdian'||!pendingStages.includes(orderStage(item));
+    if(!checkButton.hidden){
+      waiting.hidden=false;
+      waiting.textContent='等待到账 · 将在 2 分钟内自动核验';
+      watch={id:order,started:Date.now(),mode:connectionMode,activate:true,total:creditTotal(item)??(product&&creditTotal(product))};
+      scheduleCheck(watch);
+    }
+    $('relayProof').hidden=item.channel!=='manual';
+    $('relayOrder').scrollIntoView({block:'nearest'});
+    if(item.channel==='epay'||item.channel==='afdian'){
+      payURL=item.pay_url;
+      if(!payURL)throw Error('订单未返回'+paymentNames[item.channel]+'链接，请刷新订单。');
+      $('relayPay').textContent=item.channel==='afdian'?'重新打开付款页 ↗':'打开支付页 ↗';
+      $('relayPay').hidden=false;
+      await rpc('open_payment',{url:payURL});
+      return;
+    }
+    $('relayProofRef').value=$('relayProofNote').value='';
+    const payment={...channels,...item};
+    $('relayPayNote').textContent=[payment.manual_pay_title,payment.manual_pay_note].filter(Boolean).join(' · ');
+    const qr=payment.manual_pay_qr_url;
+    if(!qr)return;
+    if(new URL(qr,state.base_url).origin!==new URL(state.base_url).origin){
+      payURL=qr;
+      $('relayPay').textContent='浏览器查看收款码 ↗';
+      $('relayPay').hidden=false;
+    }else{
+      $('relayQR').src=await rpc('payment_qr',{url:qr});
+      $('relayQR').hidden=false;
+    }
+  }
+  async function loadKeys(){
+    keys=(await rpc('keys')).items;
+    const list=$('relayKeys');
+    list.textContent=keys.length?'':'暂无密钥';
+    keys.forEach((key,index)=>{
+      const row=document.createElement('div'),label=document.createElement('span'),button=document.createElement('button');
+      row.className='relay-row';
+      label.textContent=[key.name,key.prefix,'用量 '+(key.credit_used??'—')+' / '+(key.credit_limit||'不限')].filter(Boolean).join(' · ');
+      button.disabled=key.status==='REVOKED';
+      button.textContent=button.disabled?'已吊销':'吊销';
+      button.dataset.relay='revoke_key';
+      button.dataset.index=index;
+      row.append(label,button);list.append(row);
+    });
+  }
+  async function changeMode(action,data){
+    if(action==='logout'||(action==='set_base_url'&&data.base_url!==state.base_url))closeOrder();
+    const next=await rpc(action,data);
+    if(action==='set_base_url'&&state.base_url===next.base_url){
+      server.value=next.base_url;
+      $('relayMember').hidden=!next.logged_in;
+      $('relayAuth').hidden=next.logged_in;
+      return '已使用此服务器地址';
+    }
+    if(action==='third_party'&&watch){
+      watch.activate=false;
+      $('relayThirdKey').value='';
+    }else resetPrivateFields();
+    if(next.initial_password){
+      $('relayInitialPassword').value=next.initial_password;
+      $('relaySecret').hidden=false;
+    }
+    if(action==='register'&&!next.logged_in){
+      selectChannel('shang_relay');
+      registerMode(false);
+      $('relayUser').value=data.username;
+      $('relayBaseURL').value=data.base_url;
+      return '已注册，请登录。';
+    }
+    const previous=state.mode;
+    showState(next);
+    if(['login','register','logout','set_base_url'].includes(action))shangAILogin(next.logged_in);
+    const disconnected=action==='logout'||action==='set_base_url';
+    const message=action==='logout'?'已退出尚中转站':'已切换服务器，请登录此站点';
+    if(disconnected){
+      selectChannel('shang_relay');
+      if(previous===next.mode)return message;
+    }
+    clearTimeout(costTimer);++costSerial;
+    scheduledCost=displayedCost=accountInfo=null;
+    $('accountBtn').classList.remove('connected');
+    $('accountLabel').textContent=relayLabels[next.mode]+' · 未连接';
+    $('accountBtn').title=$('accountLabel').textContent;
+    renderCost({known:false});
+    if(disconnected)return message;
+    await refreshBalance();
+    if(action==='third_party'&&accountInfo.balance_unknown)return '已保存 · 中转未提供订阅信息，生图时由中转验证密钥和余额。';
+    return '已连接 · '+relayLabels[next.mode];
+  }
+  async function perform(action,button){
+    const base_url=value('relayBaseURL'),pool_mode=pool;
+    switch(action){
+      case 'state':{
+        showState(await rpc('state'));
+        const guide=state.mode==='official'&&!state.has_official_token;
+        if(guide)selectChannel('shang_relay');
+        if(state.logged_in&&(state.mode==='shang_relay'||openRecharge||guide))await refreshWallet();
+        return '';
+      }
+      case 'set_base_url':
+        return changeMode(action,{base_url});
+      case 'official':
+        await connect(true);
+        return '已连接';
+      case 'third_party':
+        return changeMode(action,{url:value('relayThirdURL'),api_key:value('relayThirdKey')});
+      case 'otp':
+        if(!$('relayEmail').checkValidity()||!value('relayEmail'))throw Error('请输入 QQ 或 Gmail 邮箱地址');
+        await rpc(action,{base_url,email:value('relayEmail')});
+        return '验证码已发送，请查看邮箱。';
+      case 'login':
+      case 'register':{
+        const data={base_url,pool_mode,username:value('relayUser'),password:$('relayPassword').value};
+        if(!data.username||!data.password)throw Error('请输入用户名和密码');
+        if(action==='register'){
+          if(data.password.length<12)throw Error('注册密码至少 12 个字符');
+          data.email=value('relayEmail');data.otp_code=value('relayOtp');
+          if(!data.email||!/^\d{6}$/.test(data.otp_code))throw Error('请填写邮箱和 6 位验证码');
+        }
+        return changeMode(action,data);
+      }
+      case 'shang_relay':
+        return changeMode(action,{base_url,pool_mode});
+      case 'logout':
+        return changeMode(action,{});
+      case 'balance':
+        await refreshWallet();
+        return '余额已刷新';
+      case 'enable_ai':{
+        const current=session;
+        if(!await canOfferAI(await refreshWallet())||current!==session){
+          enableAI.hidden=true;
+          return '写词设置或可用本金已变化，保留现有设置。';
+        }
+        const selected=await api.set_shang_hosted_ai(true);
+        if(current!==session)return '';
+        shangAI.selected=selected;
+        enableAI.hidden=true;
+        await refreshShangAI();
+        return '已启用内置 DeepSeek 写词';
+      }
+      case 'products':
+        await loadProducts();
+        return '';
+      case 'open_pricing':
+        await rpc(action);
+        return '已在浏览器中打开计费说明';
+      case 'open_gallery':
+        await rpc(action);
+        return '已在浏览器中打开尚画风图鉴';
+      case 'check_order':
+        return refreshOrders(button.dataset.id||order);
+      case 'orders':
+        return refreshOrders(watch?.id);
+      case 'recharge':
+        await Promise.all([loadProducts(),loadOrders()]);
+        return '';
+      case 'order':{
+        const channel=button.dataset.channelType,sku=value('relayProducts');
+        if(!sku)throw Error('请先选择充值套餐');
+        const item=await rpc(action,{sku,channel});
+        if(item.paid===true){
+          closeOrder();
+          return confirmPayment(item.order_id,{...products[productSelect.selectedIndex],...item});
+        }
+        await showOrder(item,products[productSelect.selectedIndex]);
+        await loadOrders();
+        if(!success.hidden)return paidNotice;
+        if(channel==='afdian')return '已打开爱发电 · 等待到账，可随时手动核验。';
+        return channel==='manual'?'已创建订单，请扫码付款并提交凭证。':'已打开'+paymentNames[channel]+'，付款后请刷新订单。';
+      }
+      case 'view_order':{
+        await showOrder(orders[button.dataset.index]);
+        renderOrders();
+        return '';
+      }
+      case 'open_payment':
+        await rpc(action,{url:payURL});
+        return '已在浏览器中打开';
+      case 'proof':{
+        const proof_ref=value('relayProofRef'),proof_note=value('relayProofNote');
+        if(!proof_ref&&!proof_note)throw Error('请填写交易单号或付款凭证');
+        await rpc(action,{id:order,proof_ref,proof_note});
+        closeOrder();
+        await loadOrders();
+        return '已提交付款凭证，审核通过后到账。';
+      }
+      case 'redeem':
+        if(!value('relayCDK'))throw Error('请填写 CDK');
+        await rpc(action,{code:value('relayCDK')});
+        $('relayCDK').value='';
+        await refreshWallet();
+        return '兑换成功，积分已到账。';
+      case 'keys':
+        await loadKeys();
+        return '';
+      case 'create_key':{
+        const name=value('relayKeyName'),credit_limit=$('relayKeyLimit').valueAsNumber;
+        if(!name||!Number.isSafeInteger(credit_limit)||credit_limit<0)throw Error('请填写名称与非负整数积分上限');
+        if(!credit_limit&&!window.confirm(DeskI18n.translate('此密钥将不限制积分用量。确认创建？')))return '';
+        const {key:secret}=await rpc(action,{name,credit_limit});
+        if(typeof secret!=='string'||!secret.startsWith(['sk','shang',''].join('-')))throw Error('未收到有效的 API Key，请刷新密钥列表。');
+        $('relayNewKey').value=secret;
+        $('relayCreated').hidden=false;
+        dialog.focus();
+        copyText(secret);
+        await loadKeys();
+        return 'API Key 已复制，关闭窗口后不再显示。';
+      }
+      case 'revoke_key':{
+        const key=keys[button.dataset.index];
+        if(!window.confirm(DeskI18n.translate('吊销「'+key.name+'」后，使用此密钥的应用将无法继续调用。确认吊销？')))return '';
+        await rpc(action,{id:key.id});
+        $('relayNewKey').value='';
+        $('relayCreated').hidden=true;
+        await loadKeys();
+        return '已吊销密钥';
+      }
+      case 'sync':{
+        const result=await rpc(action);
+        const preview=$('artistPreviewPanel');
+        if(!preview.hidden&&preview.dataset.id?.startsWith('cloud:'))closeArtistPreview();
+        await loadArtistStyles(false);
+        return result.message;
+      }
+      case 'resume':{
+        try{return await resumeRelayResult(button.dataset.key);}
+        finally{showClaims(await rpc('state'));}
+      }
+      case 'check_update':
+      case 'apply_update':
+      case 'rollback_to_builtin':{
+        if(action==='rollback_to_builtin'&&!window.confirm(DeskI18n.translate('确认回退到此版本自带的界面？')))return '';
+        const result=await rpc(action);
+        actionButton('apply_update').hidden=!result.available;
+        return result.message+(result.applied||action==='rollback_to_builtin'?' · 请重启工作台':'');
+      }
+    }
+  }
+  async function run(action,button){
+    if(controls.disabled)return;
+    controls.disabled=true;
+    const close=dialog.querySelector('.close');
+    close.disabled=['register','order','create_key'].includes(action);
+    notice('处理中…');
+    try{
+      notice(await perform(action,button));
+    }catch(error){
+      notice(error.message,true);
+    }finally{
+      controls.disabled=false;
+      close.disabled=false;
+      if(action==='state'&&state?.mode==='official'&&state.has_official_token)$('token').focus();
+    }
+  }
+  controls.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button)return;
+    if(button.dataset.channel){
+      if(watch&&button.dataset.channel!=='shang_relay')watch.activate=false;
+      selectChannel(button.dataset.channel);
+      if(button.dataset.channel==='shang_relay'&&state?.logged_in&&state.mode!=='shang_relay')void run('balance');
+    }else if(button.dataset.productIndex!==undefined){
+      productSelect.selectedIndex=Number(button.dataset.productIndex);
+      updatePaymentButtons();
+    }else if(button.dataset.pool)selectPool(button.dataset.pool);
+    else if(button.id==='relaySwitchAuth')registerMode($('relaySignup').hidden);
+    else if(button.dataset.copy){
+      copyText($(button.dataset.copy).value);
+      notice('已复制');
+    }else if(button.dataset.relay)void run(button.dataset.relay,button);
+  });
+  $('connectBtn').onclick=()=>run('official');
+  $('relayPassword').onkeydown=event=>{
+    if(event.key==='Enter'&&!event.isComposing)$('relayAuthenticate').click();
+  };
+  $('relayRecharge').ontoggle=()=>{if($('relayRecharge').open)void run('recharge');};
+  $('relayAccess').ontoggle=()=>{if($('relayAccess').open)void run('keys');};
+  dialog.addEventListener('cancel',event=>{
+    if(dialog.querySelector('.close').disabled)event.preventDefault();
+  });
+  dialog.addEventListener('close',()=>{
+    clearInterval(walletTimer);
+    resetPrivateFields();
+  });
+  dialog.addEventListener('toggle',event=>{
+    if(event.newState!=='open')return;
+    void run('state').then(()=>{
+      if(!openRecharge)return;
+      openRecharge=false;
+      if(!dialog.open||!state?.logged_in)return;
+      selectChannel('shang_relay');
+      $('relayRecharge').open=true;
+      $('relayRecharge').scrollIntoView({block:'nearest'});
+    });
+    walletTimer=setInterval(async()=>{
+      if(controls.disabled||checking||Date.now()<retryAt||$('relayShang').hidden||$('relayWallet').hidden||document.hidden)return;
+      const current=state;
+      try{
+        const active=state.mode==='shang_relay';
+        const account=await (active?api.account():rpc('wallet'));
+        if(dialog.open&&state===current&&!controls.disabled){
+          if(active){setAccount(account);scheduleCost();}
+          else showRelayWallet(account);
+        }
+      }catch(error){
+        if(dialog.open&&state===current&&!controls.disabled)notice(error.message,true);
+      }
+    },30000);
+  });
 }
 
 function bindV2EditorFocus() {
@@ -3271,7 +4265,7 @@ function bind() {
   $('swapSize').onclick=swapSize;
   $('advancedDialog').addEventListener('close',renderSize);
   for (const id of ['width','height']) $(id).addEventListener('input',previewAdvancedCost);
-  $('refreshBalance').onclick=refreshBalance;
+  $('refreshBalance').onclick=async()=>{await refreshBalance();toast('余额已刷新');};
   $('freePreset').onclick=useFreePreset;
   $('stepCostBtn').onclick=showStepCosts;
   $('stepCosts').onclick=e=>{const b=e.target.closest('[data-steps]');if(b){draft.steps=Number(b.dataset.steps);$('stepCostDialog').close();renderDraft();persist();}};
@@ -3341,12 +4335,20 @@ function bind() {
     const name=JSON.parse($('archiveFolder').value);
     archiveFolder=name;renderDraftContext();const write=()=>api.set_archive_folder(name);archiveFolderSave=archiveFolderSave.then(write,write);await archiveFolderSave;
   };
-  $('accountBtn').onclick=()=>{$('accountDialog').showModal();$('token').focus();};
-  $('connectBtn').onclick=connect;$('tokenPage').onclick=()=>api.token_page();
+  $('accountBtn').onclick=()=>$('accountDialog').showModal();
+  $('connectBtn').onclick=async()=>{await connect();$('accountDialog').close();};
+  $('tokenPage').onclick=()=>api.token_page();
+  bindRelayAccount();
   $('generateBtn').onclick=()=>generate();$('quickRegenBtn').onclick=()=>generate(1);
   $('stopBtn').onclick=()=>stopGenerationJobs(false);$('stopBtn').textContent='取消等待';
   $('stopBtn').title='取消普通生图等待；连续出图和小说生图请在各自面板中停止';
   $('failedGenerationJobs').onclick=e=>{
+    const claim=e.target.closest('[data-claim-generation]');
+    if(claim){
+      const task=failedGenerationJobs.get(Number(claim.dataset.claimGeneration));
+      if(!task.inFlight)void resumeRelayResult(task.relayKey).then(message=>toast(message),error=>toast(error.message,true));
+      return;
+    }
     const retry=e.target.closest('[data-retry-generation]'),dismiss=e.target.closest('[data-dismiss-generation]');
     if(retry)openGenerationRetry(Number(retry.dataset.retryGeneration));
     if(dismiss){failedGenerationJobs.delete(Number(dismiss.dataset.dismissGeneration));renderFailedGenerationJobs();}
@@ -3841,6 +4843,9 @@ function refreshAdvancedPromptUI() {
 
 window.addEventListener('pywebviewready',async()=>{
   api=galleryCacheAPI(window.pywebview.api);
+  const ota=new URLSearchParams(location.search).get('ota');
+  const otaBoot=ota!==null&&!document.body.classList.contains('remote-web-client');
+  if(otaBoot)await api.ota_started(Number(ota));
   bindV2InputComposition();
   bindChatDraftInput();
   const remote=document.body.classList.contains('remote-web-client');
@@ -3894,7 +4899,8 @@ window.addEventListener('pywebviewready',async()=>{
 
   galleryLoadedView=JSON.stringify(galleryView());
   $('model').innerHTML=Object.entries(initial.models).map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
-  if(initial.connected)$('accountLabel').textContent='连接中…';
+  connectionMode=initial.connection_mode||'official';
+  if(initial.connected)$('accountLabel').textContent=relayLabels[connectionMode]+' · 连接中…';
   renderDraft();renderSendFilter();renderPresets();renderFolders();renderGallery();bind();
   const safeInit=async(label,fn)=>{
     try{return await fn();}
@@ -3959,6 +4965,7 @@ window.addEventListener('pywebviewready',async()=>{
       return;
     }
     await bindChatGPT();
+    bindShangAI(initial);
     if(document.body.classList.contains('remote-web-client')){
       const files=$('mobileAttachmentPicker');
       $('aiAttach').onclick=$('conciseAttach').onclick=()=>files.click();
@@ -3978,4 +4985,5 @@ window.addEventListener('pywebviewready',async()=>{
   await safeInit('AI 工作区',startAssistant);
   await Promise.all(bgInits);
   window.__deskInitDone=true;
+  if(otaBoot)await api.ota_ready(Number(ota));
 });

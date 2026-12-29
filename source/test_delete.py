@@ -296,6 +296,33 @@ class DeleteTests(unittest.TestCase):
         self.assertEqual(set(image['character_names']), {'Alice', 'Bob'})
         self.assertEqual(len(image['character_names']), 2)
 
+    def test_failed_directory_restore_keeps_exfat_staging_and_database_row(self):
+        import sqlite3
+
+        class BadCommit(sqlite3.Connection):
+            def __exit__(conn, *args):
+                conn.rollback()
+                raise sqlite3.OperationalError('commit failed')
+
+        mkdir, connect = Path.mkdir, sqlite3.connect
+        folder = self.paths['image.png'].parent
+
+        def deny_folder(path, *args, **kwargs):
+            if path == folder:
+                raise PermissionError('folder locked')
+            return mkdir(path, *args, **kwargs)
+
+        with (patch('app.os.link', side_effect=OSError('no hard links')),
+              patch('app.sqlite3.connect', lambda db: connect(db, factory=BadCommit)),
+              patch.object(Path, 'mkdir', deny_folder),
+              self.assertRaisesRegex(RuntimeError, '未恢复.*folder locked') as error):
+            self.api.delete_images([self.iid], True)
+        staging, = self.root.glob('.delete-*')
+        self.assertIn(str(staging), str(error.exception))
+        self.assertIn(str(self.paths['image.png']), str(error.exception))
+        self.assertIn(self.bytes['image.png'], [p.read_bytes() for p in staging.iterdir()])
+        self.assertEqual(self.api._store.run('SELECT id FROM images')[0]['id'], self.iid)
+
     def test_exfat_hardlink_unsupported_falls_back_to_rename_staging_and_rollback(self):
         import errno
         self.api.create_folder('exfat-cleanup-dir')

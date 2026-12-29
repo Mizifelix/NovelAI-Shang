@@ -546,7 +546,7 @@ REFERENCE_CHECKS = r"""
     const left=$('conciseUseCurrentImageToggle'),source=$('chatUseCurrentImage');
     const first=selector=>list.querySelector(selector);
     const recent=$('preciseReferenceRecent'),loads=[],writes=[],uploads=[];
-    let memory=[],costs=0;
+    let memory=[],costs=0,appended;
     draft=ensurePromptCores({positive:'garden',negative:'',characters:[],model:'nai-diffusion-5-full',precise_references:[]});
     selected={id:'a',title:'湖畔',folder:'',image:thumb};
     api={
@@ -556,6 +556,7 @@ REFERENCE_CHECKS = r"""
       precise_reference_from_bytes:async(name,data)=>{uploads.push([name,data]);return ref(name.split('.')[0]);},
       append_precise_references:async(target,added)=>{
         writes.push([target,added]);
+        appended.resolve();
         const items=new Map(clone(preciseReferences()).map(r=>[r.id,r]));
         for(const r of added){
           if(!items.has(r.id))items.set(r.id,r);
@@ -602,11 +603,14 @@ REFERENCE_CHECKS = r"""
     selected.missing=true;syncPreciseReferenceSource();ok(left.disabled,'unavailable current image');selected.missing=false;
     syncPreciseReferenceSource();
     const drop=async(node,dt,source=null)=>{
+      // A virtual-time polling loop can outrun FileReader under concurrent viewports.
+      appended=Promise.withResolvers();
       const n=writes.length;
       ok(!transfer(node,'dragover',dt)&&node.classList.contains('is-dragover'),'highlight copy');
       ok(!transfer(node,'drop',dt)&&!node.classList.contains('is-dragover'),'consume drop');
       if(source)transfer(source,'dragend',dt);
-      await until(()=>writes.length===n+1,'one append');await tick();
+      await appended.promise;await tick();
+      ok(writes.length===n+1,'one append');
     };
     const drag=node=>{const dt=new DataTransfer();ok(transfer(node,'dragstart',dt),'drag starts');return dt;};
     await drop(quick,drag($('mainImage')),$('mainImage'));
@@ -623,8 +627,10 @@ REFERENCE_CHECKS = r"""
     await drop(zone,files('d.png','e.png'));
     ok(ids()==='a,b,c,d,e'&&uploads.length===2&&uploads.every(x=>x[1]==='ZGF0YQ=='),'two files as raw base64');
     ok($('draftTitle').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:files('ignore.png')})),'text field keeps paste');
+    appended=Promise.withResolvers();
     quick.focus();ok(!paste(),'paste captured');
-    await until(()=>ids()==='a,b,c,d,e,p','image pasted only outside fields');
+    await appended.promise;await tick();
+    ok(ids()==='a,b,c,d,e,p','image pasted only outside fields');
     $('artistQuickBtn').click();
     const artist=$('artistList').querySelector('.artist-card');
     await drop(quick,drag(artist),artist);
@@ -1200,7 +1206,7 @@ def rendered_html():
             with urllib.request.urlopen(captured['url']) as resp:
                 captured['body'] = resp.read().decode('utf-8')
     fake_webview = SimpleNamespace(create_window=create_window, start=start)
-    with patch.dict(sys.modules, webview=fake_webview), patch.object(app, 'Api', return_value=SimpleNamespace(_store={})), patch.object(sys, 'argv', ['app.py']):
+    with patch.dict(sys.modules, webview=fake_webview), patch.object(app, 'Api', return_value=SimpleNamespace(_store={}, _ota=None)), patch.object(sys, 'argv', ['app.py']):
         app.main()
     return captured['body']
 
@@ -1412,7 +1418,10 @@ class GalleryUITests(unittest.TestCase):
                 print('DOM: chat dock', theme, data)
                 self.assertIsNone(data.get('error'), data)
                 self.assertEqual((data['width'], data['height'], data['errors'], data['overflow']), (width, 746, [], 0))
-                self.check_stage2_dom(themed,gallery_checks,page,cmd,theme,width)
+                # Keep the studio session independent of the dock's Web Storage and profile lock.
+                stage_cmd=[('--user-data-dir='+str(root/f'stage-{theme}-{width}')) if arg.startswith('--user-data-dir=')
+                           else arg for arg in cmd]
+                self.check_stage2_dom(themed,gallery_checks,page,stage_cmd,theme,width)
                 self.check_reference_dom(themed,page,cmd,theme,width)
                 for height in (720, 900):
                     sized = [f'--window-size={width+frame_width},{height+frame_height}' if arg.startswith('--window-size=') else arg for arg in cmd]
@@ -1476,7 +1485,7 @@ class GalleryUITests(unittest.TestCase):
                     urllib.request.urlopen(url + path)
                 self.assertEqual(missing.exception.code, 404)
         fake_webview = SimpleNamespace(create_window=create_window, start=start)
-        with patch.dict(sys.modules, webview=fake_webview), patch.object(app, 'Api', return_value=SimpleNamespace(_store={})), patch.object(sys, 'argv', ['app.py']):
+        with patch.dict(sys.modules, webview=fake_webview), patch.object(app, 'Api', return_value=SimpleNamespace(_store={}, _ota=None)), patch.object(sys, 'argv', ['app.py']):
             app.main()
         self.assertEqual(captured['served'], app.render_ui_html())
         with self.assertRaises(Exception):

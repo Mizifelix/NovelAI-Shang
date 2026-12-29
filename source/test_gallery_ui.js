@@ -4966,6 +4966,8 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
 
     // Retrying a failed task retains the original local snapshot, even while C is active.
     await activateGalleryImage(lineageSource);workspaceSendFilters.set('image:'+lineageSource,clone(sourceRules));
+    // This is a separate submission, not a double-click of the previous quick generation.
+    await new Promise(resolve=>setTimeout(resolve,701));
     api.generate=async()=>{throw new Error('fixture generation failure');};
     let rejected=false;try{await generate(1);}catch(error){rejected=error.message.includes('fixture generation failure');}
     const failedTask=[...failedGenerationJobs.values()].at(-1);
@@ -7187,7 +7189,30 @@ async function testMangaWorkflow(ok,tick){
     Object.assign(scene,{image_id:'first-shot',images:['first-shot'],status:'ready'});
     await $('mangaCanvasView').onclick();await mangaProjectWrite;
     ok($('mangaStudioDialog').open&&page.slots[0].sceneId===scene.id,'canvas imports only illustrated shots with stable scene ids');
-    const size=$('mangaSize').textContent.split(' · ')[0];
+    const mode=id=>document.querySelector('input[name=mangaResolutionMode][value="'+id+'"]');
+    const resolution=()=>$('mangaSize').textContent.match(/\d+×\d+/)[0];
+    ok(mode('auto').checked&&$('mangaSaver').checked&&page.consistency.resolution.mode==='auto','new book uses economy mode');
+    $('mangaSaver').click();
+    const hd=resolution().split('×').map(Number);
+    ok(mode('hd').checked&&hd[0]*hd[1]>1048576&&hd[0]*hd[1]<=1638400,'HD follows the active panel');
+    mode('preset').click();
+    const presetsPx=[...$('mangaResPreset').options].map(o=>o.value);
+    ok(presetsPx.join()==='832x1216,1216x832,1024x1024,1024x1536,1536x1024,1920x1088','six standard manga presets');
+    for(const preset of presetsPx){
+      mangaInput('mangaResPreset',preset,'change');
+      ok(resolution()===preset.replace('x','×'),'locked manga resolution '+preset);
+    }
+    mode('custom').click();
+    mangaInput('mangaResWidth',32,'change');mangaInput('mangaResHeight',2200,'change');
+    ok(resolution()==='64×2048','custom dimensions clamp to the grid bounds');
+    mangaInput('mangaResWidth',889,'change');mangaInput('mangaResHeight',1272,'change');
+    $('mangaResSwap').click();await mangaProjectWrite;await tick();
+    const custom=page.consistency.resolution;
+    ok(custom.mode==='custom'&&custom.width===1280&&custom.height===896&&resolution()==='1280×896','swapped dimensions persist with the book');
+    ok($('mangaResolutionStatus').textContent===$('mangaSize').textContent&&$('mangaQuote').textContent.includes('1280×896 · 0 点'),
+      'selected panel and quote show matching dimensions and price');
+    $('mangaSaver').click();await mangaProjectWrite;
+    const size=resolution();
     await $('mangaEditFrame').onclick();await mangaProjectWrite;await tick();
     ok(!$('mangaStudioDialog').open&&workflow.active===scene.id&&!generated.length&&draft.model.startsWith('nai-diffusion-5-')&&
       draft.width+'×'+draft.height===size&&draft.width*draft.height<=1048576&&draft.steps===28&&
@@ -7245,7 +7270,7 @@ async function testMangaWorkflow(ok,tick){
     $('mangaCastBible').open=false;
     await flush();
   }finally{
-    closeLiveMangaBoard();
+    await closeLiveMangaBoard();
     ({api,draft,workflow,workflowActive,workflowList,workflowCharacter,workflowPreviews,restoreWorkflowAI,selected,accountInfo}=before);
     $('accountBtn').classList.toggle('connected',before.connected);$('accountLabel').textContent=before.label;
     document.body.classList.toggle('workflow-on',workflowActive);
@@ -7365,6 +7390,14 @@ async function testMangaStudio(ok,tick){
     await openTheater();const originalOrder=theater.visible.slice(0,4).map(row=>row.title);await $('theaterMangaBtn').onclick();
     ok(dialog.open&&!dialog.matches(':modal')&&fit(board)&&fit(dialog)&&!$('mangaSave').disabled,'live dock instead of modal');
     ok([...list.children].map(row=>row.title).join()===originalOrder.join(),'first four gallery shots in order '+originalOrder+' vs '+[...list.children].map(row=>row.title));
+    const originalQuote=api.quote_manga_cost;
+    api.quote_manga_cost=async params=>({per_image:15+70*params.precise_references.length,balance:1000});
+    document.querySelector('[name=mangaReferenceType][value=style]').click();
+    await tick();
+    ok($('mangaQuote').textContent.includes('85 点')&&$('mangaQuote').textContent.includes('全页 340 点'),
+      'manga preview includes the channel reference rate per panel and across the page');
+    api.quote_manga_cost=originalQuote;
+    document.querySelector('[name=mangaReferenceType][value=off]').click();await tick();
     const templates=[...$('mangaTemplateGrid').children],palette=[...$('mangaBubbleTools').querySelectorAll('[data-bubble-kind]')];
     ok(templates.length===42&&new Set(templates.map(b=>b.dataset.template)).size===42,'42 distinct layouts');
     ok($('mangaTemplateTabs').childElementCount===6&&$('mangaPageRail').checkVisibility(),'layout categories and visible page rail');
@@ -7436,11 +7469,11 @@ async function testMangaStudio(ok,tick){
     const png=new Image();
     await new Promise((resolve,reject)=>{png.onload=resolve;png.onerror=reject;png.src=saved[0].data;});
     ok([png.naturalWidth,png.naturalHeight].join()===size.join()&&differs(pixels(canvas),pixels(png)),'PNG includes vector text at page size');
-    closeLiveMangaBoard();await mangaProjectWrite;
+    await closeLiveMangaBoard();await mangaProjectWrite;
     await openMangaStudio(undefined,state.stageKey);
     ok(dialog.querySelectorAll('.manga-bubble').length===11,'reopen restores all 11 layers');
   }finally{
-    closeLiveMangaBoard();await mangaProjectWrite;
+    await closeLiveMangaBoard();await mangaProjectWrite;
     if($('galleryTheaterDialog').open)$('galleryTheaterDialog').close();
     ({api,images,selected,folders,batchSelecting,batchSelection,refreshImages}=before);
     $('imageSearch').value=before.query;syncGalleryChecks();
@@ -7460,6 +7493,13 @@ async function testStageManga(ok,tick){
     await toggle.onclick();await mangaProjectWrite;
     ok(board.dataset.mode==='single'&&dialog.open&&!all().length,'start original without sample balloons');
     ok($('mangaCanvas').width/$('mangaCanvas').height===4/3,'source ratio');
+    document.querySelector('input[name=mangaResolutionMode][value=preset]').click();
+    mangaInput('mangaResPreset','1024x1024','change');
+    $('mangaMatchResolution').click();await mangaProjectWrite;
+    ok(active().paperAspect===1&&$('mangaCanvas').width===$('mangaCanvas').height,'fit frame to the selected square preset');
+    await undo();
+    ok($('mangaCanvas').width/$('mangaCanvas').height===4/3,'undo resolution fit without changing the source');
+    $('mangaSaver').click();await mangaProjectWrite;
     ok(active().slots[0].id===selected.id&&active().canvasSource.id===selected.id,'per-image project');
     ok(active().cast.roles[0].outfit_tags==='red coat','source outfit retained');
     ok($('mangaQuickFit').value==='cover','default cover');
@@ -7552,13 +7592,13 @@ async function testStageManga(ok,tick){
     };
     const pending=$('mangaAI').onclick();
     ok(mangaBgJobs.size===1&&!$('mangaStop').hidden,'background job starts');
-    closeLiveMangaBoard();
+    await closeLiveMangaBoard();
     selected=await getImage('comic-1');await toggle.onclick();
     ok(!all().length&&board.dataset.sourceImage==='comic-1','new image gets a clean board');
     finish({bubbles:ai});await pending;await mangaProjectWrite;
     ok(!mangaBgJobs.size&&!all().length,'late dialogue never leaks to the current image');
     ok(active().bubbles.length===1&&active().bubbles[0].text==='Hello!','late result saved to original image');
-    closeLiveMangaBoard();selected=await getImage('comic-0');
+    await closeLiveMangaBoard();selected=await getImage('comic-0');
     await toggle.onclick();
     ok(all().length===1&&all()[0].querySelector('svg').textContent==='Hello!','reopen background result');
     await $('mangaSave').onclick();
@@ -7580,12 +7620,12 @@ async function testStageManga(ok,tick){
     ok($('mangaFocusCell').ariaPressed==='false','restore full page');
     $('mangaClear').click();await mangaProjectWrite;
     ok(!active().canvasSource&&!active().slots[0].id,'remove old source');
-    closeLiveMangaBoard();selected=await getImage('comic-2');await toggle.onclick();
+    await closeLiveMangaBoard();selected=await getImage('comic-2');await toggle.onclick();
     $('mangaClear').click();await mangaProjectWrite;
     const cleared=store.get('stage:comic-2');
     ok(!cleared.canvasSource&&!cleared.slots[0].id&&cleared.cast.roles.length===0,'discard automatically imported cast');
   }finally{
-    closeLiveMangaBoard();await mangaProjectWrite;
+    await closeLiveMangaBoard();await mangaProjectWrite;
     invalidateGalleryImages();({api,images,selected,refreshImages}=before);
   }
 }
@@ -8540,17 +8580,12 @@ async function testRemoteScreens(){
       const matrix=width===390||((width===1080||width===1440)&&height===900);
       const reports=[];
       for(const theme of matrix?['light','dark']:['light']){
-        if(theme==='dark'){
-          for(const file of ['theme-light.css','light-tune.css']){
-            const css=fs.readFileSync(path.join(__dirname,'ui',file),'utf8').replaceAll('\r\n','\n');
-            const size=await execute(`(()=>{
-              const sheet=document.querySelector('style'),before=sheet.textContent.length;
-              sheet.textContent=sheet.textContent.replace(${JSON.stringify(css)},'');
-              return before-sheet.textContent.length;
-            })()`);
-            assert.equal(size,css.length);
-          }
-        }
+        // Both palettes use the same CSS variables; exercise the real persisted switch.
+        const palette=await execute(`(async()=>{
+          if(document.documentElement.dataset.theme!=='${theme}')await $('themeToggleBtn').onclick();
+          return [document.documentElement.dataset.theme,getComputedStyle(document.body).backgroundColor];
+        })()`);
+        assert.deepEqual(palette,[theme,theme==='dark'?'rgb(18, 16, 14)':'rgb(247, 244, 238)']);
         for(const language of matrix?['zh-CN','en','ja']:['zh-CN']){
           const report=await execute('('+measureMobileScreen.toString()+')('+JSON.stringify(language)+')');
           reports.push({...report,theme,language});
@@ -8648,9 +8683,23 @@ async function measureMobileScreen(language){
     for(const id of ['stageInpaintCanvas','characterCoordsStage'])ok(getComputedStyle($(id)).touchAction==='none',id);
     for(const id of ['aiQuickSwitcherPopover','galleryTheaterDialog','mangaStudioDialog','imageCompareDialog','sendFilterDialog']){
       const dialog=$(id);
-      dialog.showModal();await settle();measure();
-      ok(dialog.offsetWidth===innerWidth&&dialog.offsetHeight===innerHeight,'full screen '+id);
-      dialog.close();
+      // The manga studio is a non-modal dialog inside the live board, hidden until it opens.
+      if(id==='mangaStudioDialog')await $('topMangaBtn').onclick();
+      else dialog.showModal();
+      await settle();measure();
+      if(id==='mangaStudioDialog'){
+        const board=$('liveMangaBoard'),workspace=document.querySelector('.workspace');
+        ok(dialog.open&&!dialog.matches(':modal')&&board.clientWidth===workspace.clientWidth-8&&board.clientHeight===workspace.clientHeight-8&&
+          dialog.offsetWidth===board.clientWidth&&dialog.offsetHeight===board.clientHeight,
+          'manga studio fills the workspace inside its 4px gutters: '+[dialog.offsetWidth,dialog.offsetHeight,board.clientWidth,board.clientHeight]);
+        ok($('mangaPromptOpen').hidden,'private director instructions stay on desktop');
+        checkButton('mangaClose');
+        await $('mangaClose').onclick();
+        ok(!dialog.open&&board.hidden,'manga close restores the editor');
+      }else{
+        ok(dialog.offsetWidth===innerWidth&&dialog.offsetHeight===innerHeight,'full screen '+id);
+        dialog.close();
+      }
     }
   }else{
     ok(!visible(nav),'navigation hidden');

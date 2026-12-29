@@ -14,6 +14,11 @@ import './prompt-store.test.mjs'
 import './png-strip.test.mjs'
 import './gallery-naming.test.mjs'
 import './gallery-drag.test.mjs'
+import './relay.test.mjs'
+import './ota.test.mjs'
+import './cloud-artists.test.mjs'
+import './relay-ui.test.mjs'
+import './relay-public.test.mjs'
 import { stealthPng } from './meta-import.test.mjs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { withChrome } from './chrome.mjs'
@@ -28,6 +33,9 @@ test('Studio: warm brand, empty canvas, no seed plates and no fixed layers', () 
   assert.match(read('twilight.svg'),/^<svg [^>]*\/>\s*$/)
   assert.doesNotMatch(all,/artist-plates\.svg|<select\b|createElement\(['"]select['"]\)|#(?:F6F6F7|EFEFF2|09090B|121216|1B1B21)/i)
   assert.doesNotMatch(all,/(?<!\d)4[×x]|\bup4\b|priceReview|生成条件已变/i)
+  assert.doesNotMatch(all,/成本缓冲|渠道手续费|不重复扣点|cost buffer|channel fee|no double charge/i)
+  assert.doesNotMatch(all,/\b(?:autoNameOnGenerate|organizeGenerated|autoName|nameMain|namingInput|nameImage|taskDoneName|autoNaming|nameShort)\b/)
+  assert.doesNotMatch(read('i18n.js'),/^  (?:naming|named):/m)
   assert.match(read('index.html'),/name="theme-color" content="#F7F4EE"/)
   assert.match(read('style.css'),/linear-gradient\(115deg, #B9803B, #9A6529\)/)
   assert.match(read('style.css'),/stroke:currentColor; stroke-width:1\.5;/)
@@ -135,6 +143,23 @@ function installMock(png,archive) {
       check(hitHeight >= (compact ? 31.9 : 43.9) && r.width >= width - .1,
         label + ' touch target ' + r.width + ' × ' + hitHeight + ': ' + item.outerHTML.slice(0,100))
     }
+  }
+  function checkComposer() {
+    const box = $('#studioComposer').getBoundingClientRect()
+    const input = $('#studioInput').getBoundingClientRect()
+    const run = $('#run').getBoundingClientRect()
+    check(document.documentElement.scrollWidth <= innerWidth && $('#studio').scrollWidth <= $('#studio').clientWidth,
+      'No horizontal canvas overflow at ' + innerWidth)
+    check(box.top >= $('#preview').getBoundingClientRect().bottom && input.height >= 48 && input.top >= box.top &&
+      input.bottom <= box.bottom && box.bottom <= run.top && run.height > 0 && run.bottom <= innerHeight,
+      'Composer and generation button visible together: ' + [box.top,box.bottom,run.top,run.bottom,innerHeight])
+    for (const el of document.querySelectorAll('#studioComposer,#studioComposer button,#studioInput')) {
+      check(el.scrollWidth <= el.clientWidth && el.offsetWidth > 0,'Composer control fits: ' + el.outerHTML.slice(0,80))
+    }
+    check($('#studioInput').rows === 2 && $('#studioPolarity .active').dataset.value === 'positive' &&
+      $('#studioInput').value === $('#prompt').value && $('#studioInput').placeholder === $('#prompt').placeholder &&
+      $('#preview + #studioComposer + #exportBar') && $('#glance > #seeParams:only-child') &&
+      document.querySelectorAll('#run').length === 1,'One prompt source and one generation button')
   }
   function checkQuickRail() {
     const rail = $('#studioQuickSizes')
@@ -245,7 +270,7 @@ function installMock(png,archive) {
     $(selector).files = list.files
     $(selector).dispatchEvent(new Event('change'))
   }
-  const calls = { save:0, share:0, cancel:0, callbacks:0 }
+  const calls = { save:0, share:0, cancel:0, callbacks:0, llm:0, catalog:[] }
   const out = key => (file,data) => {
     check(file.endsWith('.png') && data === png,'Preserve exact original PNG')
     calls[key]++
@@ -278,6 +303,16 @@ function installMock(png,archive) {
       const reply = result => queueMicrotask(() => window.__shangHttpCallback(id,JSON.stringify({
         status:200, body:typeof result === 'string' ? result : JSON.stringify(result)
       })))
+      if (url === 'https://nai.shangworlds.com/v1/products' || url === 'https://nai.shangworlds.com/v1/pricing') {
+        check(method === 'GET' && !body && Object.keys(headers).every(key => key === 'Accept'),'Public catalog only')
+        const path = new URL(url).pathname
+        calls.catalog.push(path)
+        if (path === '/v1/pricing') return reply({rates:[{name:'V4.5 Full',credits:10},{name:'V5 Full',credits:20}]})
+        return reply({channels:{afdian_enabled:true},items:[1,3,10,30,100].map(n => ({
+          sku:'tier-' + n,name:n === 1 ? 'Starter' : 'Studio ' + n,price_fen:n*100,credits:n*900,
+          bonus_credits:n*100,max_per_user:n === 1 ? 1 : 0
+        }))})
+      }
       if (url.endsWith('/subscription')) return reply({
         tier:3,active:true,usage:{isNegative:false},trainingStepsLeft:{fixedTrainingStepsLeft:120,purchasedTrainingSteps:3}
       })
@@ -292,6 +327,7 @@ function installMock(png,archive) {
         return reply({data:[{id:'studio-test-model'},{id:'gpt-4o-mini'}]})
       }
       if (url.endsWith('/models/gemini-2.5-flash:generateContent')) {
+        calls.llm++
         check(headers['x-goog-api-key'] === 'gemini-demo','Isolated Gemini connection')
         const request = JSON.parse(body)
         calls.gemini = request.generationConfig
@@ -300,19 +336,16 @@ function installMock(png,archive) {
         return reply({candidates:[{content:{parts:[{text}]}}]})
       }
       check(url === 'https://api.openai.com/v1/chat/completions','Unexpected bridge URL')
+      calls.llm++
       const request = JSON.parse(body)
       if (request.messages[1].content === 'Ping') {
         check(request.max_tokens === 64 && headers.authorization === 'Bearer ai-offline','Bounded Key probe')
         calls.probed = true
         return reply({choices:[{message:{content:'OK'}}]})
       }
-      const naming = request.max_tokens === 64
-      if (naming) calls.naming = request.messages[1].content
-      else {
-        calls.system = request.messages[0].content
-        calls.text = request.messages[1].content
-      }
-      const content = naming ? 'Blue Lake' : JSON.stringify({
+      calls.system = request.messages[0].content
+      calls.text = request.messages[1].content
+      const content = JSON.stringify({
         prompt:'coast',negative:'rain',characters:[{prompt:'red scarf',negative:'hood'}]
       })
       reply({choices:[{message:{content}}]})
@@ -322,7 +355,7 @@ function installMock(png,archive) {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  Object.assign(window, { $,click,check,input,until,idle,attach,calls,fit,readIDB,settle,pillAligned,checkRange,checkQuickRail,fitGallery,fitSeries,checkGenerationControls })
+  Object.assign(window, { $,click,check,input,until,idle,attach,calls,fit,readIDB,settle,pillAligned,checkRange,checkComposer,checkQuickRail,fitGallery,fitSeries,checkGenerationControls })
   const previous = location.search === '?case=legacy-v2'
   if (previous) {
     localStorage.currentImageId = ''
@@ -483,7 +516,7 @@ async function setup(lang,theme,first,mode) {
   check(document.body.dataset.page === 'studio' && $('#studio').offsetWidth && !$('#write').offsetWidth &&
     !$('#params').offsetWidth,'Launch on independent portrait canvas')
   await $('#photo').decode()
-  if (first) check($('#prompt').value === 'last','Draft survived reload')
+  if (first) check($('#prompt').value === 'last' && $('#studioInput').value === 'last','Draft survived reload')
   else {
     check(localStorage.currentImageId === sessionStorage.canvasId && $('#photo').naturalHeight === 1216 &&
       $('#cover').hidden && $('#exportBar').offsetHeight,'Reload restores the last framed image')
@@ -501,7 +534,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.152','Android version')
+  check($('.brand').title === brand + ' · 2.0.160','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -517,7 +550,9 @@ async function setup(lang,theme,first,mode) {
     $('#model .active').textContent.includes($('#caption').textContent.split(' · ').at(-1)),'Canvas specification')
   check($('#modelBadge').textContent === $('#model .active').textContent.split(' ')[0],'Model badge')
   const ratio = $('#preview').offsetHeight/innerHeight
-  check(ratio >= .615 && ratio <= .685,'Large portrait canvas: ' + ratio)
+  check(ratio >= .45 && ratio <= .61,'Portrait canvas leaves space for input: ' + ratio)
+  checkComposer()
+  check($('#seePrompt').innerText.trim() === {'zh-CN':'完整编辑',en:'Full editor',ja:'詳細編集'}[lang],'Full editor translation')
   checkQuickRail()
   check($('#run').offsetHeight === 48 && getComputedStyle($('#run')).borderRadius === '12px','Run button')
   click('#chooseBase')
@@ -536,16 +571,16 @@ async function setup(lang,theme,first,mode) {
   check($('#params').offsetWidth && $('#advanced').open && !$('#studio').offsetWidth,'Canvas settings jump')
   click('nav [data-page=studio]')
   click('#seePrompt')
-  check($('#write').offsetWidth && !$('#studio').offsetWidth,'Canvas writing jump')
+  check($('#write').offsetWidth && !$('#studio').offsetWidth && !$('#positive').hidden,'Canvas opens the matching editor')
   await fitSeries()
   click('[data-for=ai]')
   check($('#instruction').offsetHeight >= 100 && $('#badges').children.length===4 && $('#quicktagShortcut').innerText.trim(),
     'Dedicated writing space and four shortcuts')
-  check($('#quick').children.length === 5 && [...$('#quick').children].every(button =>
+  check($('#quick').children.length === 4 && [...$('#quick').children].every(button =>
     getComputedStyle(button).borderWidth === '1px' && getComputedStyle(button).borderRadius === '999px' &&
-    button.offsetHeight === 44 && getComputedStyle(button).whiteSpace === 'nowrap'),'Five compact actions')
+    button.offsetHeight === 44 && getComputedStyle(button).whiteSpace === 'nowrap'),'Four compact actions')
   check(getComputedStyle($('#quick')).overflowX === 'auto' && $('.bar').offsetHeight === 48,'Scroll rail and header')
-  if (lang === 'zh-CN') check($('#quick').scrollWidth <= $('#quick').clientWidth,'Five Chinese shortcuts fit in one row')
+  if (lang === 'zh-CN') check($('#quick').scrollWidth <= $('#quick').clientWidth,'Four Chinese shortcuts fit in one row')
   for (const tab of ['studio','params','palette','gallery','write']) {
     click('nav [data-page=' + tab + ']')
     check(document.body.dataset.page === tab && $('#' + tab).offsetWidth,'Tab ' + tab)
@@ -629,7 +664,8 @@ async function setup(lang,theme,first,mode) {
   click('.chip.artist button')
   act('more')
   tints.push(tint('weight'))
-  check($('#prompt').value.startsWith('1.1::artist:demo::'),'Weight + text sync')
+  check($('#prompt').value.startsWith('1.1::artist:demo::') && $('#studioInput').value === $('#prompt').value,
+    'Weight + text + home sync')
   act('less')
   click('.chip.camera button')
   act('editTag')
@@ -864,6 +900,7 @@ async function generateAndEdit() {
     buttons.every(button => Math.abs(button.getBoundingClientRect().top - buttons[0].getBoundingClientRect().top) < 1),
     'Inline upscale and single-row media controls')
   await fit('image controls')
+  checkComposer()
   check($('#exportBar').offsetWidth && $('#exportBar').scrollWidth <= $('#exportBar').clientWidth &&
     document.querySelectorAll('#exportBar [data-out]').length === 4 && document.querySelectorAll('#exportBar [data-clean]').length === 2,
     'Four visible canvas export actions')
@@ -882,7 +919,8 @@ async function generateAndEdit() {
   click('#backStudio')
   check(document.body.dataset.page === 'studio' && $('#toEdit').offsetWidth,'Exit standalone editing')
   click('#toEdit')
-  check(document.body.dataset.page === 'edit' && $('#photo').src === src,'Edit the current preview directly')
+  check(document.body.dataset.page === 'edit' && $('#photo').src === src && !$('#studioComposer').offsetWidth,
+    'Edit the current preview without the composer')
   click('#changeImage')
   check($('#picker').open && $('#pickReference').hidden && $('#fromGallery').offsetWidth &&
     $('#picker [data-import]').offsetWidth,'Two image sources')
@@ -1028,7 +1066,7 @@ async function afterPaint(payload,mode) {
   check(document.body.dataset.page === 'studio' && calls.last.action === 'generate' && calls.last.input === 'coast' &&
     typeof calls.text === 'string' && !calls.text.includes('data:image'),
     'Inline AI to image')
-  check($('#prompt').value === 'coast' && $('#undesired').value === 'rain' &&
+  check($('#prompt').value === 'coast' && $('#studioInput').value === 'coast' && $('#undesired').value === 'rain' &&
     $('#people input').value === 'red scarf','Apply positive / negative / character')
   check(!$('.chip.muted') && $('#positive .chip').textContent.includes('coast') && $('#negative .chip').textContent.includes('rain') &&
     $('#people .chip').textContent.includes('red scarf'),'AI to all chip editors')
@@ -1075,15 +1113,12 @@ async function afterPaint(payload,mode) {
   check($('#favorite').classList.contains('starred') && $('.tile button.starred'),'Detail favorite')
   click('#favorite')
   await idle()
+  const beforeRename = calls.llm
   click('#rename')
-  await idle()
-  check($('#title').value === 'Blue Lake','AI title')
-  const [hint,image] = calls.naming
-  check(hint.text === 'lake','No quality/negative data')
-  const preview = new Image()
-  preview.src = image.image_url.url
-  await preview.decode()
-  check(preview.src.startsWith('data:image/jpeg;') && Math.max(preview.width,preview.height) === 448,'448 px JPEG')
+  const title = $('#title')
+  check(document.activeElement === title && title.selectionStart === 0 && title.selectionEnd === title.value.length &&
+    title.value === 'test','Rename selects the local title')
+  input('#title','Blue Lake')
   click('#detail [data-out=save]:not([data-clean])')
   await idle()
   click('#detail [data-out=share]:not([data-clean])')
@@ -1092,6 +1127,7 @@ async function afterPaint(payload,mode) {
   input('#group','demo')
   click('#update')
   await idle()
+  check(calls.llm === beforeRename && $('.tile span').textContent === 'Blue Lake','Saved locally with no AI calls')
   click('.tile button:last-child')
   await idle()
   click('#favorites')
@@ -1304,7 +1340,8 @@ async function artistFlow() {
   input('#artistSearch','Daybreak')
   click('.artist-card [data-action=draft]')
   click('#artistReplace')
-  check($('#prompt').value === 'mountain, artist:studio','Replace style, preserve subject')
+  check($('#prompt').value === 'mountain, artist:studio' && $('#studioInput').value === $('#prompt').value,
+    'Replace style, preserve subject and sync the canvas')
   click('#artistBadge')
   input('#artistSearch','')
   click('.artist-card [data-action=mix]')
@@ -1562,6 +1599,57 @@ async function switchModels() {
   return Math.max(...timings).toFixed(2)
 }
 
+test('Chrome: public relay top-ups fit all phone widths and languages without sharing credentials', async () => {
+  await withChrome(async ({evalJS,send,errors,url}) => {
+    const call = fn => evalJS('(' + fn + ')()')
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + installMock + ')("")'})
+    await send('Page.navigate',{url})
+    for (let i=0;i<150 && !await evalJS('document.body?.dataset.ready');i++) await sleep(20)
+    for (const [width,height] of [[360,720],[390,844],[430,932]]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1})
+      await call(async () => {
+        const {t} = await import('./i18n.js')
+        calls.catalog.length = 0
+        click('#settings')
+        await until(() => $('#relayOrderList .relay-product')?.offsetWidth,'Public tiers on settings open')
+        await fit('Public relay ' + innerWidth)
+        check(calls.catalog.sort().join() === '/v1/pricing,/v1/products','One public GET per endpoint')
+        check(!$('#relayUrl').offsetWidth && $('#relayHost').innerText === 'nai.shangworlds.com' &&
+          $('#relayShop').open && $('#relayAccount').hidden && $('#relayRemember').checked,'Compact guest layout')
+        const cards = [...document.querySelectorAll('#relayOrderList > .relay-product')]
+        const [first,second,third] = cards.map(card => card.getBoundingClientRect())
+        check(cards.length === 5 && cards.every(card => card.offsetWidth && !card.disabled) &&
+          first.top === second.top && first.right < second.left && third.top > first.top &&
+          first.bottom <= innerHeight && first.top < $('#relayAuth').getBoundingClientRect().top,
+          'First row immediately visible above login, five clickable tiers in two columns')
+        cards[0].click()
+        check(document.activeElement === $('#relayUser'),'Focus login after choosing a tier')
+        const password = crypto.randomUUID()
+        input('#relayPassword',password)
+        for (const lang of ['zh-CN','en','ja']) {
+          click('#language [lang="' + lang + '"]')
+          await fit('Relay ' + innerWidth + ' ' + lang)
+          const notice = $('#relayPendingTopup').innerText
+          const starter = $('#relayOrderList .relay-product')
+          check($('#relayEdit').innerText === t('relayEdit') && $('#relayPendingTopup').offsetWidth &&
+            t('relaySelected').split('{n}').every(part => notice.includes(part)) && notice.includes('Starter') && notice.includes('¥1.00') &&
+            !/\{\w+\}/.test(notice) && starter.innerText.includes(t('relayPurchaseLimit').replace('{n}',1)) &&
+            starter.innerText.includes(t('relayBonus').replace('{n}',100)) && starter.querySelector('.relay-estimate').offsetWidth,
+            'Localized selection, limit, bonus and estimate')
+          for (const el of document.querySelectorAll('#relayPanel,#relayShop,#relayOrderList,.relay-product,#relayPendingTopup,#relayUtilities')) {
+            check(el.scrollWidth <= el.clientWidth,'Relay overflow: ' + lang + ' ' + (el.id || el.className))
+          }
+        }
+        check(!JSON.stringify([localStorage,sessionStorage]).includes(password) &&
+          !document.body.innerText.includes(password) && calls.catalog.length === 2,'Three locales, no credential leak or extra requests')
+        click('#config [data-close]')
+        await until(() => !$('#relayPassword').value,'Discard credentials on close')
+      })
+      assert.deepEqual(errors,[])
+    }
+  })
+})
+
 test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference', async t => {
   const png = portrait()
   const archive = zip([['output.png',8,png]])
@@ -1582,6 +1670,40 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
       assert.fail('SHANG did not start')
     }
     await start('studio')
+    await call(async () => {
+      const home = $('#studioInput')
+      home.dispatchEvent(new CompositionEvent('compositionstart'))
+      input('#studioInput','hu')
+      input('#prompt','old draft')
+      check(home.value === 'hu','Editor refresh cannot overwrite an active IME composition')
+      home.value = '湖面'
+      home.dispatchEvent(new CompositionEvent('compositionend'))
+      check($('#prompt').value === '湖面','Commit the composed prompt')
+      click('#seePrompt')
+      click('[data-mode=chips]')
+      click('nav [data-page=studio]')
+      input('#studioInput','lake, mist')
+      click('#seePrompt')
+      check($('#positive .chips').childElementCount === 2 && $('#positive .chip').textContent.includes('lake'),
+        'Typing on the canvas refreshes existing chips')
+      click('[data-mode=text]')
+      input('#prompt','lake, rain')
+      click('nav [data-page=studio]')
+      check(home.value === 'lake, rain','Editor text reflected on canvas')
+      click('#saveStudioPrompt')
+      input('#promptTitle','Lake')
+      click('#promptSave')
+      await until(() => !$('#promptEditor').open,'Save from the canvas')
+      click('#studioPolarity [data-value=ai]')
+      input('#studioInput','雾气')
+      click('#seePrompt')
+      check($('#instruction').value === '雾气' && $('#instruction').offsetHeight,'Open the matching AI editor')
+      click('#promptBadge')
+      click('[data-prompt-action=load]')
+      check(!$('#instruction').value && home.value === 'lake, rain' && $('#studioPolarity').value === 'positive',
+        'Prompt library switches back to the loaded prompt')
+      click('#newPrompt')
+    })
     await evalJS("click('nav [data-page=params]')")
     await send('Emulation.setDeviceMetricsOverride',{width:430,height:932,mobile:true,deviceScaleFactor:1})
     await call(() => until(() => pillAligned($('nav')) && pillAligned($('#sizeGroup')),'Segment resize'))
@@ -1609,7 +1731,8 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
     await swipe('#instruction',-144,0,'write')
     await evalJS(`click('#language [lang=en]')`)
     await swipe('#quick',-164,0,'write')
-    await call(() => until(() => $('#quick').scrollLeft > 0,'Scroll all five actions'))
+    await call(() => until(() => $('#quick').scrollLeft > 0 || $('#quick').scrollWidth <= $('#quick').clientWidth,
+      'All four actions fit or scroll horizontally'))
     await evalJS(`click('#language [lang=zh-CN]')`)
     await evalJS("click('[data-for=positive]'); click('[data-mode=chips]'); input('#positive .chip-box input','from ')")
     await swipe('#positive .tag-suggest',-128,0,'write')
@@ -1624,6 +1747,7 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
     await swipe('#systemPromptDialog > :first-child',0,245,'write','#systemPromptDialog')
     await call(() => until(() => !$('#systemPromptDialog').open,'Dismiss system prompts by dragging'))
     await evalJS("click('nav [data-page=studio]')")
+    await swipe('#studioInput',-144,0,'studio')
     await swipe('#preview',-90,86,'studio')
     await swipe('#preview',-26,0,'studio','main')
     await swipe('#preview',-146,8,'write','main')
@@ -1771,6 +1895,7 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
         !$('#aiAttachImage').checked && !$('#detachArtist img').hidden,'AI reference without implicit upload')
       input('#instruction','autumn')
       click('nav [data-page=studio]')
+      check($('#studioInput').value === 'autumn','AI reference uses the instruction field')
       const saved = localStorage.draft
       let confirmations = 0
       window.confirm = () => {
@@ -1780,10 +1905,12 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       for (let i=0;i<2;i++) {
         click('#newCanvas')
         check(confirmations === 0 && localStorage.currentImageId === '' &&
-          !$('#prompt').value && !$('#people').childElementCount && $('#aiReference').hidden,'New blank canvas clears immediately with zero confirm')
+          !$('#prompt').value && !$('#studioInput').value && $('#studioPolarity').value === 'positive' &&
+          !$('#people').childElementCount && $('#aiReference').hidden,'New canvas starts with empty tags and zero confirm')
         click('#toastUndo')
         check(localStorage.currentImageId === String(id) && saved === localStorage.draft &&
-          !$('#aiReference').hidden && $('#instruction').value === 'autumn','Restore image, prompts, cast and reference')
+          !$('#aiReference').hidden && $('#instruction').value === 'autumn' && $('#studioInput').value === 'autumn',
+          'Restore image, prompts, input mode, cast and reference')
         await until(() => $('#photo').naturalWidth === 147,'Undo restores original')
       }
       click('nav [data-page=write]')
@@ -1813,7 +1940,7 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       await idle()
       check($('#toast').textContent.includes('已导入 2 张（含提示词信息 1 张）'),'Batch recognition count')
       click('#galleryOrganize')
-      check(!$('#autoNameOnGenerate').checked && $('#namingNotice').textContent.includes('不调用 AI API'),'Free by default')
+      check(!$('#autoNameOnGenerate') && $('#namingNotice').textContent.includes('不调用 AI API'),'Manual, free by default')
       click('#namingMode [data-value=ai]')
       check($('#namingNotice').textContent.includes('尚未接入') && !$('#connectNaming').hidden &&
         $('#startOrganize').disabled,'No platform')
@@ -1829,6 +1956,7 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       await until(() => [...document.querySelectorAll('.tile img')].every(img => img.naturalWidth),
         'Organized thumbnails loaded before pagehide releases their blob URLs')
       localStorage.nai = 'offline'
+      localStorage.autoNameOnGenerate = 'true'
       const main = {id:'gemini',model:'gemini-2.5-flash',baseUrl:'https://generativelanguage.googleapis.com/v1beta',
         key:'gemini-demo',protocol:'gemini'}
       localStorage.provider = JSON.stringify(main)
@@ -1847,7 +1975,7 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
         check(JSON.parse(body).model === 'demo' && body.includes('data:image/jpeg;base64,') && !body.includes('gloves'),'Vision payload')
         count++
         if (count === 2) return
-        const content = count === 5 ? 'I cannot help with this request.' :
+        const content = count === 4 ? 'I cannot help with this request.' :
           JSON.stringify({title:'Vision '+count,role:'Harbor'})
         window.__shangHttpCallback(id,JSON.stringify({status:200,body:JSON.stringify({choices:[{message:{content}}]})}))
       }
@@ -1870,31 +1998,32 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       click('#startOrganize')
       await until(() => $('#stopOrganize').hidden,'Selected mock AI batch')
       check((await getImage(3)).folder === 'Harbor' && $('.tile span').textContent === 'Vision 3','AI archive refreshed')
-      click('#autoNameOnGenerate')
       click('nav [data-page=studio]')
       click('#run')
       await idle()
-      await until(() => $('#folder [data-value=Harbor] small')?.textContent === '3','Automatic naming')
-      check((await getImage(4)).title === 'Vision 4' && localStorage.autoNameOnGenerate === 'true','Saved automatic result')
-      click('#run')
-      await idle()
-      await until(() => count === 5 && $('#toast').textContent.includes('拒绝'),'AI refusal handled')
-      check((await getImage(5)).params.seed === 0 && localStorage.currentImageId === '5','Generation survives naming failure')
       click('nav [data-page=gallery]')
-      await until(() => $('.tile[data-id="5"]'),'Final gallery')
+      await until(() => $('.tile[data-id="4"]'),'Generated archive')
+      const generated = await getImage(4)
+      check(localStorage.autoNameOnGenerate === 'true' && count === 3 && calls.llm === 0 &&
+        generated.title.startsWith('生成图片 · ') && !generated.folder && generated.params.seed === 0,
+        'Legacy preference ignored after reload, even with a dedicated AI provider')
+      click('#namingScope [data-value=selected]')
+      click('.tile[data-id="4"] button')
+      click('#startOrganize')
+      await until(() => $('#stopOrganize').hidden && $('#toast').textContent.includes('拒绝'),'Manual AI refusal handled')
+      check(count === 4 && (await getImage(4)).title === generated.title,'Refusal leaves the original title intact')
       click('#namingMode [data-value=local]')
       click('nav [data-page=studio]')
       click('#run')
       await idle()
-      await until(() => $('#folder [data-value=Aster] small')?.textContent === '1','Local post-generation filing')
-      const local = await getImage(6)
-      check(count === 5 && local.folder === 'Aster' && local.title.includes('Aster、Fern'),
-        'Local generation preserves slot names without another AI request')
       click('nav [data-page=gallery]')
-      await until(() => $('.tile[data-id="6"]'),'Local result')
+      await until(() => $('.tile[data-id="5"]'),'Second generated archive')
+      const local = await getImage(5)
+      check(count === 4 && !local.folder && local.title.startsWith('生成图片 · ') &&
+        local.params.characters[0].name === 'Aster','No implicit local filing, original cast preserved')
       click('#namingMode [data-value=ai]')
     })
-    t.diagnostic('Dedicated provider, stop, auto-name and refusal verified')
+    t.diagnostic('Manual batches, stop and refusal verified; legacy auto-naming ignored in both modes')
     for (const [width,height] of [[360,780],[780,360]]) {
       await resize(width,height)
       for (const lang of ['zh-CN','en','ja']) for (const theme of ['light','dark']) {
@@ -2396,9 +2525,9 @@ test('Chrome: timeout after AI fill preserves both prompts and cast, direct retr
     await until(() => !$('#balanceHint').hidden,'Startup network diagnosis')
     check($('#balanceHint').textContent.includes('连接 image.novelai.net 超时') &&
       $('#price').textContent.includes('刷新余额后估算'),'Unknown account never shows a paid quote')
-    click('nav [data-page=write]')
-    input('#instruction','autumn coast')
-    click('nav [data-page=studio]')
+    click('#studioPolarity [data-value=ai]')
+    input('#studioInput','autumn coast')
+    check($('#instruction').value === 'autumn coast','Home instruction is the AI input')
     check($('#run span').textContent === 'AI 写词并生成','Canvas CTA uses pending writing request')
     click('#run')
     click('nav [data-page=gallery]')
@@ -2409,7 +2538,8 @@ test('Chrome: timeout after AI fill preserves both prompts and cast, direct retr
     check($('#retryTask').innerText.includes('直接重试生图') && $('#retryTask').offsetWidth &&
       $('#taskAlertRetry').innerText === $('#retryTask').innerText,'Direct retry button')
     const draft = JSON.parse(localStorage.draft)
-    check(draft.prompt === 'coast' && draft.negative === 'rain' && draft.characters[0].prompt === 'red scarf' &&
+    check(draft.prompt === 'coast' && $('#studioInput').value === draft.prompt &&
+      draft.negative === 'rain' && draft.characters[0].prompt === 'red scarf' &&
       draft.characters[0].negative === 'hood' && $('#run span').textContent === '生成图片','Save all AI fields before generating')
     await fit('Network error actions')
     check(calls.posts.join() === '/v1/chat/completions,/ai/generate-image','No silent POST retry')
@@ -2723,6 +2853,7 @@ test('Chrome: quick sizes, gallery v2 upgrade, folders, batch actions and editab
 })
 
 test('Chrome: rotate the live canvas and draft through both landscape workspaces', async t => {
+  const sizes = [[720,360],[844,390],[932,430]]
   async function checkLandscape(lang,theme) {
     if (theme !== document.documentElement.dataset.theme) click('#theme')
     click('#settings')
@@ -2737,7 +2868,8 @@ test('Chrome: rotate the live canvas and draft through both landscape workspaces
       await fit('landscape ' + page)
       const left = rect('#studio'), right = rect('#workspace')
       const share = left.width / (left.width + right.width)
-      check(document.body.dataset.page === page && left.right < right.left && share >= .50 && share <= .55 &&
+      check(document.body.dataset.page === page && !$('#studioComposer').offsetWidth &&
+        left.right < right.left && share >= .50 && share <= .55 &&
         [...$('#workspace').children].filter(el => el.offsetWidth).map(el => el.id).join() ===
           (page === 'studio' ? 'write' : page),'Two independent panels on ' + page)
       for (const el of document.querySelectorAll('.bar>*,nav,#studio,#workspace,#run')) {
@@ -2776,7 +2908,24 @@ test('Chrome: rotate the live canvas and draft through both landscape workspaces
     await resize(390,844)
     await send('Page.navigate',{url})
     for (let i=0;i<150 && !await evalJS('document.body?.dataset.ready');i++) await sleep(20)
+    for (const [width,height] of sizes) {
+      await resize(width,height)
+      await call(async () => {
+        await until(() => $('#write').offsetWidth,'Two panels on empty canvas')
+        for (const theme of ['light','dark']) for (const lang of ['zh-CN','en','ja']) {
+          if (theme !== document.documentElement.dataset.theme) click('#theme')
+          click('#language [lang="' + lang + '"]')
+          check(!$('#cover').hidden && !$('#studioComposer').offsetWidth && $('#run').offsetHeight &&
+            $('#run').getBoundingClientRect().bottom <= innerHeight &&
+            document.documentElement.scrollWidth <= innerWidth &&
+            ['#studio','#workspace'].every(s => $(s).scrollWidth <= $(s).clientWidth),
+            'Empty landscape canvas fits: ' + [innerWidth,lang,theme])
+        }
+      })
+    }
+    await resize(390,844)
     await call(async () => {
+      await until(() => $('#studioComposer').offsetWidth,'Portrait composer restored')
       attach('#upload')
       await idle()
       await $('#photo').decode()
@@ -2785,14 +2934,14 @@ test('Chrome: rotate the live canvas and draft through both landscape workspaces
       input('#instruction','sunlit lake')
       click('nav [data-page=studio]')
     })
-    for (const [width,height] of [[844,390],[932,430]]) {
+    for (const [width,height] of sizes) {
       await resize(width,height)
       await send('Emulation.setSafeAreaInsetsOverride',{insets:{left:24,right:16}})
       for (const theme of ['light','dark']) {
         for (const lang of ['zh-CN','en','ja']) {
           await call(checkLandscape,lang,theme)
           assert.deepEqual(errors,[])
-          t.diagnostic(width + '×' + height + ' · ' + theme + ' · ' + lang + ': two panels, 44px parameters and series, 0 JS errors, 0 horizontal overflow, 0 native selects')
+          t.diagnostic(width + '×' + height + ' · ' + theme + ' · ' + lang + ': empty + image, two panels, 44px parameters and series, 0 JS errors, 0 horizontal overflow, 0 native selects')
         }
       }
       await send('Emulation.setSafeAreaInsetsOverride',{insets:{}})
@@ -2888,7 +3037,7 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
           }
           await call(afterPaint,payload,mode)
           assert.deepEqual(errors,[],label)
-          t.diagnostic(label + ': 44px parameters and series, 0 JS errors, 0 horizontal overflow, 0 native selects, 0 brush pointermove rect reads')
+          t.diagnostic(label + ': empty + image with composer and run visible, 44px parameters and series, 0 JS errors, 0 horizontal overflow, 0 native selects, 0 brush pointermove rect reads')
         }
       }
     }

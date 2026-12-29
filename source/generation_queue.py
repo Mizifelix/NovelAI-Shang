@@ -9,6 +9,10 @@ import threading
 import time
 
 
+LOCK_RETRY_LIMIT = 5
+LOCK_RETRY_BUDGET = 120
+
+
 def retry_after_seconds(value):
     if value is None:
         return None
@@ -52,6 +56,7 @@ class GenerationQueue:
         self.tasks = {}
         self.cancelled_before_start = {}
         self.closed = False
+        self.shutdown = threading.Event()
 
     def _expire_cancelled(self):
         now = time.monotonic()
@@ -95,14 +100,20 @@ class GenerationQueue:
     def close(self):
         with self.condition:
             self.closed = True
+            self.shutdown.set()
             self.cancelled_before_start.clear()
             for task in self.tasks.values():
                 task['cancelled'] = True
             self.condition.notify_all()
 
-    def wait_idle(self):
+    def reopen(self):
         with self.condition:
-            self.condition.wait_for(lambda: not self.tasks)
+            self.closed = False
+            self.shutdown.clear()
+
+    def wait_idle(self, timeout=None):
+        with self.condition:
+            return self.condition.wait_for(lambda: not self.tasks, timeout=timeout)
 
     def cancel_requested(self, request_id):
         with self.condition:
@@ -132,22 +143,31 @@ class GenerationQueue:
                 if task['cancelled']:
                     return {'status': 'cancelled'}
             retries = 0
+            exhausted = {'status': 'retry_timeout', 'recovery': 'not_submitted',
+                         'message': 'NovelAI 429：并发锁重试已达上限，请稍后再试'}
             while True:
                 with self.condition:
                     if task['cancelled']:
                         return {'status': 'cancelled'}
+                    if retries and time.monotonic() >= deadline:
+                        return exhausted
                     task.update(status='running', retry_at=None, message='正在生成')
                 try:
                     return operation()
                 except GenerationLocked as error:
+                    if not retries:
+                        deadline = time.monotonic() + LOCK_RETRY_BUDGET
                     retries += 1
                     delay = max(0.25, error.retry_after if error.retry_after is not None else min(30, 2 ** min(retries, 5)))
                     with self.condition:
+                        if task['cancelled']:
+                            return {'status': 'cancelled'}
+                        # Do not shorten Retry-After to squeeze in another paid attempt.
+                        if retries > LOCK_RETRY_LIMIT or time.monotonic() + delay >= deadline:
+                            return exhausted
                         task.update(status='retrying', retry_at=time.time() + delay,
                                     message='服务端生成占用中，等待后自动重试')
                         self.condition.wait_for(lambda: task['cancelled'], timeout=delay)
-                        if task['cancelled']:
-                            return {'status': 'cancelled'}
         finally:
             with self.condition:
                 queue.remove(request_id)

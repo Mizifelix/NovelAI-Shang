@@ -162,13 +162,16 @@ class MobileTests(OfflinePromptTests):
         self.assertEqual(self.rpc('save_ui_language', ['bad'], Cookie=cookie)[0], 400)
 
     def test_rpc_boundary_and_no_desktop_data(self):
-        self.assertEqual(len(REMOTE_API_ALLOWLIST), 159)
+        self.assertEqual(len(REMOTE_API_ALLOWLIST), 160)
         self.assertFalse(REMOTE_API_ALLOWLIST - set(dir(app.Api)))
         cookie = self.cookie()
+        self.assertEqual(self.rpc('quote_manga_cost', [app.DEFAULT], Cookie=cookie),
+                         (200, {'result': self.api.quote_manga_cost(app.DEFAULT)}))
         for name in ('open_folder', 'login', 'logout', 'locate_image', 'import_images', 'export_image',
                      'import_precise_references', 'copy_image_file', 'artist_open_quicktag', 'read_clipboard',
                      'save_token', 'ai_save_profile', 'ai_delete_profile', 'ai_test_profile', 'chatgpt_sign_in',
                      'mobile_server_status', 'start_mobile_server', 'stop_mobile_server', 'reset_mobile_token',
+                     'manga_director_instructions', 'save_manga_director_instructions', 'relay', 'relay_ai_config',
                      '_token', '__class__', 'empty_trash', 'close', 'unknown'):
             with self.subTest(name=name):
                 self.assertEqual(self.rpc(name, Cookie=cookie)[0], 403)

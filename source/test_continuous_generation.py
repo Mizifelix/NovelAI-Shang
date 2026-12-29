@@ -1251,6 +1251,7 @@ const window={addEventListener(){}},ResizeObserver=class {},IntersectionObserver
   };
   let workspace='image:A',pid='api-1',model='model-1';
   const stops=[];
+  window.taskNotify={start:()=>({done:(_,detail)=>messages.push(detail),dismiss:noop})};
   aiWorkspaceReady=true;conciseModeEnabled=false;workflowActive=false;switchingImage=false;
   draftImageId='A';archiveFolder='folder';sendFilter={};aiWorkspaceRevision=1;gallerySelectionRevision=1;
   draftDirtyRevision=1;chatEditorRevision=1;selected={id:'A',continuous_series:null};images=[];

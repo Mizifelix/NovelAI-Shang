@@ -120,7 +120,7 @@ output {min-width:34px; font-variant-numeric:tabular-nums; text-align:right; col
 .wrap {flex-wrap:wrap}
 .stack,.cols {display:grid; gap:12px}
 .cols {grid-template-columns:repeat(2,minmax(0,1fr))}
-article,.filters,#people>div,form,#preview {
+article,.filters,#people>div,form,#preview,#studioComposer {
   background:var(--surface); border:1px solid var(--line); border-radius:var(--card); box-shadow:var(--shade);
 }
 #people>div {border-radius:var(--panel)}
@@ -157,8 +157,8 @@ header::after {bottom:0}
 .utilities button {position:relative; background:none; padding:0; border:none}
 .utilities .icon::before {content:""; position:absolute; left:0; height:14px; border-left:1px solid var(--line)}
 .utilities svg {width:17px; height:17px}
-#balance {font-family:var(--mono); padding-inline:7px; font-size:12px}
-#balance svg {width:15px}
+#balance {flex-direction:column; gap:1px; font-family:var(--mono); font-size:12px; font-weight:600; line-height:1.15; padding-inline:7px}
+#channelChip {color:var(--accent); font:500 10px/1.2 system-ui,sans-serif; white-space:nowrap}
 .api-face {
   display:inline-flex; align-items:center; justify-content:center; gap:6px; height:30px; padding:0 10px;
   border-radius:var(--capsule); background:var(--tint); box-shadow:inset 0 0 0 1px var(--line);
@@ -178,9 +178,6 @@ header::after {bottom:0}
   .brand svg {width:19px}
   #modelBadge {padding-inline:3px}
 }
-@media (max-width:390px) {
-  #balance svg {display:none}
-}
 @media (max-width:340px) {
   #modelBadge,.brand>i {display:none}
 }
@@ -192,7 +189,11 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #badges button span {overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
 #badges svg {width:16px; height:16px}
 #badges .active {color:var(--accent)}
-#studio {--frame:calc(clamp(62dvh,100dvh - 328px,64dvh) - 47px)}
+#studio {
+  /* Keep the composer in place: reserve a header, input and one action row; fit the media bar inside the preview. */
+  --canvas-height:clamp(192px,100dvh - var(--safe-top) - var(--dock) - 260px,60dvh);
+  --frame:calc(var(--canvas-height) - 45px);
+}
 #preview {position:relative; display:grid; grid-template-columns:100%; grid-template-rows:var(--frame) auto; place-items:center; overflow:hidden}
 #preview:not(.empty)[data-bg=white],#preview:not(.empty)[data-bg=white] #surface,#fullFrame[data-bg=white],#pictureFrame[data-bg=white] {background:#fff}
 #preview:not(.empty)[data-bg=black],#preview:not(.empty)[data-bg=black] #surface,#fullFrame[data-bg=black],#pictureFrame[data-bg=black] {background:#000}
@@ -207,7 +208,7 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #photo.develop,#photo.develop + #mask {animation:develop 380ms var(--spring)}
 #balanceHint {display:block; color:var(--accent); padding:6px 8px 0; text-align:center}
 [data-page=edit] #studio {--frame:60dvh; margin-bottom:10px}
-#preview.empty {--frame:66dvh; background:radial-gradient(ellipse at 50% 36%,var(--selected),transparent 68%),var(--surface)}
+#preview.empty {--frame:var(--canvas-height); background:radial-gradient(ellipse at 50% 36%,var(--selected),transparent 68%),var(--surface)}
 #preview.empty::before {
   content:""; position:absolute; inset:15px; pointer-events:none; border-radius:calc(var(--card) - 7px); border:1px dashed var(--rim);
 }
@@ -220,8 +221,10 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #cover {grid-area:1/1; position:relative; display:grid; justify-items:center}
 #cover {padding:12px; gap:10px; grid-template-columns:1fr; width:min(88%,342px)}
 #cover button {height:100%; width:100%}
-#caption,#cover:has(#connectNovel[hidden]) #chooseBase {grid-column:1/-1}
-#cover:has(#connectNovel[hidden]) #chooseBase {width:auto}
+#imageSetup {width:100%; gap:6px}
+#cover #imageSetup button {padding:4px 6px}
+#caption,#cover:has(#imageSetup[hidden]) #chooseBase {grid-column:1/-1}
+#cover:has(#imageSetup[hidden]) #chooseBase {width:auto}
 #caption {font:12px var(--mono); font-variant-numeric:tabular-nums; letter-spacing:.025em}
 #cover button {font-size:13px; font-weight:500; padding:0 14px; border-radius:var(--capsule)}
 #caption {margin-bottom:9px}
@@ -256,6 +259,15 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 }
 :is(.seg,#brushes) button.active {color:var(--selected-ink); font-weight:650}
 .seg svg {width:16px; height:16px}
+#studioComposer {display:grid; gap:6px; margin-top:8px; padding:6px}
+#studio:has(#studioHostedAI:not([hidden])) {--canvas-height:clamp(192px,100dvh - var(--safe-top) - var(--dock) - 324px,60dvh)}
+#studio:has(#studioHostedAI:not([hidden])[aria-pressed=true] + .hosted-options) {
+  --canvas-height:clamp(192px,100dvh - var(--safe-top) - var(--dock) - 374px,60dvh)
+}
+[data-page=edit] #studioComposer {display:none}
+#studioPolarity {flex:1; max-width:210px}
+#seePrompt {color:var(--accent); font-size:13px; font-weight:600; border:0; background:none; padding:0 8px}
+#studioInput {font-size:16px; line-height:1.5; padding:6px 10px; resize:none}
 .editor {padding:12px; margin:0}
 #sources button {font-size:14px}
 #modes {margin:10px 0 0 auto; width:55%}
@@ -340,7 +352,7 @@ details[open]>summary::after {transform:rotate(225deg)}
 /* Shared one-tap controls. Rails own horizontal gestures, the sheet keeps vertical ones. */
 .choices {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px}
 .choices button,.rail button {padding:5px 6px; color:var(--ink-2); font-size:12px}
-.choices [aria-pressed=true],.rail [aria-pressed=true],#opusSize.active,#detailUpscale,#cover #connectNovel,
+.choices [aria-pressed=true],.rail [aria-pressed=true],#opusSize.active,#detailUpscale,#cover #connectRelay,
 #favorites.active,#favorite.starred,#compare.active,.artist-choices [aria-pressed=true],.mix-lock[aria-pressed=true] {
   background:var(--selected); color:var(--selected-ink); border-color:var(--rim); font-weight:650;
   box-shadow:var(--glow);
@@ -362,6 +374,37 @@ details[open]>summary::after {transform:rotate(225deg)}
   #aiChatMode button,#openSystemPrompt {font-size:11px; padding-inline:2px}
 }
 #connectGuide {width:100%; text-align:left; font-size:12px; line-height:1.6; background:var(--tint); color:var(--selected-ink)}
+.hosted-ai {
+  display:grid; grid-template-columns:1fr auto; gap:2px 8px; width:100%; padding:7px 10px; text-align:left;
+}
+.hosted-ai strong,.hosted-ai small {grid-column:1; line-height:1.4}
+.hosted-ai small+small {grid-column:1 / -1}
+.hosted-ai strong {font-size:13px}
+.hosted-ai::after {
+  content:""; grid-area:1 / 2 / 3; width:16px; height:16px; border:1px solid var(--ink-3);
+  border-radius:50%; text-align:center; font-size:12px; font-weight:700;
+}
+.hosted-ai[aria-pressed=true] {background:var(--selected); color:var(--selected-ink); border-color:var(--rim)}
+.hosted-ai[aria-pressed=true]::after {content:"✓"; background:var(--selected-ink); color:var(--selected); border-color:transparent}
+#writeHostedAI {margin-top:6px}
+#hostedAI {margin-bottom:8px}
+.hosted-ai[hidden] + .hosted-options,
+:is(#studioHostedAI,#writeHostedAI)[aria-pressed=false] + .hosted-options,
+#hostedAI[aria-pressed=true] ~ #modelOptions,
+#writeHostedAI[aria-pressed=true] ~ #aiOptionsPanel #aiInlineOptions {display:none}
+.hosted-options {gap:10px}
+#writeHostedAI + .hosted-options {margin-top:6px}
+#hostedAI + .hosted-options {margin-bottom:8px}
+.hosted-models {flex:1; grid-template-columns:repeat(auto-fit,minmax(76px,1fr))}
+.hosted-options label {flex:none; gap:6px; font-size:12px}
+.hosted-options label:has(:disabled) {opacity:.45; cursor:default}
+#hostedReceipt {margin-top:4px; color:var(--selected-ink); font-size:12px; font-weight:600}
+/* Keep the amount and paid balance visible even with a long model name. */
+:is(#hostedReceipt,#taskAlertMeta):has(>span) {display:flex; white-space:pre}
+:is(#hostedReceipt,#taskAlertMeta)>span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.task-alert-head:has(#taskAlertMeta>span) {display:grid; grid-template-columns:auto 1fr auto; row-gap:0}
+.task-alert-copy:has(#taskAlertMeta>span) {display:contents}
+#taskAlertMeta:has(>span) {grid-area:2 / 1 / 3 / -1}
 #aiHeading {gap:5px; margin-top:6px}
 #aiQuickFold {
   flex:1; justify-content:space-between; padding:0 10px; color:var(--selected-ink); background:var(--tint);
@@ -725,6 +768,83 @@ form,#appearance {padding:12px 14px 4px; margin-top:8px}
 #status {color:var(--accent); font-weight:650}
 #config label.row {font-size:12px; color:var(--ink-2)}
 #credentials p {margin-top:6px; font-size:11px}
+#channels {margin-top:8px}
+#channels,#channels::before {border-radius:var(--capsule)}
+#channels button {font-size:13px; border-radius:var(--capsule)}
+#thirdCredentials,#relayPanel,#relayPanel .stack,#relayPanel .cols {gap:8px}
+#thirdCredentials {padding-bottom:12px}
+#thirdStatus:empty,#relayPanel .stack:empty {display:none}
+#thirdStatus,#relayReport {color:var(--accent)}
+#relayPanel {margin-top:8px; overflow-wrap:anywhere}
+#relayPanel :is(input,button,summary) {scroll-margin-top:76px}
+#relayPanel button {font-size:13px; padding-inline:8px}
+#relayPanel .row:not(.seg) button {flex:none}
+#relayPanel .seg button {padding-inline:2px}
+#relayConnection {border-radius:var(--capsule); padding-left:12px; background:var(--field); color:var(--ink-2)}
+#relayConnection svg {width:15px; height:15px; color:var(--accent)}
+#relayHost {flex:1; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#relayPanel #relayEdit {border:0; border-radius:var(--capsule); padding-inline:12px; font-size:12px; color:var(--selected-ink); background:var(--tint)}
+#relayAuth {border:0; box-shadow:none; margin:0; padding:0; scroll-margin-top:76px}
+#relayAuth p,#relayEstimateHint {font-size:11px}
+#relayTabs button,#relayLogout {border:none; background:none; color:var(--ink-2)}
+#relayTabs .active {font-weight:650; color:var(--selected-ink); background:var(--tint); border-radius:var(--capsule)}
+#relayPanel #relayWallet {
+  padding:12px 14px; gap:4px; border:1px solid var(--line); border-radius:var(--panel);
+  background:linear-gradient(115deg,var(--tint),var(--field)); font-size:13px
+}
+#relayCredits {display:block; font-size:24px; color:var(--selected-ink); letter-spacing:-.02em}
+#relayPaidCredits,#relayMembership {color:var(--selected-ink)}
+#relayPaidCredits {font-size:16px}
+#relayWaiting,#relaySuccess,#relayPendingTopup {
+  padding:12px; border:1px solid var(--rim); border-radius:var(--panel);
+  background:linear-gradient(125deg,var(--selected),var(--field)); color:var(--selected-ink);
+  scroll-margin-top:76px
+}
+#relayPendingTopup {padding:6px 8px 6px 12px; font-size:13px; font-weight:600}
+#relayPendingTopup span {flex:1}
+#relayCancelTopup {background:var(--surface)}
+#relaySuccess {text-align:center; line-height:1.55}
+#relaySuccess strong {font-size:14px}
+#relayPanel :is(#relayUseAI,#relayReopen) {color:var(--selected-ink); background:var(--surface)}
+#relayPanel #relayShop summary {gap:7px; font-size:16px; color:var(--selected-ink)}
+#relayShop summary svg {width:18px; height:18px}
+#relayPaymentLabel {font-size:11px; padding:3px 9px; color:var(--selected-ink); border-radius:var(--capsule); background:var(--selected)}
+#relayShopActions {display:flex; gap:6px}
+#relayShopActions button {flex:1; color:var(--accent); background:var(--field); font-size:12px}
+#relayOrderList:has(>.relay-product) {grid-template-columns:repeat(2,minmax(0,1fr))}
+#relayPanel .relay-product {
+  display:flex; flex-direction:column; justify-content:flex-start; align-items:stretch; gap:5px;
+  text-align:start; line-height:1.4; padding:10px clamp(8px,2.6vw,14px);
+  background:linear-gradient(140deg,var(--selected),var(--field) 82%); border-color:var(--rim);
+  border-radius:var(--panel); box-shadow:var(--shade)
+}
+#relayPanel .relay-product:enabled:is(:focus-visible,:active,[aria-pressed=true]) {
+  border-color:var(--gold-line); box-shadow:inset 0 0 0 1px var(--gold-line),var(--glow)
+}
+.relay-product>strong {font-size:13px}
+.relay-product>span {display:flex; flex-wrap:wrap; gap:4px; align-items:center}
+.relay-product .relay-price {justify-content:space-between; margin-top:auto}
+.relay-price b {font-size:clamp(18px,5vw,22px); letter-spacing:-.035em; color:var(--selected-ink)}
+.relay-price small,.relay-product em {
+  border-radius:var(--capsule); padding:2px 6px; background:var(--selected); color:var(--selected-ink);
+  font-size:11px; font-weight:600; font-style:normal
+}
+.relay-price small {background:var(--selected-ink); color:var(--selected); font-size:10px}
+.relay-product>small {border-top:1px solid var(--line); padding-top:6px; font-size:11px}
+#relayPanel .relay-product:last-child:nth-child(odd) {
+  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center
+}
+.relay-product:last-child:nth-child(odd)>:not(strong,.relay-price) {grid-column:1/-1}
+#relayPanel details {border-top:1px solid var(--line)}
+#relayPanel summary {background:none; padding-inline:3px; border:0; color:var(--ink); font-weight:600}
+#relayUtilities button {font-size:12px; color:var(--selected-ink)}
+#relayUtilities svg {width:16px; height:16px}
+#relaySecret,.relay-order {padding:10px; background:var(--field); border:1px solid var(--line); border-radius:var(--panel)}
+#relayNewKey,#otaKey {font:12px var(--mono)}
+#otaKey {margin-bottom:6px}
+#relayKeyBudget {width:32%}
+#relayKeyList button {color:var(--danger)}
+#relayPanel .primary {width:100%}
 #providerForm {display:grid; gap:6px; padding-bottom:12px}
 #providerForm>strong {margin-bottom:2px}
 #providerForm label:not(.row),#protocolLabel {font-size:13px; font-weight:500}
@@ -845,9 +965,16 @@ body>#quicktagPaste {
 }
 @media (max-height:770px) {
   main {padding-top:6px}
+  #cover {gap:6px; padding-block:0}
+  .empty-art {margin:0}
+  .empty-art svg {width:68px; height:56px}
+  #caption {margin-bottom:3px}
   .editor {padding-block:6px}
   #quick {padding-block:5px}
   #advanced {margin-top:6px}
+}
+@media (max-height:679px) and (max-width:679px) {
+  .empty-art {display:none}
 }
 @media (max-height:540px) {
   :root.typing {scroll-padding-bottom:16px}
@@ -967,20 +1094,16 @@ body>#quicktagPaste {
 #studioQuickSizes {gap:5px}
 #studioQuickSizes button {padding-inline:10px; font-size:12px}
 #studioQuickSizes span {font-weight:650; color:var(--accent)}
-#glance,#canvasTools {gap:4px}
-#canvasTools {margin-top:4px; flex-wrap:wrap}
+#canvasTools {margin-top:8px; flex-wrap:wrap; gap:4px}
 #glance {background:var(--surface); border-radius:var(--panel); border:1px solid var(--line)}
 #glance button,#canvasTools button,#draftTools button {
   border:none; padding:0 8px; font-size:12px; background:none; font-weight:600; color:var(--ink-2);
 }
 #glance button {justify-content:start; flex:1}
-#glance #seeParams {flex:0 0 64%}
-#glance #seePrompt {color:var(--accent)}
-#glance span,#lastSeed {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
-#glance #seeParams span {white-space:normal; text-align:left; padding-block:5px}
-#glance svg,#canvasTools svg,#draftTools svg {width:15px; height:15px}
+#glance span {text-align:left; padding-block:5px}
+#glance svg,#seePrompt svg,#canvasTools svg,#draftTools svg {width:15px; height:15px}
 #canvasTools button {flex:none; color:var(--accent)}
-#lastSeed {margin-left:auto; font:11px var(--mono)}
+#lastSeed {margin-left:auto; font:11px var(--mono); white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
 #draftTools {margin-bottom:8px; flex-wrap:wrap; gap:6px}
 #draftTools #savePrompt {color:var(--selected-ink); background:var(--tint); padding:0 14px; border-radius:var(--capsule)}
 #canvasTools .alert-toggle,#draftTools .alert-toggle {
@@ -1099,6 +1222,7 @@ dialog #taskAlert {top:12px}
   #studio,[data-page=edit] #studio {
     margin:0; --frame:max(84px,calc(100dvh - var(--safe-top) - var(--dock) - 154px));
   }
+  #studioComposer {display:none}
   #preview.empty {--frame:max(110px,calc(100dvh - var(--safe-top) - var(--dock) - 106px))}
   #cover {gap:5px; padding:0; grid-template-columns:1fr 1fr}
   #cover h2 {display:none}

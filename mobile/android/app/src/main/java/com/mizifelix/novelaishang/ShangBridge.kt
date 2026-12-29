@@ -1,6 +1,7 @@
 package com.mizifelix.novelaishang
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
@@ -27,6 +28,7 @@ import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -185,19 +187,29 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             val payload = JSONObject(payloadJson)
             val url = payload.getString("url")
             require(url.startsWith("https://", true) || url.startsWith("http://", true))
-            val request = Request.Builder().url(url.toHttpUrl())
+            val target = url.toHttpUrl()
+            require(target.username.isEmpty() && target.password.isEmpty())
+            val request = Request.Builder().url(target)
             var mediaType: MediaType? = null
+            var range = false
             payload.optJSONObject("headers")?.let { headers ->
                 headers.keys().forEach { key ->
                     val value = headers.getString(key)
+                    if (key.equals("X-Claim-Token", ignoreCase = true)) require(target.isHttps)
+                    if (key.equals("Range", ignoreCase = true)) range = true
                     request.header(key, value)
                     if (key.equals("Content-Type", ignoreCase = true)) mediaType = value.toMediaType()
                 }
             }
+            // Offsets refer to the artifact bytes, not a compressed transfer representation.
+            if (range) request.header("Accept-Encoding", "identity")
             val method = payload.getString("method").uppercase()
             require(method in setOf("GET", "POST", "PUT", "DELETE"))
             val body = when {
-                payload.has("bodyBase64") -> Base64.decode(payload.getString("bodyBase64"), Base64.DEFAULT)
+                payload.has("bodyBase64") -> {
+                    if (mediaType == null) mediaType = "application/octet-stream".toMediaType()
+                    Base64.decode(payload.getString("bodyBase64"), Base64.DEFAULT)
+                }
                 payload.has("body") -> payload.getString("body").toByteArray(Charsets.UTF_8)
                 method == "POST" || method == "PUT" -> ByteArray(0)
                 else -> null
@@ -414,6 +426,21 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     }
 
     private var dark = false
+
+    // The checkout must never load into a WebView that has a JavascriptInterface.
+    @JavascriptInterface
+    fun openPaymentUrl(url: String): Boolean {
+        if (!url.startsWith("https://") || url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }) return false
+        val target = url.toHttpUrlOrNull() ?: return false
+        if (!target.isHttps || target.username.isNotEmpty() || target.password.isNotEmpty()) return false
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target.toString())).addCategory(Intent.CATEGORY_BROWSABLE)
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
 
     @JavascriptInterface
     fun syncCodexState(json: String) {

@@ -6,11 +6,18 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 在 Windows 上看图改词、排分镜、整理图库。出门只带手机，也能用独立 Android 版写词、生图和改图。**APK 不需要电脑或扫码配对**，与通过局域网访问电脑图库的「手机端」是两种用法。
 
-**[Windows 便携版](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip)** · **[独立 Android APK](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-android.apk)** · [校验文件](../../releases/download/v2.0.152-public.1/SHA256SUMS.txt) · [发布页 v2.0.152-public.1](../../releases/tag/v2.0.152-public.1)
+**[Windows 便携版](../../releases/download/v2.0.160-public.1/NovelAI-Shang-2.0.160-public.1-win-x64.zip)** · **[独立 Android APK](../../releases/download/v2.0.160-public.1/NovelAI-Shang-2.0.160-public.1-android.apk)** · [校验文件](../../releases/download/v2.0.160-public.1/SHA256SUMS.txt) · [发布页 v2.0.160-public.1](../../releases/tag/v2.0.160-public.1) · [官网直达下载](https://nai.shangworlds.com/downloads/)
 
 [本版说明](docs/RELEASE_NOTES.md#简体中文) · [新手指南](docs/GETTING_STARTED.md) · [完整功能指南](docs/FEATURE_GUIDE.md) · [更新记录](CHANGELOG.md) · [反馈问题](../../issues/new/choose)
 
-## Windows 版亮点 · 2.0.152-public.1
+## Windows 版亮点 · 2.0.160-public.1
+
+- **先看每格要花多少点**：漫画创作台可按画框自动省点（≤1 MP）或生成高清图（约 1.6 MP），也能选 6 档预设或自定义宽高（64–2048 px）。一键互换横竖、让画框贴合尺寸，生成前逐格看报价。
+- **选生图通道**：在账号窗口切换官方直连、第三方兼容中转或[尚中转站](https://nai.shangworlds.com)，配置在本机加密保存。中转支持大素材去重、断点续领、个人 API 密钥、CDK 兑换和云端画师串增量同步。[计费说明](https://nai.shangworlds.com/pricing) · [画风图鉴](https://nai.shangworlds.com/gallery/)
+- **充值与写词分开选择**：暖金充值卡按当前费率估算张数并标明限购。爱发电付款后自动核验到账，也可手动查询。到账后可直接用经济池；内置 DeepSeek Flash / V4 Pro 写词需另行启用，支持深度思考，仅扣充值本金并显示实扣。原有 21 个平台的自有 API 仍可用。
+- **13 项稳定性修复**：避免双击重复提交付费批次；归档失败可重试，不用再生成。漫画本和书架同时保存，导出采用原子写入。界面热更新校验 Ed25519 签名与文件清单，可回退至内置界面。
+
+### 漫画创作台与工作区
 
 - **从一张图到一本漫画**：在三栏工作台上直接编辑单图、分镜或整页，右栏可预览、插入和重排页面。42 套版式、4 种纸张比例，支持按图适配、拖边吸附、拖号换序、单格聚焦和 50%–260% 缩放。
 - **跨格续画**：从已填格继续，手写剧情、画面描述和台词优先。画风、外貌、衣服可独立锁定，内置 96 项服装检索。借图默认只借画风，可切换 V5 细节自然语言与精简标签，选择 5 种镜头预设。整页生成可用分镜线框约束构图。
@@ -19,12 +26,13 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 ## 独立 Android 客户端 · 手机界面预览
 
-用手机打开 [Releases](../../releases/tag/v2.0.152-public.1)，下载 `NovelAI-Shang-2.0.152-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
+用手机打开 [Releases](../../releases/tag/v2.0.160-public.1)，下载 `NovelAI-Shang-2.0.160-public.1-android.apk` 并侧载安装。**无需电脑或扫码配对**。手机直接连接所选服务，生图和云端 AI 仍需联网。
 
-**SHANG 2.0.152 · 纯白画廊 / 曜石暗房**
+**SHANG 2.0.160 · 纯白画廊 / 曜石暗房**
 
 顶栏显示当前模型和点数。空画布只显示尺寸、模型和导入入口。左右滑动切换创作、灵感、图库和改图；可在设置中关闭模糊效果。
 
+- **账号与充值**：手机同样支持三通道、暖金套餐卡和爱发电支付。返回应用可自动检测到账并启用经济池；也可兑换 CDK、管理个人密钥、同步云端画师串。内置 AI 支持两款 DeepSeek 模型和深度思考。
 - **NovelAI V5**：新画稿默认 V5 Full，可切换到 V5 Curated。V5 支持 22 个角色，其他模型上限为 6。支持精确参考、局部重绘和 PNG 参数读写。付费基础点数按 1.5 倍估算，最低 2 点。Opus 在 V5 额度可用、文生图不超过 1 MP 和 28 步时基础费用为 0；额度未知时显示扣点上限，参考图另计。改图按强度计费。
 - **法典图鉴**：从「创作」或「灵感 → 画师串」进入，点选例图或词条后收藏或填入 AI。收藏先写入提示词，再下载长边不超过 480 px 的 WebP 封面。浏览器中可外开官网，再粘贴例图链接或词条。目录解析需要联网；填入 AI 不会自动发送。
 
@@ -49,10 +57,10 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 **首次连接**：点设置图标或余额，也可从模型面板点「＋接入平台」直达同一设置面板。
 
-1. **NovelAI**：粘贴 Token，点「保存并测通」查看 Anlas 余额。
-2. **AI 助手（可选）**：从 21 个预设中选择平台，粘贴 API Key，点「一键测通并选用」。测试会向所选平台发送一次简短请求，可能计费。自定义中转站需在「高级设置」填写地址和模型，也可调整协议和请求头。
+1. **生图通道**：官方直连可粘贴 NovelAI 令牌并测通，查看 Anlas 余额。第三方中转请填兼容地址与专用密钥；尚中转站请登录或注册，无需填写官方令牌。
+2. **AI 助手（可选）**：从 21 个预设中选择平台，粘贴 API Key，点「一键测通并启用」。测试会向所选平台发送一次简短请求，可能计费。自定义中转站可在「高级选项」填写地址和模型，调整协议和请求头。也可登录尚中转站，选择仅扣充值本金的内置 AI 写词。
 
-默认不保存凭据；勾选记住后会在本机明文保存。此 APK 为调试签名版，若签名不同，不能直接覆盖安装。卸载会清除本地图库与灵感库。请先导出画师串 JSON、保存图片，并保留参考原图。
+手机端勾选「本机明文记住凭据」后会将凭据或登录会话明文保存在设备上，取消勾选则仅本次使用。请按通道核对选项。此 APK 为调试签名版，若签名不同，不能直接覆盖安装。卸载会清除本地图库与灵感库。请先导出画师串 JSON、保存图片，并保留参考原图。
 
 ## Windows 界面语言
 
@@ -60,9 +68,9 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT 许可证](LICENSE.md)　|　[自
 
 ## 第一次打开 Windows 版
 
-1. 下载 [`NovelAI-Shang-2.0.152-public.1-win-x64.zip`](../../releases/download/v2.0.152-public.1/NovelAI-Shang-2.0.152-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
+1. 下载 [`NovelAI-Shang-2.0.160-public.1-win-x64.zip`](../../releases/download/v2.0.160-public.1/NovelAI-Shang-2.0.160-public.1-win-x64.zip)，完整解压到新目录，运行 `NovelAI-Shang.exe`。需要 Microsoft Edge WebView2。升级前退出旧版，备份实际使用的[数据目录](docs/PRIVACY.md#发布内容)。新安装默认使用 `%LOCALAPPDATA%\NovelAI-Shang Public`，仅有旧目录时继续沿用。
 2. 想先看看怎么用？点 **速览 → 从零开始**。预览示例词不需要生成图片。已有作品可以直接拖入 PNG 或 WebP，查看能读取到的画面、角色与参数。
-3. 要出图时连接自己的 NovelAI 账号。需要 AI 改词再配置助手。两者分别计费，开启自动生成前先核对点数和发送内容。[数据与隐私](docs/PRIVACY.md)
+3. 要出图时，在账号窗口选择官方直连、第三方中转或尚中转站。AI 写词可选自有 API 或尚内置 AI。两者分别计费，开启自动生成前先核对点数和发送内容。[数据与隐私](docs/PRIVACY.md)
 
 ![Studio：提示词分块、点块调权与宽框原位放大](docs/quick-tour.gif)
 
@@ -227,10 +235,10 @@ AI 助手支持 ChatGPT 账号、DeepSeek、Claude、Grok、Google Gemini API、
 
 ## 开始使用
 
-1. 在 [Releases](../../releases/tag/v2.0.152-public.1) 下载 `NovelAI-Shang-2.0.152-public.1-win-x64.zip`。
+1. 在 [Releases](../../releases/tag/v2.0.160-public.1) 下载 `NovelAI-Shang-2.0.160-public.1-win-x64.zip`。
 2. 解压并运行 `NovelAI-Shang.exe`；系统需安装 Microsoft Edge WebView2 运行时。
-3. 连接自己的 NovelAI 账号，导入图片或输入提示词。
-4. 配置 AI 接口与模型，保存常用快捷预设。
+3. 选择生图通道，导入图片或输入提示词。
+4. 按需启用内置 AI 或配置自有 API 与模型，保存常用快捷预设。
 
 图片生成与 AI 请求使用所连接服务的额度。视觉识别使用支持图片输入的模型。
 

@@ -2149,6 +2149,11 @@ console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')).map(
         script+=(SOURCE/'ui/send-filter.js').read_text(encoding='utf-8')+'\n'
         script+=app[app.index('function outboundFilterKeywords('):app.index('function renderSendFilter(')]+'\n'
         script+=core+'\n'+chunks+'\n'
+        # workflow.js reads the initial composition controls when the script loads.
+        script+="""
+const $=id=>({mangaSafeSpace:{value:'auto'},mangaStyle:{value:'original'},mangaStrategy:{value:'clean'},
+  mangaPanelCount:{value:'4'},mangaDiagonal:{checked:false}})[id];
+"""
         script+=(SOURCE/'ui/workflow.js').read_text(encoding='utf-8')+'\n'
         start=imports.index('function promptWithoutBasis(')
         script+=imports[start:imports.index('\nfunction ',start+1)]+'\n'

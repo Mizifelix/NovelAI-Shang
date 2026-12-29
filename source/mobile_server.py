@@ -150,7 +150,7 @@ REMOTE_API_ALLOWLIST = frozenset("""
     save_draft load_image_draft activate_image_draft new_draft checkpoint revisions revision
     presets save_preset prompt_chunks save_prompt_chunks prompt_tag_index prompt_tokens
     set_prompt_autocomplete save_prompt_preferences save_advanced_prompts
-    quote_cost cost_steps generate cancel_generation generation_status account
+    quote_cost quote_manga_cost cost_steps generate cancel_generation generation_status account
     quote_director_tool run_director_tool save_director_budget_mode quote_upscale upscale_image
     ai_state ai_workspace_state save_ai_workspace ai_model_options ai_models
     ai_ask ai_request_status ai_stop_agy ai_chat_mode set_ai_chat_mode ai_clear_status

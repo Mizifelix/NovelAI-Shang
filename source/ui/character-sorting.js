@@ -1,6 +1,6 @@
 'use strict';
 let characterSortSettings={mode:'auto',auto_generate:true,auto_rename_folder_role:false},characterSortSettingsReady=false,characterSortSaving=Promise.resolve(),generatedAutoOrganizeEnabled=true;
-const generatedCharacterSortIds=new Set();
+const generatedCharacterSortIds=new Map();
 function characterSourceLabel(mode){return {image:'看图',prompt:'提示词',legacy:'旧记录'}[mode];}
 function applyGeneratedAutoOrganize(saved){
   generatedAutoOrganizeEnabled=saved!==false;
@@ -49,9 +49,15 @@ async function captureGeneratedCharacterSort(){
 }
 function queueGeneratedCharacterSort(jobs,title){
   for(const {image_id:id,request_id:requestId,options} of jobs){
-    if(generatedCharacterSortIds.has(id))continue;generatedCharacterSortIds.add(id);
     if(options.error){toast('图片已生成；自动归档未提交：'+options.error,true);continue;}
-    void runImageAIAction({id,title},{...options,requestId},true,true).catch(error=>toast('图片已生成；归档状态更新失败：'+(error.message||String(error)),true));
+    const previous=generatedCharacterSortIds.get(id);
+    if(previous?.requestId===requestId)continue;
+    // A fresh request for the same image waits only for the previous UI receipt.
+    const run=()=>runImageAIAction({id,title},{...options,requestId},true,true);
+    const done=(previous?previous.done.then(run):run())
+      .catch(error=>toast('图片已生成；归档状态更新失败：'+(error.message||String(error)),true))
+      .finally(()=>{if(generatedCharacterSortIds.get(id)?.requestId===requestId)generatedCharacterSortIds.delete(id);});
+    generatedCharacterSortIds.set(id,{requestId,done});
   }
 }
 function characterSortBadge(image){

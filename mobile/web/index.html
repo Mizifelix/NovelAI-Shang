@@ -21,7 +21,7 @@
       <button id="backStudio" data-i="backCanvas" hidden></button>
       <div class="row utilities">
         <button id="apiShortcut" aria-haspopup="dialog" data-tip="apiAccess"><span class="api-face">API</span></button>
-        <button id="balance" title="Anlas"><i data-icon="gem"></i><span>—</span></button>
+        <button id="balance" title="Anlas"><small id="channelChip"></small><span>—</span></button>
         <button class="icon" id="theme" data-tip="theme"><i data-icon="moon"></i></button>
         <button class="icon" id="openGuide" aria-haspopup="dialog" data-tip="guide"><b>?</b></button>
         <button class="icon" id="settings" data-tip="settings"><i data-icon="gear"></i></button>
@@ -59,7 +59,10 @@
           </div>
           <h2 data-i="canvasReady"></h2>
           <small id="caption"></small>
-          <button id="connectNovel" data-i="connectNovel" aria-haspopup="dialog"></button>
+          <div class="cols" id="imageSetup">
+            <button id="connectRelay" data-i="connectRelay" aria-haspopup="dialog"></button>
+            <button id="connectNovel" data-i="connectNovel" aria-haspopup="dialog"></button>
+          </div>
           <button id="chooseBase" aria-haspopup="dialog"><i data-icon="plus"></i><span data-i="importBase"></span></button>
         </div>
         <div class="row" id="mediaBar">
@@ -75,6 +78,16 @@
             <button data-bg="gray" data-tip="gray"><span></span></button>
           </div>
         </div>
+      </div>
+      <div id="studioComposer">
+        <div class="row spread">
+          <div class="seg row" id="studioPolarity" role="group" data-tip="write">
+            <button data-value="positive" data-i="positive" class="active"></button>
+            <button data-value="ai" data-i="ai"></button>
+          </div>
+          <button id="seePrompt"><i data-icon="pen"></i><span data-i="fullEditor"></span></button>
+        </div>
+        <textarea id="studioInput" rows="2"></textarea>
       </div>
       <div class="export-actions" id="exportBar" hidden>
         <button data-out="save" data-clean data-i="cleanSave"></button>
@@ -96,7 +109,6 @@
       </div>
       <div id="glance" class="row">
         <button id="seeParams"><i data-icon="sliders"></i><span></span></button>
-        <button id="seePrompt"><i data-icon="pen"></i><span></span></button>
       </div>
       <small id="balanceHint" hidden></small>
     </section>
@@ -127,6 +139,7 @@
             <button id="chooseAI" data-tip="switchModel" aria-haspopup="dialog"><span data-i="modelPlatform"></span></button>
             <button id="addAPI" data-i="addAPI" aria-haspopup="dialog" hidden></button>
           </div>
+          <button id="writeHostedAI" class="hosted-ai" hidden></button>
           <div id="aiOptionsPanel" inert><div>
           <button id="connectGuide" data-i="connectGuide" aria-haspopup="dialog"></button>
           <div id="providerRail" class="row rail" data-hscroll hidden></div>
@@ -165,7 +178,6 @@
             <button data-ai="angle"><i data-icon="film"></i><span data-i="angle"></span></button>
             <button data-ai="style"><i data-icon="palette"></i><span data-i="style"></span></button>
             <button id="reverse"><i data-icon="image"></i><span data-i="reverse"></span></button>
-            <button id="nameMain"><i data-icon="pen"></i><span data-i="nameShort"></span></button>
           </div>
           <div class="row spread filter-actions">
             <label class="row"><input type="checkbox" id="sendFilter"><span data-i="sendFilter"></span></label>
@@ -183,6 +195,7 @@
             <button id="cancel" hidden data-i="stop"></button>
           </div>
           <div id="livePhase" role="status"></div>
+          <div id="hostedReceipt" role="status" hidden></div>
           <small id="liveHint" hidden data-i="deepWait"></small>
           <div id="liveActions" class="row" hidden>
             <button id="retryTask" data-i="retry"></button>
@@ -347,7 +360,6 @@
         <div id="namingProviders" class="row rail" data-hscroll hidden></div>
         <p id="namingNotice"></p>
         <button id="connectNaming" class="primary" data-i="connectNaming" hidden></button>
-        <label class="row spread"><span data-i="autoNaming"></span><input type="checkbox" id="autoNameOnGenerate"></label>
         <div id="namingScope" class="row seg" role="group" data-tip="scope">
           <button data-value="pending" data-i="scopePending"></button>
           <button data-value="selected" data-i="scopeSelected"></button>
@@ -526,12 +538,19 @@
     <div class="row spread"><h2 id="guideTitle" data-i="guide"></h2><button class="icon" data-close data-tip="close"><i data-icon="close"></i></button></div>
     <div id="guideCards"></div>
   </dialog>
+  <template id="hostedOptions">
+    <div class="hosted-options row">
+      <div class="hosted-models choices" role="group"></div>
+      <label class="row"><span></span><input type="checkbox" role="switch"></label>
+    </div>
+  </template>
   <dialog id="modelSwitcher" aria-labelledby="modelTitle">
     <div class="row">
       <h2 id="modelTitle" data-i="switchModel"></h2>
       <button id="connectPlatform" class="sub"><i data-icon="plus"></i><span data-i="connectPlatform"></span></button>
       <button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button>
     </div>
+    <button id="hostedAI" class="hosted-ai" hidden></button>
     <label class="model-search">
       <i data-icon="search"></i>
       <input id="modelSearch" type="search" autocomplete="off" data-p="modelSearch" data-tip="modelSearch">
@@ -556,6 +575,11 @@
   </dialog>
   <dialog id="config">
     <div class="row spread"><h2 data-i="settings"></h2><button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button></div>
+    <div class="seg row" id="channels" role="group" data-tip="imageChannel">
+      <button data-channel="shang_relay" data-i="shang_relay"></button>
+      <button data-channel="official" data-i="official"></button>
+      <button data-channel="third_party" data-i="third_party"></button>
+    </div>
     <form id="credentials">
       <div class="row spread"><strong data-i="novelAccount"></strong><small id="status" role="status"></small></div>
       <div class="row">
@@ -565,8 +589,146 @@
       <p data-i="tokenHelp"></p>
       <label class="row"><input type="checkbox" id="remember"><span data-i="remember"></span></label>
     </form>
+    <form id="thirdCredentials" class="stack" hidden>
+      <label><span data-i="serverUrl"></span>
+        <input id="thirdUrl" type="url" required placeholder="https://" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <input id="thirdToken" type="password" data-p="key" data-tip="key" autocomplete="off">
+      <p data-i="thirdHelp"></p>
+      <div class="row spread">
+        <label class="row"><input type="checkbox" id="thirdRemember"><span data-i="remember"></span></label>
+        <button class="sub" data-i="connect"></button>
+      </div>
+      <small role="status" id="thirdStatus"></small>
+    </form>
+    <article class="stack" id="relayPanel" hidden>
+      <div class="row" id="relayConnection">
+        <i data-icon="lock"></i><strong id="relayHost"></strong>
+        <button id="relayEdit" aria-controls="relayAddress" aria-expanded="false" data-i="relayEdit"></button>
+      </div>
+      <div class="stack" id="relayAddress" hidden>
+        <input id="relayUrl" type="url" data-tip="serverUrl" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <div class="cols">
+          <button class="sub" id="relayDefault" data-i="relayDefault"></button>
+          <button id="relayApply" class="primary" data-i="useServer" hidden></button>
+        </div>
+      </div>
+      <div id="relaySite" class="stack">
+        <div id="relayAccount" class="stack" hidden>
+          <div class="stack" id="relayWallet">
+            <div class="row spread">
+              <div><small data-i="relayImageBalance"></small><strong id="relayCredits"></strong></div>
+              <button class="sub" id="relayRefresh" data-i="relayRefresh"></button>
+            </div>
+            <div class="row spread"><small data-i="relayPaidBalance"></small><b id="relayPaidCredits"></b></div>
+            <small id="relayMembership" hidden></small>
+            <div class="row spread"><small data-i="relayReserved"></small><b id="relayReserved"></b></div>
+            <div class="row spread"><small data-i="relayLimit"></small><b id="relayLimit"></b></div>
+          </div>
+          <button id="relayResume" data-i="relayResume" hidden></button>
+          <div class="stack" id="relayWaiting" hidden>
+            <div class="row spread"><strong data-i="relayPending"></strong><b id="relayDue"></b></div>
+            <small id="relayCheckHint" role="status"></small>
+            <button id="relayVerify" class="primary" data-i="relayVerify"></button>
+            <button id="relayReopen" data-i="relayReopen"></button>
+          </div>
+          <div class="stack" id="relaySuccess" role="status" hidden>
+            <strong id="relaySuccessText"></strong>
+            <button id="relayUseAI" data-i="relayUseAI" hidden></button>
+          </div>
+        </div>
+        <details id="relayShop" open>
+          <summary><i data-icon="gem"></i><span data-i="relayTopUp"></span><small id="relayPaymentLabel" hidden></small></summary>
+          <div class="stack">
+            <div class="seg row" id="relayPayment" role="group" data-tip="relayPaymentMethod" hidden>
+              <button data-value="afdian" data-i="relayAfdian"></button>
+              <button data-value="manual" data-i="relayManual"></button>
+              <button data-value="epay" data-i="relayEpay"></button>
+            </div>
+            <div class="stack" id="relayOrderList"></div>
+            <small id="relayEstimateHint" hidden></small>
+            <div id="relayShopActions">
+              <button id="relayProducts" data-i="relayProducts"></button>
+              <button id="relayOrders" data-i="relayOrders" hidden></button>
+              <button id="relayPricing" type="button" data-i="relayPricing"></button>
+            </div>
+            <div class="row" id="relayVoucher" hidden>
+              <input id="relayCdk" type="password" data-p="relayCodeHint" data-tip="relayCodeHint" autocomplete="off" required>
+              <button class="sub" id="relayRedeem" data-i="relayRedeem"></button>
+            </div>
+          </div>
+        </details>
+        <form id="relayAuth" class="stack">
+          <div class="row" id="relayPendingTopup" hidden>
+            <span role="status"></span>
+            <button type="button" id="relayCancelTopup" data-i="cancel"></button>
+          </div>
+          <div class="row" id="relayTabs">
+            <button type="button" data-value="login" data-i="relayLogin"></button>
+            <button type="button" data-value="register" data-i="relaySignup"></button>
+          </div>
+          <div id="relayRegistration" class="stack" hidden>
+            <input id="relayEmail" type="email" data-p="relayEmail" data-tip="relayEmail" autocomplete="email" autocapitalize="none">
+            <div class="row">
+              <input id="relayOtp" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" data-p="relayCode" data-tip="relayCode">
+              <button type="button" id="relaySend" class="sub"></button>
+            </div>
+          </div>
+          <input id="relayUser" data-p="relayUser" data-tip="relayUser" required autocomplete="username" autocapitalize="none" spellcheck="false">
+          <input id="relayPassword" type="password" required data-p="relayPassword" data-tip="relayPassword" autocomplete="current-password">
+          <div class="cols">
+            <label class="row"><input id="relayRemember" type="checkbox" checked><span data-i="relayRemember"></span></label>
+            <button class="primary" id="relaySignIn" data-i="relayLogin"></button>
+          </div>
+          <p data-i="relayRememberHint"></p>
+        </form>
+        <div class="seg row" id="relayPool" role="group">
+          <button data-value="economy" data-i="economy"></button>
+          <button data-value="paid" data-i="paidPool"></button>
+        </div>
+        <div class="stack" id="relayAccountTools" hidden>
+          <details id="relayKeys">
+            <summary data-i="relayKeys"></summary>
+            <div class="stack">
+              <label class="row spread"><span data-i="relayKeyBudget"></span>
+                <input id="relayKeyBudget" type="number" value="0" min="0" step="1" inputmode="numeric" required>
+              </label>
+              <div class="row">
+                <input id="relayKeyName" data-p="relayKeyName" data-tip="relayKeyName" maxlength="100" autocomplete="off" required>
+                <button class="sub" id="relayCreate" data-i="relayCreate"></button>
+              </div>
+              <div class="stack" id="relaySecret" hidden>
+                <p data-i="relayOneTime"></p>
+                <div class="row">
+                  <input id="relayNewKey" readonly autocomplete="off" data-tip="relayKeys" spellcheck="false">
+                  <button class="sub" id="relayCopy" data-i="copy"></button>
+                </div>
+              </div>
+              <button id="relayListKeys" data-i="relayRefresh"></button>
+              <div class="stack" id="relayKeyList"></div>
+            </div>
+          </details>
+          <button id="relayLogout" class="danger" data-i="relayLogout"></button>
+        </div>
+        <div class="cols" id="relayUtilities">
+          <button id="relayCloud"><i data-icon="download"></i><span data-i="relayCloud"></span></button>
+          <button id="relayGallery" type="button">
+            <i data-icon="palette"></i><span><span data-i="relayGallery"></span><br><small data-i="relayGalleryHint"></small></span>
+          </button>
+          <button id="relayCheck"><i data-icon="lock"></i><span data-i="relayCheck"></span></button>
+          <button id="relayPricingShortcut" type="button"><i data-icon="gem"></i><span data-i="relayPricing"></span></button>
+        </div>
+        <small id="relayReport" role="status" hidden></small>
+        <details>
+          <summary data-i="otaKey"></summary>
+          <input id="otaKey" autocomplete="off" autocapitalize="none" data-tip="otaKey" spellcheck="false">
+          <p data-i="otaKeyHelp"></p>
+        </details>
+      </div>
+    </article>
     <form id="providerForm">
       <strong data-i="assistant"></strong>
+      <button type="button" id="settingsHostedAI" class="hosted-ai" hidden></button>
       <div id="connectedProviders" class="row rail" data-hscroll role="group" data-tip="modelConnected" hidden></div>
       <label><span data-i="apiUrl"></span><input id="endpoint" type="text" inputmode="url" placeholder="https://" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <label><span id="apiName" data-i="apiName"></span><input type="password" autocomplete="off" id="key" data-p="key"></label>
@@ -743,7 +905,7 @@
       <small id="time"></small>
       <div class="row">
         <label><span data-i="title"></span><input id="title"></label>
-        <button id="rename"><i data-icon="pen"></i><span data-i="name"></span></button>
+        <button id="rename"><i data-icon="pen"></i><span data-i="renameImage"></span></button>
       </div>
       <label><span data-i="folder"></span><input id="group"></label>
       <div class="row rail" id="folders" data-hscroll hidden></div>

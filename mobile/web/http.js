@@ -46,6 +46,14 @@ export async function base64(blob) {
   return (await asDataUrl(blob)).split(',')[1]
 }
 
+export function decodeBase64(encoded) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(encoded)
+  const binary = atob(encoded)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
 const networkHints = {
   offline:'offline', timeout:'connectTimeout', dns:'dnsFailed', ssl:'sslFailed',
   refused:'refused', io:'disconnected'
@@ -66,13 +74,56 @@ function networkError(url, kind, diagnostic) {
   return Object.assign(new Error(message),{errorKind:kind,host})
 }
 
+// Treat server text as untrusted: even "message" may echo passwords, prompts or headers.
+const relayHints = {
+  INVALID_EMAIL:'relayEmailInvalid', EMAIL_DOMAIN_NOT_ALLOWED:'relayEmailInvalid',
+  MAIL_NOT_CONFIGURED:'relayMailNotConfigured', RESEND_NOT_CONFIGURED:'relayMailNotConfigured',
+  MAIL_FAILED:'relayMailFailed',
+  OTP_INVALID:'relayOtpInvalid', OTP_EXPIRED:'relayOtpInvalid', OTP_LOCKED:'relayOtpInvalid',
+  OTP_COOLDOWN:'limited', OTP_EMAIL_LIMIT:'limited', OTP_IP_LIMIT:'limited',
+  USERNAME_TAKEN:'relayTaken', EMAIL_ALREADY_REGISTERED:'relayTaken', WEAK_PASSWORD:'relayWeakPassword',
+  DEVICE_LIMIT:'relayDeviceLimit', DEVICE_IN_USE:'relayDeviceLimit', LOGIN_FAILED:'relayLoginFailed',
+  TOKEN_EXPIRED:'relaySession', INVALID_TOKEN:'relaySession', SESSION_REVOKED:'relaySession',
+  DEVICE_REVOKED:'relaySession', AUTH_REQUIRED:'relaySession', INSUFFICIENT_CREDITS:'insufficient',
+  USER_BLOCKED:'forbidden', RATE_LIMITED:'limited', DAILY_QUOTA_EXCEEDED:'relayRestricted',
+  POLICY_MAX_TILES:'relayRestricted', POLICY_MAX_PIXELS:'relayRestricted', POLICY_MAX_STEPS:'relayRestricted',
+  POLICY_MAX_REFS:'relayRestricted', API_KEY_LIMIT:'relayKeyLimit', PROOF_NOT_ALLOWED:'relayNoProof',
+  REGISTRATION_DISABLED:'relayUnavailable', CDK_DISABLED:'relayUnavailable', BAD_OTA_SIGNATURE:'otaBadSignature',
+  NO_PAID_CONNECTION:'busyServer', DISPATCH_UNAVAILABLE:'busyServer', UPSTREAM_429:'limited',
+  ECONOMY_POOL_EXHAUSTED:'relayPoolEmpty', APPROVAL_REQUIRED:'relayApproval', EXPLICIT_PAID_REQUIRED:'relayApproval',
+  TRIAL_RESTRICTED:'relayRestricted', CREDIT_SCOPE_RESTRICTED:'relayRestricted', ECONOMY_ONLY:'relayRestricted',
+  ARTIFACT_EXPIRED:'relayExpired', JOB_NOT_FOUND:'relayExpired', DOWNLOAD_BUDGET_EXCEEDED:'relayExpired',
+  INVALID_CDK:'relayCdkInvalid', CDK_INVALID_OR_USED:'relayCdkInvalid', CDK_NOT_FOUND:'relayCdkInvalid',
+  PAYMENT_NOT_CONFIGURED:'relayUnavailable', NOT_FOUND:'relayUnavailable'
+}
+
+export function relayFailure(code) {
+  const known = typeof code === 'string' && Object.hasOwn(relayHints,code)
+  return new Error(t(known ? relayHints[code] : 'relayJobFailed'))
+}
+
 function httpError({ status, body }, { url, headers }) {
   const novel = url.startsWith('https://image.novelai.net/')
-  const hint = {
+  let hint = {
     400:'badRequest', 401:novel ? 'novelToken' : 'unauthorized', 402:novel ? 'novelCredit' : 'insufficient',
     403:'forbidden', 404:'unknownModel', 405:'badRequest', 407:'proxyAuth', 408:'timeout', 413:'payloadTooLarge',
     422:'badRequest', 429:'limited', 504:'timeout'
   }[status] || (status >= 500 ? novel ? 'novelBusy' : 'busyServer' : 'httpFailed')
+  if (/\/v1\/(?:auth|account|assets|jobs|products|payments|cdk|api-keys|artists|ota)(?:[/?]|$)/.test(url)) {
+    let reply
+    try {
+      reply = JSON.parse(body)
+    } catch {
+      // A reverse proxy can return HTML, notably when mail delivery is unavailable.
+    }
+    const code = [reply?.error, reply?.message].find(value => typeof value === 'string' && Object.hasOwn(relayHints,value))
+    if (code) hint = relayHints[code]
+    else if (status === 404) hint = 'relayUnavailable'
+    else if (status === 401) hint = 'relaySession'
+    else if (url.endsWith('/cdk/redeem') && [400,409,410].includes(status)) hint = 'relayCdkInvalid'
+    else if (status === 503 && url.endsWith('/auth/email/otp')) hint = 'relayOtpDisabled'
+    return Object.assign(new Error(t(hint) + ' (' + status + ')'), {status, code})
+  }
   const parts = [t(hint) + ' (' + status + ')']
   // Only the official API's JSON message is eligible for display.
   if (novel) {
@@ -83,10 +134,10 @@ function httpError({ status, body }, { url, headers }) {
       // A proxy may send HTML instead of an API error. Keep the localized status.
       return Object.assign(new Error(parts[0]), {status})
     }
-    if (typeof message === 'string' && message.trim()) {
-      const token = headers.Authorization.replace(/^Bearer\s+/i, '')
+    const token = headers?.Authorization?.replace(/^Bearer\s+/i, '')
+    if (token && typeof message === 'string' && message.trim()) {
       const clean = message.replaceAll(token,'[Token]').replace(/Bearer\s+[^\s,;]+/gi,'[Token]')
-      if (!/authorization|api[-_ ]?key|cookie|https?:\/\//i.test(clean)) parts.push(clean.slice(0,400))
+      if (!/authorization|api[-_ ]?key|cookie|sk[-]shang-|https?:\/\//i.test(clean)) parts.push(clean.slice(0,400))
     }
   }
   return Object.assign(new Error(parts.join(' · ')), { status })
@@ -103,13 +154,14 @@ export async function request({ signal, ...payload }) {
     try {
       const res = await fetch(url, {
         method, headers, signal, credentials:'omit', redirect:'error',
-        body: bodyBase64 === undefined ? body : Uint8Array.from(atob(bodyBase64), c => c.charCodeAt(0))
+        body: bodyBase64 === undefined ? body : decodeBase64(bodyBase64)
       })
       response = {
         status: res.status,
         body: res.ok && responseType === 'base64' ? await base64(await res.blob()) : await res.text()
       }
     } catch (error) {
+      signal?.throwIfAborted()
       if (error.name === 'AbortError') throw error
       throw networkError(url,null,error.cause?.code || error.name)
     }

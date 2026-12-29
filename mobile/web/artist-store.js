@@ -162,6 +162,65 @@ function transact(db,mode,action) {
   })
 }
 
+// A different database keeps even a colliding server ID out of the local
+// auto-increment store. String keys hold cursors, [site, id] keys hold styles.
+let cloudDB, showCloud
+function openCloud() {
+  return cloudDB ??= new Promise((resolve,reject) => {
+    const req = indexedDB.open('NovelAI-Shang-CloudArtists',1)
+    req.onupgradeneeded = () => req.result.createObjectStore('artists')
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => resolve(req.result)
+  })
+}
+
+export async function cloudArtistSequence(site = '') {
+  return (await transact(await openCloud(),'readonly',store => store.get(site))) ?? 0
+}
+
+async function cloudRecords(site) {
+  const range = IDBKeyRange.bound([site],[site,[]])
+  return transact(await openCloud(),'readonly',store => store.getAll(range))
+}
+
+export async function syncCloudArtists(items, sequence, site = '') {
+  if (!Array.isArray(items) || !Number.isSafeInteger(sequence) || sequence < 0)
+    throw new Error(ui('cloudInvalid'))
+  const changes = items.map(row => {
+    const id = row?.artist_id ?? row?.id
+    if (!(Number.isSafeInteger(id) || (typeof id === 'string' && id.trim())))
+      throw new Error(ui('cloudInvalid'))
+    const key = [site,String(id)]
+    if (row.deleted === true || row.deleted === 1) return {key}
+    const {name} = row
+    const negative = row.negative_tags ?? row.negative ?? ''
+    const prompt = row.tags ?? row.prompt ?? row.text
+    if (typeof name !== 'string' || !name.trim() || typeof prompt !== 'string' || !prompt.trim() ||
+        typeof negative !== 'string') throw new Error(ui('cloudInvalid'))
+    // The server cannot supply a local ID, favorite, QuickTag key or remote image.
+    return {key, value:{id:JSON.stringify(key),category:'cloud',name,text:prompt,prompt,negative,characters:[],favorite:false}}
+  })
+  // Compare and advance inside the same transaction as the delta, so a delayed
+  // page cannot undo a tombstone or leave a cursor ahead of a failed write.
+  const previous = await transact(await openCloud(),'readwrite',store => {
+    const cursor = store.get(site)
+    cursor.onsuccess = () => {
+      if (sequence <= (cursor.result ?? 0)) return
+      for (const {key,value} of changes) {
+        if (value) store.put(value,key)
+        else store.delete(key)
+      }
+      store.put(sequence,site)
+    }
+    return cursor
+  })
+  if (sequence < previous) throw new Error(ui('cloudInvalid'))
+  const rows = await cloudRecords(site)
+  localStorage.setItem('cloudArtistSite',site)
+  showCloud?.(rows)
+  return rows.length
+}
+
 function button(key,glyph,compact = false) {
   const node = document.createElement('button')
   const title = t(key)
@@ -293,14 +352,25 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
   const grid = $('artistGrid')
   const board = $('mixBoard')
   const filterBar = $('artistFilters')
-  let db, items = [], matches = [], filter = 'all', limit = 24
+  let db, items = [], cloud = [], matches = [], filter = 'all', limit = 24
   let slots = []
+  const mixItem = id => items.find(row => row.id === id) || cloud.find(row => row.id === id)
   const ready = openArtists().then(async database => {
     db = database
     items = await transact(db,'readonly',store => store.getAll())
     items.reverse()
-    render()
+    const site = localStorage.getItem('cloudArtistSite')
+    if (site !== null) cloud = await cloudRecords(site)
+    selectFilter(!items.length && cloud.length ? 'cloud' : 'all')
   })
+  showCloud = rows => {
+    cloud = rows
+    const count = slots.length
+    slots = slots.filter(slot => mixItem(slot.id))
+    $('artistSearch').value = ''
+    selectFilter(cloud.length ? 'cloud' : 'all')
+    if (count && (items.length || cloud.length)) resize(count)
+  }
 
   async function coverImage(item) {
     // Gallery styles retain a portable thumbnail even after the art is deleted.
@@ -343,7 +413,9 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
 
   function render() {
     const q = $('artistSearch').value.trim().toLowerCase()
-    matches = items.filter(item =>
+    const recommended = filter === 'cloud'
+    const saved = recommended && new Set(items.filter(item => item.favorite).map(signature))
+    matches = (recommended ? cloud : items).filter(item =>
       (filter === 'all' || (filter === 'favorites' ? item.favorite : item.category === filter)) &&
       (!q || [item.name,item.text,item.prompt,item.negative,...item.characters.flatMap(c => [c.prompt,c.negative])]
         .join(' ').toLowerCase().includes(q)))
@@ -351,19 +423,27 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     for (const item of matches.slice(0,limit)) {
       const card = document.createElement('article')
       card.className = 'artist-card'
-      const cover = button('edit','pen',true)
+      // Editing or starring a recommendation explicitly creates a local copy.
+      const {id,...copy} = item
+      const editable = recommended ? {...copy,category:'artist'} : item
+      const action = recommended ? 'create' : 'edit'
+      const cover = button(action,'pen',true)
       cover.dataset.action = 'edit'
-      cover.dataset.artistId = item.id
+      cover.dataset.artistId = id
       if (item.cover) card.append(coverButton(item))
       const name = document.createElement('strong')
       name.textContent = item.name
-      cover.setAttribute('aria-label',t('edit') + ' · ' + name.textContent)
+      cover.setAttribute('aria-label',t(action) + ' · ' + name.textContent)
       cover.append(name)
-      cover.onclick = () => edit(item)
+      cover.onclick = () => edit(editable)
       const favorite = button('favorite','star',true)
       favorite.dataset.action = 'favorite'
-      favorite.setAttribute('aria-pressed',item.favorite)
-      favorite.onclick = () => save({...item, favorite:!item.favorite})
+      favorite.disabled = recommended && saved.has(signature(item))
+      favorite.setAttribute('aria-pressed',favorite.disabled || item.favorite)
+      favorite.onclick = () => {
+        favorite.disabled = true
+        return save({...editable, favorite:!item.favorite})
+      }
       const tools = document.createElement('div')
       for (const action of ['ai','draft','mix']) {
         const b = button(action,action === 'mix' && 'plus')
@@ -378,7 +458,8 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       fragment.append(card)
     }
     grid.replaceChildren(fragment)
-    const empty = !items.length
+    const empty = !items.length && !cloud.length
+    filterBar.querySelector('[data-filter=cloud]').hidden = !cloud.length
     $('artistEmpty').hidden = empty || matches.length > 0
     $('artistWelcome').hidden = !empty
     $('artistTools').hidden = $('artistFilters').hidden = $('mixer').hidden = empty
@@ -388,8 +469,8 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     if (empty) $('welcomeNew').before(open)
     else $('artistWelcome').before(open)
     $('artistMore').hidden = matches.length <= limit
-    $('artistMixer').disabled = !items.length
-    if (!items.length) setMixer(false)
+    $('artistMixer').disabled = empty
+    if (empty) setMixer(false)
   }
 
   function selectFilter(key) {
@@ -417,6 +498,12 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       b.onclick = () => selectFilter(key)
       filterBar.append(b)
     }
+    const recommended = document.createElement('button')
+    recommended.textContent = ui('cloudArtists')
+    recommended.dataset.filter = 'cloud'
+    recommended.style.gridColumn = '1 / -1'
+    recommended.onclick = () => selectFilter('cloud')
+    filterBar.append(recommended)
     $('mixPreview').setAttribute('aria-label',t('mixer'))
     selectFilter(filter)
     if (slots.length) drawSlots()
@@ -474,7 +561,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       items = items.filter(row => row.id !== item.id)
       const count = slots.length
       slots = slots.filter(slot => slot.id !== item.id)
-      if (items.length) resize(count)
+      if (items.length || cloud.length) resize(count)
       editor.close()
       render()
     }
@@ -728,8 +815,9 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     if (open && !slots.length) resize(2)
   }
   function randomId(exclude) {
-    const remaining = items.filter(row => !exclude.has(row.id))
-    const pool = remaining.length ? remaining : items
+    const choices = filter === 'cloud' || !items.length ? cloud : items
+    const remaining = choices.filter(row => !exclude.has(row.id))
+    const pool = remaining.length ? remaining : choices
     return pool[Math.floor(Math.random() * pool.length)].id
   }
   function resize(n) {
@@ -752,7 +840,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
   }
   function preview() {
     const parts = slots.map(slot => {
-      const text = items.find(row => row.id === slot.id).text
+      const text = mixItem(slot.id).text
       const raw = $('mixBan').checked ? text.split(/[,，]/)
         .filter(tag => !/^\s*-3(?:\.0+)?::artist collaboration::\s*$/i.test(tag)).join(',') : text
       if (!raw.trim()) return ''
@@ -771,8 +859,8 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       const line = document.createElement('div')
       line.className = 'mix-slot'
       const group = document.createElement('div')
-      const selected = items.find(item => item.id === slot.id)
-      const ordered = [selected,...items.filter(item => item !== selected)]
+      const selected = mixItem(slot.id)
+      const ordered = [selected,...items.filter(item => item !== selected),...cloud.filter(item => item !== selected)]
       choices(group,t('mixer') + ' ' + (i + 1),ordered.map(item => [item.id,item.name]),slot.id,id => {
         slot.id = id
         preview()
@@ -819,7 +907,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
   }
   function mix() {
     const prompt = $('mixPreview').value
-    const first = items.find(row => row.id === slots[0].id)
+    const first = mixItem(slots[0].id)
     return {name:'Mix · ' + first.name + ' × ' + slots.length,category:'style',cover:first.cover,
       prompt,text:prompt,negative:'',characters:[],favorite:true}
   }

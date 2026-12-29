@@ -1,3 +1,23 @@
+# 2.0.160-public.1
+
+## 简体中文
+
+- **2.0.153 · 漫画创作台**：随本保存省点、高清、6 档预设或自定义分辨率。支持互换宽高、让画框贴合分辨率、逐格查看尺寸与报价。
+- **2.0.154–2.0.156 · 三通道**：官方直连、第三方中转、尚中转站可独立配置，桌面端加密保存。支持素材去重、断点续领、爱发电支付与核验、CDK、个人 API 密钥、云端画师串增量同步、计费与图鉴入口、Ed25519 签名的界面热更新。
+- **2.0.157 · 13 项稳定性修复**：保护删除回滚备份，分离下载与归档，避免重复提交，修正取消、重试和计费状态。漫画本和书架一并提交，导出原子写入。退出等待上限 20 秒，更新启动与初始化分设 30 秒和 180 秒超时。
+- **2.0.158–2.0.160 · 写词与充值**：内置 DeepSeek Flash / V4 Pro 可选深度思考，仅扣充值本金，显示单行实扣回执。保留 21 个平台的自有 API。暖金卡片按费率估算张数并显示限购，支持恢复默认站点、6 秒 / 15 秒分段核验、到账后自动启用经济池及可选 AI 提醒。
+- **独立 Android**：版本对齐至 `2.0.160`（`200160`），保留三通道、充值卡、自动核验与激活、双模型写词和本地创作功能。网页资源与 APK 打包输入按字节同步。
+
+## 日本語
+
+- **Windows**：マンガの解像度を 4 モードから選び、コマごとの見積もりを確認できます。画像生成の接続先を公式・外部プロキシ・Shang 中継から選択。素材の重複送信防止、ダウンロード再開、決済・CDK・個人キー管理、画風タグの差分同期、署名付き UI 更新に対応。削除の巻き戻し、重複送信、マンガの保存と書き出し、終了処理など 13 件を修正しました。
+- **Windows・Android**：チャージカードに枚数の目安と購入上限を表示。入金確認後にエコノミーを自動で有効化します。内蔵 DeepSeek Flash / V4 Pro は思考設定を切り替えられ、チャージ分だけを消費し、実際の消費量を表示します。従来の 21 サービスも利用できます。Android 単体版は `2.0.160`（`200160`）です。
+
+## English
+
+- **Windows.** Add four manga resolution modes with per-panel quotes. Switch between NovelAI direct, a third-party proxy and the Shang relay. Deduplicate uploads, resume downloads, manage orders, CDKs and personal API keys, sync cloud style changes and verify signed UI updates. Address 13 stability issues including deletion rollback, duplicate submissions, manga saves, atomic exports and shutdown.
+- **Windows and Android.** Show estimated image counts and purchase limits on top-up cards, check payments and activate economy mode on receipt. Optional DeepSeek Flash and V4 Pro prompt writing supports deep thinking, uses only purchased credits and reports actual charges. Keep all 21 existing provider connections. Align standalone Android to `2.0.160` (`200160`).
+
 # 2.0.152-public.1
 
 ## Windows · Manga Studio and workspace
