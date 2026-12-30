@@ -74,31 +74,6 @@ function archivedPromptDraft(snapshot) {
     for(const owner of [result,...result.characters])owner.core=emptyPromptCore();
   return result;
 }
-function coreConflictSource(owner,side,terms) {
-  const label=side==='positive'?'正面':'负面',sources=[];
-  if(advancedPromptsActive()&&terms.some(t=>coreAtoms(owner.core?owner.core[side]:'').includes(t)))sources.push('核心'+label);
-  for(const chunk of activePromptChunks(owner,side))if(chunk.locked&&terms.some(t=>coreAtoms(chunk.text).includes(t)))sources.push('锁定块「'+chunk.name+'」'+label);
-  return sources.join('、');
-}
-function coreOwnerConflicts(owner) {
-  const source=owner;owner=chunkProtectedView(owner);
-  const errors=[];
-  for(const side of ['positive','negative']){
-    const label=side==='positive'?'正面':'负面';
-    const other=side==='positive'?'negative':'positive',same=new Set(coreAtoms(owner.core[side])),opposite=new Set(coreAtoms(owner.core[other]));
-    const variable=variableWithoutCore(owner[side],owner.core[side]);
-    for(const p of coreUnits(variable)){
-      const atoms=coreAtoms(p.text),clashes=[...new Set(atoms.filter(t=>opposite.has(t)))],duplicates=[...new Set(atoms.filter(t=>same.has(t)))];
-      if(clashes.length)errors.push(label+'「'+clashes.join('、')+'」与'+coreConflictSource(source,other,clashes)+'冲突');
-      else if(duplicates.length)errors.push(label+'权重组重复包含'+coreConflictSource(source,side,duplicates)+'：「'+duplicates.join('、')+'」');
-    }
-    for(const p of coreUnits(owner.core[side])){
-      const clashes=[...new Set(coreAtoms(p.text).filter(t=>opposite.has(t)))];
-      if(clashes.length)errors.push(coreConflictSource(source,side,clashes)+'与'+coreConflictSource(source,other,clashes)+'重复：「'+clashes.join('、')+'」');
-    }
-  }
-  return [...new Set(errors)];
-}
 function retainOwnerCore(incoming, before,enabled=advancedPromptsActive()) {
   const result=clone(incoming);
   if(before && before.core){

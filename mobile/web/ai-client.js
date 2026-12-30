@@ -1,6 +1,7 @@
 import { request } from './http.js';
 import { t } from './i18n.js';
 import { firstRole, galleryLabel, namingTags } from './gallery-naming.js';
+import { applyDeepSeekOptimization } from './deepseek-optimizer.js';
 
 export const PROTOCOLS = ['openai', 'responses', 'claude', 'gemini', 'azure', 'auto'];
 
@@ -341,7 +342,7 @@ export function modelOptions(config) {
   return selected;
 }
 
-export function buildAIRequest(config, { system, text, jpeg, compact = false, maxTokens = 2048 }) {
+export function buildAIRequest(config, { system, text, jpeg, compact = false, maxTokens = 2048, promptTask = false }) {
   const { url, model, protocol, base } = endpoint(config);
   const headers = apiHeaders(protocol, config.key, config.headers);
   // The short connection probe and gallery organizer keep their existing token caps.
@@ -408,6 +409,12 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false, ma
     }
   }
   if (speed !== 'default') body[protocol === 'claude' ? 'speed' : protocol === 'gemini' ? 'serviceTier' : 'service_tier'] = speed;
+  if (promptTask) {
+    body = applyDeepSeekOptimization(body, {
+      model, enabled:config.deepseekOptimizationEnabled ?? globalThis.localStorage?.deepseekOptimizationEnabled !== 'false',
+      supportsThinking:protocol === 'openai' && url.hostname === 'api.deepseek.com',
+    });
+  }
   return { protocol, url: url.href, method: 'POST', headers, body: JSON.stringify(body), responseType: 'text' };
 }
 
@@ -640,10 +647,15 @@ export function exportSystemPromptPayload({ chatMode, systemPrompt, strictPrompt
 const tasks = {
   write: 'Translate the description into a vivid image prompt.',
   optimize: 'Refine the prompt, remove conflicts and preserve the subject.',
-  angle: 'Choose a different camera angle and framing; retain the characters and style.',
-  style: 'Change the art style and lighting; preserve the subjects and composition.',
+  angle: 'Choose a different camera angle and framing. Remove conflicting viewpoints from positive and negative tags. Preserve the characters and any requested style.',
+  style: 'Change the art style and lighting only. Replace old artist and rendering tags; never copy reference characters, clothing or scenery. Keep the current subjects and composition unless explicitly changed.',
   reverse: 'Describe the supplied image to reproduce its subjects, composition, style and lighting.',
 };
+
+// Append the filtered text unchanged. The built-ins never enter the editable draft.
+export function quickInstruction(modes, text) {
+  return [...modes.map(mode => tasks[mode]), text].filter(Boolean).join('\n');
+}
 
 const draftFormat = 'Return ONLY JSON: {"prompt":"...","negative":"...","characters":[{"prompt":"...","negative":"..."}]}. ' +
   'Use [] for no characters. Optional character fields: name (string), x and y (numbers).';
@@ -665,7 +677,8 @@ export async function askAI(config, { action, text = '', image, signal, received
   }
   const system = instructions + '\n' + draftFormat;
   const jpeg = image ? await preview(image, 1280, 0.88) : undefined;
-  return parseAIPromptResult(await complete(config, { system, text, jpeg }, signal, received));
+  const promptTask = chatMode === 'prompt' && Object.hasOwn(tasks, action);
+  return parseAIPromptResult(await complete(config, { system, text, jpeg, promptTask }, signal, received));
 }
 
 function namingHint(prompt) {

@@ -26,7 +26,7 @@ function concisePromptStatus(request){
   return '已返回 · 待填入';
 }
 function fillConcisePrompt(text){
-  const input=$('chatInput');input.value=text;
+  const input=$('chatInput');input.value=refillV2AIMessage(text);
   input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
 }
 function renderConcisePromptFeed(){
@@ -63,11 +63,12 @@ function renderConcisePromptFeed(){
           card.answer=pureChatAnswer(request.id);
           actions.append(card.answer.copy,card.answer.apply);card.append(card.answer.body);
         }else{
-          const refill=document.createElement('button');refill.type='button';refill.textContent='回填';refill.onclick=()=>fillConcisePrompt(snippet.textContent);
+          const refill=document.createElement('button');refill.type='button';refill.textContent='回填';refill.onclick=()=>fillConcisePrompt(card.instruction);
           actions.append(refill);
         }
       }
-      const text=aiRequestInputText(request),label=concisePromptStatus(request);
+      card.instruction=aiRequestInputText(request);
+      const text=card.answer?card.instruction:v2AIDisplayText(card.instruction),label=concisePromptStatus(request);
       const [snippet,actions]=card.children,status=actions.firstElementChild;
       if(card.answer){
         const content=request.text||request.activity.raw_text||request.activity.preview||'';
@@ -81,7 +82,7 @@ function renderConcisePromptFeed(){
   }
   const recent=pure?[]:aiQuickTools?.instructions.slice(0,3);
   const label=pure?'直接与 AI 对话，回复后自动填入提示词。':[conciseAutoAuditEnabled?'平时仅本地规则过滤':'审查过滤已关闭',conciseFailAutoAIActive()?'未过才用 AI':'未过不自动调用 AI',aiAutoGenerateEnabled?'填入后生图':'填入后手动生图'].join(' · ');
-  const signature=JSON.stringify([label,recent?.map(item=>item.text)]);
+  const signature=JSON.stringify([label,recent?.map(item=>v2AIDisplayText(item.text))]);
   if(list.dataset.scope===scope&&list.firstElementChild?.emptySignature===signature)return;
   const empty=document.createElement('div');empty.className='concise-prompt-empty';
   const summary=document.createElement('p');summary.textContent=label;
@@ -89,7 +90,7 @@ function renderConcisePromptFeed(){
   if(recent?.length){
     const chips=document.createElement('div');chips.className='concise-prompt-chips';
     for(const item of recent){
-      const chip=document.createElement('button');chip.type='button';chip.textContent=item.text;chip.title=item.text;
+      const chip=document.createElement('button');chip.type='button';chip.textContent=chip.title=v2AIDisplayText(item.text);
       chip.onclick=()=>fillConcisePrompt(item.text);chips.append(chip);
     }
     empty.append(chips);
@@ -208,8 +209,14 @@ function bindConciseAuditPeek(){
     if(event.key==='Escape'&&!event.isComposing&&!pop.hidden){event.preventDefault();closeConciseAuditPopover(true);}
   });
   document.addEventListener('pointerdown',event=>{if(!pop.hidden&&!pop.contains(event.target)&&!peek.contains(event.target))closeConciseAuditPopover();});
-  window.addEventListener('resize',()=>{if(!pop.hidden)positionConciseAuditPopover();});
-  document.addEventListener('scroll',()=>{if(!pop.hidden)positionConciseAuditPopover();},true);
+  let frame;
+  function schedulePosition(){
+    if(!pop.hidden&&!frame)frame=requestAnimationFrame(()=>{
+      frame=0;if(!pop.hidden)positionConciseAuditPopover();
+    });
+  }
+  window.addEventListener('resize',schedulePosition);
+  document.addEventListener('scroll',schedulePosition,{capture:true,passive:true});
 }
 function bindConciseMode(enabled){
   conciseModeEnabled=!!enabled;renderConciseMode();

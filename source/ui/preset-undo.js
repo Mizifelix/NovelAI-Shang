@@ -213,11 +213,19 @@ async function togglePreset(preset) {
   }finally{presetToggleBusy.delete(workspace);renderPresetUndo();}
 }
 function renderPresetUndo() {
-  const busy=presetToggleBusy.has(editorAIWorkspace());
+  const first=$('presetList').firstElementChild;
+  if(!first?.hasAttribute('data-preset'))return;
+  const busy=presetToggleBusy.has(editorAIWorkspace()),record=presetUndoRecords.get(presetRecordKey(kind));
+  const last=first.undoState;
+  if(last&&last.busy===busy&&last.id===record?.presetId&&last.committed===record?.committed)return;
+  first.undoState={busy,id:record?.presetId,committed:record?.committed};
   for(const button of document.querySelectorAll('#presetList [data-preset]')){
-    const id=button.dataset.preset,record=presetUndoRecords.get(presetRecordKey(presetById(id).kind));
+    const id=button.dataset.preset;
     const matches=record?.presetId===id,active=matches&&record.committed,pending=matches&&!record.committed;
-    button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));button.disabled=busy;
+    if(button.disabled!==busy)button.disabled=busy;
+    if(button.getAttribute('aria-pressed')===String(active)&&button.presetPending===pending)continue;
+    button.presetPending=pending;
+    button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
     button.title=active?'再次点击恢复替换前内容':pending?'替换尚未保存，点击恢复':'点击替换，再次点击恢复';
   }
 }

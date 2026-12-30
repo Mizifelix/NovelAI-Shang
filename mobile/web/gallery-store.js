@@ -209,10 +209,12 @@ export async function listFolders() {
   return counts
 }
 
-export async function matchingIds(matches) {
+export async function matchingIds(matches,folder) {
+  const source = tx => folder === undefined ? tx.objectStore('images') : tx.objectStore('images').index('folder')
+  if (!matches) return run('images','readonly',tx => source(tx).getAllKeys(folder))
   const ids = []
   await run('images', 'readonly', tx => {
-    const rows = tx.objectStore('images').openCursor()
+    const rows = source(tx).openCursor(folder)
     rows.onsuccess = () => {
       const cursor = rows.result
       if (!cursor) return
@@ -223,7 +225,7 @@ export async function matchingIds(matches) {
   return ids
 }
 
-export async function listImages({ before, after, sort = 'latest', cursor:anchor, limit, matches } = {}) {
+export async function listImages({ before, after, sort = 'latest', cursor:anchor, limit, matches, folder } = {}) {
   const rows = []
   await run('images', 'readonly', tx => {
     const images = tx.objectStore('images')
@@ -232,12 +234,20 @@ export async function listImages({ before, after, sort = 'latest', cursor:anchor
     const key = byName && anchor ? [anchor.title,anchor.id] : anchor?.id ?? after ?? before
     const range = key === undefined ? null
       : ascending ? IDBKeyRange.lowerBound(key,true) : IDBKeyRange.upperBound(key,true)
-    const source = byName ? images.index('title') : images
-    const request = source.openCursor(range, ascending ? 'next' : 'prev')
+    const byFolder = !byName && folder !== undefined
+    const source = byName ? images.index('title') : byFolder ? images.index('folder') : images
+    const request = source.openCursor(byFolder ? folder : range, ascending ? 'next' : 'prev')
     request.onsuccess = () => {
       const cursor = request.result
       if (!cursor) return
-      if (!matches || matches(cursor.value)) rows.push(cursor.value)
+      // Duplicate folder keys are ordered by primary key. Seek past the old
+      // page without deserializing unrelated rows or re-scanning the prefix.
+      if (byFolder && key !== undefined) {
+        if (ascending ? cursor.primaryKey < key : cursor.primaryKey > key) return cursor.continuePrimaryKey(folder,key)
+        if (cursor.primaryKey === key) return cursor.continue()
+      }
+      const row = cursor.value
+      if ((!byName || folder === undefined || row.folder === folder) && (!matches || matches(row))) rows.push(row)
       if (rows.length !== limit) cursor.continue()
     }
     return request

@@ -2,10 +2,9 @@ import {
   PRESETS, listModels, modelCapabilities, modelOptions, presetModels,
   rememberModelCapabilities, forgetModelCapabilities
 } from './ai-client.js'
-import { icon } from './icons.js'
+import { $, el, icon, pressed } from './icons.js'
 import { t } from './i18n.js'
 
-const $ = id => document.getElementById(id)
 const presets = new Map(PRESETS.map(p => [p.id,p]))
 // Synced desktop connections use relay:host. Keep their IDs, options and MRU entries intact.
 export const isRelaySlot = id => id.startsWith('auto:') || id.startsWith('relay:')
@@ -17,19 +16,10 @@ export function providerName(id) {
 }
 const same = (a,b) => a.id === b?.id && a.model === b.model
 const modelKey = ({id,model}) => JSON.stringify([id,model])
-function el(tag,text) {
-  const node = document.createElement(tag)
-  if (text !== undefined) node.textContent = text
-  return node
-}
 function glyph(name) {
   const node = el('i')
   icon(node,name)
   return node
-}
-function pressed(button,yes) {
-  button.classList.toggle('active',yes)
-  button.setAttribute('aria-pressed',yes)
 }
 
 const optionLabels = {
@@ -50,7 +40,7 @@ function badges(config) {
   return labels.join(' · ')
 }
 
-export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
+export function initModelSwitcher({provider, openAPI, onChange, work, notify, personal}) {
   const sheet = $('modelSwitcher'), search = $('modelSearch'), filters = $('modelFilters')
   const list = $('modelList'), options = $('modelOptions'), inline = $('aiInlineOptions')
   // Keep session-only keys out of the saved connections, even when switching providers.
@@ -67,7 +57,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
   let order = [...new Set([provider?.id, ...recent.map(item => item.id), ...Object.keys(saved)])]
     .filter(id => accounts[id])
   const connected = () => order.map(id => accounts[id])
-  let filter
+  let filter, reusable = false
 
   function rememberChoice({id,model,thinking='default',effort='default',speed='default'}) {
     const choice = {id,model,thinking,effort,speed}
@@ -111,6 +101,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
   }
 
   function renderOptions() {
+    reusable = false
     inline.hidden = options.hidden = !provider
     if (!provider) return
     $('currentModel').textContent = providerName(provider.id) + ' · ' + provider.model
@@ -152,6 +143,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
     work(async signal => {
       const models = await listModels(account,signal)
       if (!accounts[id]) return
+      reusable = false
       catalog.set(id,models)
       if (saved[id]) rememberModelCapabilities(accounts[id])
       if (provider.id === id) onChange(provider)
@@ -202,7 +194,8 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
     Object.assign(button.dataset,{id,model})
     button.title = model
     button.onclick = () => choose(item)
-    pressed(button,same(item,provider))
+    const selected = personal() && same(item,provider)
+    pressed(button,selected)
     const text = el('span')
     text.append(el('b',model))
     const meta = []
@@ -214,7 +207,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
     }
     if (meta.length) text.append(el('small',meta.join(' · ')))
     button.append(text)
-    if (same(item,provider)) button.append(glyph('check'))
+    if (selected) button.append(glyph('check'))
     if (group === 'connected') {
       line.append(button,refreshButton(id))
       return line
@@ -238,13 +231,14 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
   }
 
   function renderList() {
+    reusable = false
     const query = search.value.trim().toLowerCase()
     const matches = text => text.toLowerCase().includes(query)
     const result = document.createDocumentFragment()
     function section(key,title,symbol) {
       const card = el('section')
       card.dataset.group = key
-      if (provider?.id === key) card.dataset.current = 'true'
+      if (personal() && provider?.id === key) card.dataset.current = 'true'
       const heading = el('div')
       heading.className = 'row model-heading'
       if (symbol) heading.append(glyph(symbol))
@@ -255,7 +249,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
       return card
     }
     function group(key,title,items,symbol,parent = result) {
-      const rows = items.filter(({id,model}) => matches(id) || matches(model) || matches(providerName(id)))
+      const rows = !query ? items : items.filter(({id,model}) => matches(id) || matches(model) || matches(providerName(id)))
       if (!rows.length) return
       const card = section(key,title,symbol)
       // Search the whole catalog, but only build visible batches of large remote lists.
@@ -287,8 +281,8 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
       const {id} = preset
       if (filter !== 'all' || accounts[id]) continue
       const label = providerName(id)
-      const models = names(preset)
-      if (query && models.length) group(id,label,models.map(model => ({id,model})),null,more)
+      const models = query ? names(preset) : []
+      if (models.length) group(id,label,models.map(model => ({id,model})),null,more)
       else if (matches(label) || matches(id)) {
         const button = el('button',label)
         button.dataset.configure = id
@@ -308,12 +302,13 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
       result.append(el('p',t('modelEmpty')))
     }
     list.replaceChildren(result)
+    if (sheet.open && !personal()) list.scrollTop = 0
   }
   function update() {
     limits.clear()
     for (const button of filters.children) pressed(button,button.dataset.filter === filter)
     renderList()
-    list.scrollTop = 0
+    if (sheet.open && personal()) list.scrollTop = 0
   }
   search.oninput = () => {
     manual.clear()
@@ -329,7 +324,7 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
   list.onpointerdown = event => {
     if (list.scrollTop > 0) event.stopPropagation()
   }
-  function open() {
+  function resetList() {
     filter = 'all'
     manual.clear()
     search.value = ''
@@ -343,16 +338,21 @@ export function initModelSwitcher({provider, openAPI, onChange, work, notify}) {
       filters.append(button)
     }
     update()
-    renderOptions()
+    reusable = true
+  }
+  function open() {
+    // Keep only the pristine first page; edits, locale, catalog and account changes invalidate it.
+    if (!reusable || manual.size) resetList()
+    else list.querySelector('details[open]')?.removeAttribute('open')
     sheet.showModal()
     filters.scrollLeft = 0
     const current = list.querySelector('[data-current=true]')
-    if (current) list.scrollTop = current.offsetTop - list.offsetTop
+    list.scrollTop = current ? current.offsetTop - list.offsetTop : 0
   }
   $('chooseAI').onclick = open
   $('connectPlatform').onclick = () => { sheet.close(); openAPI() }
   sheet.onclose = () => {
-    if (!sheet.open) list.replaceChildren()
+    if (!sheet.open && (!reusable || manual.size)) list.replaceChildren()
   }
   return {
     connected,

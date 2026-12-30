@@ -36,7 +36,7 @@
 .artist-panel>input{width:100%;flex-shrink:0}
 .artist-list{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));align-content:start;gap:8px;padding:2px 2px 8px;scrollbar-gutter:stable}
 .artist-empty{grid-column:1/-1;padding:28px 0;text-align:center;color:var(--muted);font-size:12px}
-.artist-card{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);overflow:hidden}
+.artist-card{display:flex;flex-direction:column;contain:layout paint;min-width:0;border:1px solid var(--line);overflow:hidden}
 .artist-card:hover{border-color:var(--gold-line);box-shadow:0 8px 18px -10px #3c2d1440}
 .artist-card button{border:0;border-radius:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .artist-thumb{display:block;aspect-ratio:4/5;width:100%;background-color:var(--panel-2);background-image:conic-gradient(var(--field) 25%,transparent 0 50%,var(--field) 0 75%,transparent 0);background-size:16px 16px;overflow:hidden}

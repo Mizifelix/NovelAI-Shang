@@ -27,7 +27,7 @@ function invalidateGalleryImages(ids=null){
     galleryImageCache.delete(id);
   }
 }
-async function cachedGalleryImage(id){
+function galleryImageEntry(id){
   let entry=galleryImageCache.get(id);
   if(entry){galleryImageCache.delete(id);galleryImageCache.set(id,entry);}
   else{
@@ -39,18 +39,36 @@ async function cachedGalleryImage(id){
     galleryImageCache.set(id,entry);
     if(galleryImageCache.size>12)galleryImageCache.delete(galleryImageCache.keys().next().value);
   }
-  const image=await entry.promise;
+  return entry;
+}
+async function cachedGalleryImage(id){
+  const entry=galleryImageEntry(id),image=await entry.promise;
   if(entry.invalidated)return cachedGalleryImage(id);
   return {...image,snapshot:clone(image.snapshot)};
 }
 function preloadAdjacentGalleryImages(id){
-  const ordered=galleryDisplayImages().filter(image=>!image.missing),index=ordered.findIndex(image=>image.id===id);
-  if(index<0)return;
   const revision=gallerySelectionRevision;
+  // Start the shared RPC before the next keypress. Only pixel decoding waits for idle.
   queueMicrotask(()=>{
     if(revision!==gallerySelectionRevision)return;
-    for(const adjacent of [ordered[index-1],ordered[index+1]])if(adjacent&&images.some(image=>image.id===adjacent.id))
-      void cachedGalleryImage(adjacent.id).catch(()=>{}); // Speculative prefetch must not fail navigation.
+    const ordered=galleryDisplayImages(),index=ordered.findIndex(image=>image.id===id);
+    if(index<0||ordered[index].missing)return;
+    for(const step of [-1,1]){
+      let i=index+step;
+      while(ordered[i]?.missing)i+=step;
+      if(!ordered[i])continue;
+      const entry=galleryImageEntry(ordered[i].id);
+      void entry.promise.then(image=>{
+        if(entry.warmed||image.missing||revision!==gallerySelectionRevision||image.snapshot.width*image.snapshot.height>4194304)return;
+        requestIdleCallback(()=>{
+          if(revision!==gallerySelectionRevision||entry.invalidated||document.hidden)return;
+          entry.warmed=true;
+          const preview=new Image();
+          preview.decoding='async';preview.src=image.image;
+          void preview.decode().catch(()=>{entry.warmed=false;});
+        });
+      },()=>{}); // Navigation reports read errors on demand.
+    }
   });
 }
 // Mutations anywhere in the app (including AI/background jobs) cross this boundary.
@@ -174,7 +192,7 @@ let galleryRangeAnchor = null;
 const GALLERY_DRAG_MIME='application/x-novelai-gallery';
 let dragExportBase='';
 let galleryDrag=null, galleryDropMark=null, galleryOrderBusy=false, galleryLoadedView='', galleryRefreshSerial=0;
-let galleryScrollFrame=0, galleryScrollStep=0, galleryIgnoreClickUntil=0;
+let galleryScrollFrame=0, galleryScrollStep=0, galleryIgnoreClickUntil=0, galleryScrolled=false;
 let galleryBrowseSerial=0, galleryFolderSave=Promise.resolve();
 let previewScale = 1, previewFit = true, previewDrag = null;
 let previewMode = 'gallery', previewArtist = null;
@@ -477,6 +495,8 @@ async function showSendFilterPreview() {
   }
 }
 
+function toastError(error){toast(error.message,true);}
+function toastFailure(error){toast(error.message||String(error),true);}
 function toast(message, error = false) {
   const theaterDialog=$('galleryTheaterDialog');
   if(theaterDialog.open){
@@ -708,7 +728,9 @@ function restoreCharacterFields(){
   characterInputs.forEach((id,i)=>{
     const area=$(id),[start,end,direction,top,left]=fields[i];
     area.setSelectionRange(start,end,direction);
-    area.scrollTop=top;area.scrollLeft=left;
+    if(area.value){
+      area.scrollTop=top;area.scrollLeft=left;
+    }
   });
 }
 function updateCharacterTab(index){
@@ -736,7 +758,7 @@ function beginCharacterNameEdit(index){
     owner.name=cancel?original:input.value.trim()||original;
     if(draft===boundDraft&&draft.characters[index]===owner){
       input.replaceWith(button);$('characterName').value=owner.name;renderCharacterName();
-      persist(false);void flush().catch(error=>toast(error.message||String(error),true));
+      persist(false);void flush().catch(toastFailure);
     }
   };
   input.onkeydown=event=>{
@@ -804,7 +826,7 @@ function renderCharacters() {
   view.index=activeCharacter;
   const next=view.slots[activeCharacter]??={};
   const changed=next!==displayedSlot;
-  if(changed)rememberCharacterFields();
+  if(changed&&!switchingImage)rememberCharacterFields();
   displayedSlot=next;
   const tabs=$('characterTabs');
   if(!draft.characters.length)tabs.innerHTML='<span class="empty-tab">从左侧选角色，或直接填写</span>';
@@ -946,8 +968,11 @@ function presetMatches(preset,query){
     presetSearchIndex.set(preset,(preset.name+JSON.stringify(preset.payload)).toLowerCase());
   return presetSearchIndex.get(preset).includes(query);
 }
+let presetView;
 function renderPresets() {
   const query = $('presetSearch').value.trim().toLowerCase();
+  if(presetView?.items===presets&&presetView.kind===kind&&presetView.query===query)return renderPresetUndo();
+  presetView={items:presets,kind,query};
   const visible = presets.filter(p => p.kind === kind && presetMatches(p,query));
   $('presetCount').textContent = visible.length;
   $('presetList').innerHTML = visible.length ? visible.map(p => {
@@ -956,9 +981,6 @@ function renderPresets() {
   }).join('') : `<div class="empty-small">${query ? '没有匹配的预设' : '还没有预设<br>写好后点「保存」'}</div>`;
   document.querySelectorAll('#presetTabs button').forEach(b => b.classList.toggle('active', b.dataset.kind === kind));
   renderPresetUndo();
-}
-async function loadPreset(id) {
-  return togglePreset(presetById(id));
 }
 
 function openSave(type) {
@@ -1013,22 +1035,27 @@ const galleryDetail=(()=>{
   function schedule(){
     clearTimeout(timer);timer=setTimeout(read,120);
   }
-  const resize=new ResizeObserver(schedule);
+  const resize=new ResizeObserver(entries=>{
+    for(const {target,borderBoxSize:[box]} of entries){
+      const item=visible.get(target);
+      if(item)item.extent=Math.max(box.inlineSize,box.blockSize);
+    }
+    schedule();
+  });
   function release(node){
     resize.unobserve(node);visible.delete(node);node.removeAttribute('srcset');
   }
   const observer=new IntersectionObserver(entries=>{
-    for(const {target,isIntersecting} of entries){
+    for(const {target,isIntersecting,boundingClientRect:box} of entries){
       if(!isIntersecting||!target.isConnected||!ids.has(target)){release(target);continue;}
-      visible.set(target,{id:ids.get(target),edge:0});
+      visible.set(target,{id:ids.get(target),edge:0,extent:Math.max(box.width,box.height)});
       resize.observe(target);
     }
     schedule();
   });
   window.addEventListener('resize',schedule);
-  function desired(node){
-    const box=node.getBoundingClientRect();
-    const pixels=Math.max(box.width,box.height)*devicePixelRatio;
+  function desired(extent){
+    const pixels=extent*devicePixelRatio;
     if(pixels<112)return 0;
     return [384,512,768,1024].find(size=>size>=pixels*1.25)??1280;
   }
@@ -1040,7 +1067,7 @@ const galleryDetail=(()=>{
         const batch=[];
         let edge=0;
         for(const [node,item] of visible){
-          const size=desired(node);
+          const size=desired(item.extent);
           if(item.edge>=size||edge&&size!==edge)continue;
           edge=size;batch.push([node,item]);item.edge=edge;
           if(batch.length===4)break;
@@ -1113,7 +1140,7 @@ function createGalleryCard(id){
   check.className='thumb-check';check.setAttribute('aria-hidden','true');
   const card={item,button,jump,trash,check,picture:button.firstElementChild,caption:button.lastElementChild};
   galleryCards.set(id,card);
-  galleryDetail.watch(card.picture,id);
+  card.picture.decoding='async';galleryDetail.watch(card.picture,id);
   return card;
 }
 function dropGalleryCard(id){
@@ -1491,8 +1518,8 @@ async function refreshImages(mode='force',options=null){
     galleryTailTarget=GALLERY_PAGE_SIZE;
     if(state.lineages)imageLineages=state.lineages;
     galleryCharacters=state.characters;galleryLoadedView=key;
+    if(!sameView&&galleryScrolled)$('gallery').scrollTop=0;
     renderFolders();
-    if(!sameView)$('gallery').scrollTop=0;
     renderGallery();
     if($('galleryTheaterDialog').open&&mode!=='manga-filter')await refreshTheater(mode==='favorite');
     return true;
@@ -1888,7 +1915,7 @@ async function selectImage(id,keepContinuousWindow=false,revision=++gallerySelec
   if(favoriteWrites.has(id))selected.favorite=favoriteWrites.get(id).value;
   if(galleryFolder===null||galleryFolder===image.folder)galleryFolderSelections.set(galleryFolder,id);
   renderDraftContext();
-  if (!selected.missing) $('mainImage').src = selected.image;
+  if (!selected.missing&&$('mainImage').getAttribute('src')!==selected.image) $('mainImage').src = selected.image;
   $('mainImage').draggable = !selected.missing && $('stageInpaintLayer').hidden && $('stageMangaLayer').hidden;
   $('mainImage').hidden = selected.missing; $('imageEmpty').hidden = !selected.missing;
   syncCharacterCoordsStage();
@@ -1903,7 +1930,7 @@ async function selectImage(id,keepContinuousWindow=false,revision=++gallerySelec
     `${d.width} × ${d.height}`, model, `${d.steps} steps`, d.seed!==''&&d.seed!=null&&`Seed ${d.seed}`
   ].filter(Boolean).join(' · ');
   syncFavoriteButton();
-  for (const id of ['favoriteBtn','exportBtn','inspectBtn','reuseBtn','moveImageBtn','deleteImageBtn','imageTitle','renameImageBtn','promptAutoNameBtn','locateImageBtn']) $(id).disabled = false;
+  for (const id of ['favoriteBtn','inspectBtn','reuseBtn','deleteImageBtn']) $(id).disabled = false;
   for (const id of ['exportBtn','copyImageFileBtn','moveImageBtn','imageTitle','renameImageBtn','promptAutoNameBtn','locateImageBtn']) $(id).disabled = selected.missing;
   syncGalleryActiveSelection();
   if(!switchingImage)syncImageNamingUI();
@@ -1914,6 +1941,8 @@ async function selectImage(id,keepContinuousWindow=false,revision=++gallerySelec
   return true;
 }
 function setEditorSwitching(busy){
+  // Snapshot scroll positions before invalidating the editor, not halfway through renderDraft.
+  if(busy&&!switchingImage)rememberCharacterFields();
   switchingImage=busy;
   // Keep the two navigation actions reachable even while a gallery read is pending.
   for(const node of document.querySelectorAll(`
@@ -2171,10 +2200,9 @@ function previewPosition(anchorX, anchorY) {
 function applyPreviewScale(scale, {x,y,px,py}=previewPosition()) {
   const stage=$('previewViewport'),image=$('previewImage');
   previewScale = Math.max(.05, Math.min(8, scale));
-  image.style.width = `${image.naturalWidth * previewScale}px`;
-  image.style.height = `${image.naturalHeight * previewScale}px`;
-  stage.scrollLeft = px * image.offsetWidth - x;
-  stage.scrollTop = py * image.offsetHeight - y;
+  const width=image.naturalWidth*previewScale,height=image.naturalHeight*previewScale;
+  image.style.width=width+'px';image.style.height=height+'px';
+  stage.scrollTo(px*Math.round(width)-x,py*Math.round(height)-y);
   $('previewZoom').textContent = `${Math.round(previewScale * 100)}%`;
   $('previewDimensions').textContent = `${image.naturalWidth} × ${image.naturalHeight}`;
 }
@@ -2647,7 +2675,7 @@ function showShangBilling({billing,model_label,thinking},session){
 }
 async function sendShangPrompt(){
   if(!shangAI.selected||$('relayAiSend').disabled)return;
-  const input=$('chatInput'),message=input.value,revision=chatInputRevision,session=shangAI.session;
+  const input=$('chatInput'),text=input.value,message=v2AIMessage(text),revision=chatInputRevision,session=shangAI.session;
   if(!message.trim()){input.focus();return;}
   if(switchingImage||chatActionsBusy()){chatStatus('请等当前工作区加载完成再发送');return;}
   const key=aiAttachmentScope().key;
@@ -2667,6 +2695,7 @@ async function sendShangPrompt(){
     // A hosted task has no workspace model to pin when the user switches documents.
     request=beginAIRequest({pid:currentAI(),model:''},'prompt',{target,context,filterSettings,protectionSource,
       message,instructionText:message,chat_mode:aiChatMode});
+    resetV2AIModes();
     failureAutoSeen.add(failureAnalysisKey(request.activity));
     chatStatus('Shang 内置 AI 正在写词…');
     await flushDirtyDraft();
@@ -2683,7 +2712,7 @@ async function sendShangPrompt(){
     if(applied)notifyActiveFlowApplied(request);
     recordAIApply(request,applied,applied?'已填入对应任务':'原任务已编辑，结果已保留');
     const visible=!chatPendingRestore&&key===aiAttachmentScope().key;
-    if(visible?revision===chatInputRevision&&input.value===message:chatInputDrafts.get(key)===message){
+    if(visible?revision===chatInputRevision&&input.value===text:chatInputDrafts.get(key)===text){
       if(visible)input.value='';
       chatInputDrafts.delete(key);chatEditedDrafts.delete(key);
     }
@@ -2740,7 +2769,7 @@ function bindShangAI(initial){
   $('relayAiRefresh').onclick=refreshShangAI;
   $('relayAiSend').onclick=sendShangPrompt;
   $('chatInput').addEventListener('keydown',event=>{
-    if(!(shangAI.selected||shangAI.saving)||event.key!=='Enter'||!(event.ctrlKey||event.metaKey)||event.isComposing)return;
+    if(!(shangAI.selected||shangAI.saving)||!isChatSendKey(event))return;
     event.preventDefault();event.stopImmediatePropagation();
     if(!event.repeat)void sendShangPrompt();
   },true);
@@ -3611,7 +3640,28 @@ function bindRelayAccount(){
     return '¥'+(fen/100).toFixed(2);
   }
   const points=n=>Number(n).toLocaleString('zh-CN');
-  function productCards(pricing){
+  function seatCard(seat){
+    const name=(seat.name||seat.sku).replace(/^Shang 图像工作台\s*·\s*/,'');
+    const daily=seat.seat_daily_v5_full??seat.seat_daily_v5_medium;
+    const benefits=[];
+    if(seat.seat_monthly_anlas!=null)benefits.push(points(seat.seat_monthly_anlas)+' Anlas/月');
+    if(seat.seat_daily_v5_unlimited||seat.seat_daily_v5_half_units===0||daily===0)benefits.push('每日 V5 不限次');
+    else if(daily!=null)benefits.push('每日 '+points(daily)+' 次 V5');
+    benefits.push('V4.5 无限');
+    const stock=seat.sold_out||seat.remaining_seats===0?'已售罄':
+      seat.remaining_seats!=null?'剩 '+points(seat.remaining_seats)+' 席':'';
+    return `<button type="button" class="relay-card relay-stack" data-relay="open_pricing" data-anchor="cloud-seats"
+        style="height:auto;gap:6px;text-align:start;white-space:normal;border-color:var(--gold-line)">
+      <strong>${escapeHTML(name)}</strong>
+      <span style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between">
+        <b style="font-size:18px">${amount(seat.price_fen).replace(/\.00$/,'')}/月</b>
+        ${stock?'<small style="border-radius:12px;padding:2px 7px;background:var(--gold-soft);color:var(--gold)">'+stock+'</small>':''}
+      </span>
+      <small>${benefits.join(' · ')}</small>
+      <span style="color:var(--gold)">前往官网购买 ↗</span>
+    </button>`;
+  }
+  function productCards(seats,pricing){
     const rates=economyRates(pricing),packs=[],members=[];
     products.forEach((product,index)=>{
       const member=product.kind==='membership'||product.product_type==='membership'||product.type==='membership'||
@@ -3627,6 +3677,16 @@ function bindRelayAccount(){
       </button>`);
     });
     if(members.length)packs.push('<strong style="grid-column:1/-1">会员套餐</strong>',...members);
+    if(seats.length){
+      const qq=channels?.seat_support_qq||'513978792';
+      packs.push(`<section class="relay-stack" style="grid-column:1/-1;margin-top:6px;gap:6px">
+        <strong>月度云端席位 · 官网微信购买 ↗</strong>
+        <small>仅限微信支付 · 加 Q 群 ${escapeHTML(qq)} 核销</small>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px">
+          ${seats.map(seatCard).join('')}
+        </div>
+      </section>`);
+    }
     $('relayProductGrid').innerHTML=packs.join('');
   }
   function canPay(product,channel){
@@ -3699,12 +3759,17 @@ function bindRelayAccount(){
       return false;
     }
     if(current!==catalogRequest)return false;
-    ({items:products,channels}=catalog);
+    channels=catalog.channels;
+    // A web-only SKU must stay out of both selectors, including after sign-in.
+    const legacy=catalog.items.filter(item=>item.seat_units>0||item.web_only);
+    const bySku=new Map([...legacy,...(catalog.seats||[])].map(item=>[item.sku,item]));
+    const seats=[...bySku.values()];
+    products=catalog.items.filter(item=>!bySku.has(item.sku));
     actionButton('redeem').disabled=$('relayCDK').disabled=channels?.cdk_enabled===false;
     $('relayCDK').placeholder=$('relayCDK').disabled?'CDK 兑换未开放':'输入 CDK 兑换码';
     for(const select of [productSelect,visibleSelect]){
       select.replaceChildren(...products.map(product=>{
-        const service=product.name&&(select===visibleSelect||!/算力|礼包|特惠/.test(product.name))?product.name:'生图服务';
+        const service=product.name&&(select===visibleSelect||!/礼包|特惠/.test(product.name))?product.name:'生图服务';
         const title=[service,'实付 '+amount(product.price_fen),'纯点数 '+(product.credits??0),
           '赠点 '+(product.bonus_credits??0)].join(' · ');
         return new Option(title,product.sku);
@@ -3712,7 +3777,7 @@ function bindRelayAccount(){
       if(!products.length)select.add(new Option('暂无在售套餐',''));
     }
     if(products.some(product=>product.sku===sku))productSelect.value=sku;
-    productCards();
+    productCards(seats);
     updatePaymentButtons();
     label.textContent=products.length?'充值套餐':'暂无在售套餐';
     if(pendingTopup&&!stillAvailable(pendingTopup)){
@@ -3722,7 +3787,7 @@ function bindRelayAccount(){
     pricing.then(({value,error})=>{
       if(current!==catalogRequest)return;
       if(error){label.textContent='暂时无法读取费率，仍可购买';return;}
-      productCards(value);
+      productCards(seats,value);
       updatePaymentButtons();
     });
     return true;
@@ -4114,7 +4179,8 @@ function bindRelayAccount(){
         return '已启用内置 DeepSeek 写词';
       }
       case 'open_pricing':
-        await rpc(action);
+        if(button.dataset.anchor==='cloud-seats')await rpc('open_pricing',{anchor:'cloud-seats'});
+        else await rpc(action);
         return '已在浏览器中打开计费说明';
       case 'open_gallery':
         await rpc(action);
@@ -4287,6 +4353,7 @@ function bindRelayAccount(){
       $('relayRecharge').open=true;
       $('relayRecharge').scrollIntoView({block:'nearest'});
     });
+    clearInterval(walletTimer);
     walletTimer=setInterval(async()=>{
       if(controls.disabled||checking||Date.now()<retryAt||$('relayShang').hidden||$('relayWallet').hidden||document.hidden)return;
       const current=state;
@@ -4608,7 +4675,7 @@ function bind() {
   $('removeCharacter').onclick=removeActiveCharacter;
   $('presetTabs').onclick=e=>{const b=e.target.closest('[data-kind]');if(b){kind=b.dataset.kind;renderPresets();}};
   $('presetSearch').oninput=renderPresets;
-  $('presetList').onclick=e=>{const b=e.target.closest('[data-preset]');if(b)loadPreset(b.dataset.preset);};
+  $('presetList').onclick=e=>{const b=e.target.closest('[data-preset]');if(b)togglePreset(presetById(b.dataset.preset));};
   $('saveCharacter').onclick=()=>openSave('character');$('saveBase').onclick=()=>openSave('base');$('saveFull').onclick=()=>openSave('full');
   $('confirmSavePreset').onclick=()=>savePreset(false);$('overwritePreset').onclick=()=>savePreset(true);
   $('saveDialog').querySelector('form').onsubmit=e=>{if(e.submitter && e.submitter.value==='cancel')return;e.preventDefault();savePreset(false);};
@@ -4627,7 +4694,8 @@ function bind() {
   $('importBtn').onclick=importImages;$('emptyImport').onclick=importImages;
   bindGalleryDrag();
   $('gallery').addEventListener('scroll',({currentTarget:gallery})=>{
-    if(galleryHasMore&&!galleryLoadingMore&&!galleryLoadMoreError&&gallery.scrollTop>0&&
+    galleryScrolled=gallery.scrollTop>0;
+    if(galleryHasMore&&!galleryLoadingMore&&!galleryLoadMoreError&&galleryScrolled&&
        gallery.scrollTop+gallery.clientHeight>=gallery.scrollHeight-480)void loadMoreGallery();
   },{passive:true});
   $('gallery').onclick=e=>{
@@ -4635,7 +4703,7 @@ function bind() {
     const jump=e.target.closest('[data-jump-folder-image]');
     if(jump){
       if(jump.hidden||batchSelecting||galleryDrag||deletingImage||switchingImage)return;
-      return jumpToImageFolder(jump.dataset.jumpFolderImage).catch(error=>toast(error.message,true));
+      return jumpToImageFolder(jump.dataset.jumpFolderImage).catch(toastError);
     }
     const remove=e.target.closest('[data-delete-image]');
     if(remove){deleteImage(remove.dataset.deleteImage,remove);return;}
@@ -4671,7 +4739,7 @@ function bind() {
   $('imageSearch').oninput=()=>{clearTimeout(searchTimer);renderGalleryNavigation();searchTimer=setTimeout(()=>refreshImages('view').catch(error=>toast('搜索失败：'+error.message,true)),250);};
   $('favoriteFilter').onclick=()=>{favoriteOnly=!favoriteOnly;$('favoriteFilter').textContent=favoriteOnly?'★':'☆';renderGalleryNavigation();refreshImages('view');};
   $('favoriteBtn').onclick=toggleFavorite;
-  const reuseSelectedImage=()=>workflowActive?useWorkflowImage():selected&&activateGalleryImage(selected.id,false,false).catch(error=>toast(error.message,true));
+  const reuseSelectedImage=()=>workflowActive?useWorkflowImage():selected&&activateGalleryImage(selected.id,false,false).catch(toastError);
   $('reuseBtn').onclick=reuseSelectedImage;$('inspectReuse').onclick=reuseSelectedImage;
   $('inspectBtn').onclick=showRecord;
   $('copyAll').title=advancedPromptsActive()?'复制全部未锁定提示词与参数':'复制普通提示词与参数';
@@ -4750,7 +4818,7 @@ function bind() {
     if(typeof artistGalleryDrag!=='undefined'&&artistGalleryDrag){clearArtistGalleryDrag();return;}
     let files;
     try{files=droppedGalleryImages([...e.dataTransfer.files]);}
-    catch(error){toast(error.message,true);return;}
+    catch(error){toastError(error);return;}
     let last=null,count=0;
     for(const {file,sidecar} of files){
       if(files.length>1)showImageImportProgress(count+1,files.length);
@@ -5119,7 +5187,7 @@ function bindPromptEditor() {
   $('promptEditorCopyAll').onclick=copyAllEditorPrompts;
   $('promptEditorNav').onclick=e=>{const b=e.target.closest('[data-prompt-entry]');if(b){showPromptEntry(b.dataset.promptEntry);updatePromptMatches(false);}};
   $('promptEditorText').addEventListener('input',editExpandedPrompt);
-  $('promptEditorText').addEventListener('scroll',syncPromptScroll);
+  $('promptEditorText').addEventListener('scroll',syncPromptScroll,{passive:true});
   $('promptFind').oninput=()=>updatePromptMatches();$('promptFindScope').onchange=()=>updatePromptMatches();
   $('promptFindPrev').onclick=()=>jumpPromptMatch(-1);$('promptFindNext').onclick=()=>jumpPromptMatch(1);
   $('promptFindClear').onclick=()=>{$('promptFind').value='';updatePromptMatches(false);$('promptFind').focus();};
@@ -5293,6 +5361,11 @@ window.addEventListener('pywebviewready',async()=>{
   bgInits.push(safeInit('图库分类与缩放栏',bindGalleryLayout));
   bgInits.push(safeInit('工作区布局',bindWorkspaceLayout));
   bgInits.push(safeInit('审查设置',loadAIReviewSettings));
+  // Restore the desktop preference even when the loopback port changes.
+  if(!document.body.classList.contains('remote-web-client') && initial.walkthrough_v1!=null){
+    if(initial.walkthrough_v1)localStorage.setItem('desk.walkthrough.v1',initial.walkthrough_v1);
+    else localStorage.removeItem('desk.walkthrough.v1');
+  }
   bgInits.push(safeInit('功能速览',bindAppGuide));
   bgInits.push(safeInit('画师收藏',bindArtistStyles));
   bindPromptInspector();

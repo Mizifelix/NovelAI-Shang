@@ -2269,6 +2269,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       ok(captured.length===1&&captured[0][1]===v2AIInstruction('style')&&equal(remembered,[v2AIInstruction('style')]),
         'wire instruction and quick history contain only the real instruction: '+$('chatStatus').textContent);
       const ref=captured[0][15][0],task=selectedAIRequest();
+      ok(!v2AIModes.size&&!$('chatInput').value&&v2AIDisplayText(task.inputText)==='[只换画风]','empty send consumes only the selected mode');
       ok(ref.positive===scene.positive&&ref.characters[0].negative==='high angle'&&ref.purpose==='style'&&
         equal(ref.adopt.positive,[0])&&!JSON.stringify(captured[0][3]).includes('petals'),'separate complete card, only artist adopted for style');
       ok(plans.length===1&&plans[0].draft.positive.includes('full body')&&plans[0].draft.positive.includes('1.2::artist:c::')&&
@@ -3397,7 +3398,9 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       ok($('v2AITarget').textContent==='本图 · 未命名图片','empty image title falls back during background state '+busyIndex);
       for(const button of document.querySelectorAll('[data-v2-ai-action]')){
         $('chatInput').value='保留原指令';button.click();
-        ok(!button.disabled&&$('chatInput').value==='保留原指令\n\n'+v2AIInstruction(button.dataset.v2AiAction),'editable shortcut works during state '+busyIndex+' '+button.dataset.v2AiAction);
+        ok(!button.disabled&&$('chatInput').value==='保留原指令'&&button.getAttribute('aria-pressed')==='true'&&button.classList.contains('is-on'),'toggle works during state '+busyIndex+' '+button.dataset.v2AiAction);
+        button.click();
+        ok(button.getAttribute('aria-pressed')==='false'&&!button.classList.contains('is-on'),'second click clears '+button.dataset.v2AiAction);
       }
     }
     bindConciseMode(false);
@@ -3426,14 +3429,14 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     // Quick commands use the live composer in both modes and the 200px minimum sidebar.
     const quickBar=document.querySelector('.v2-ai-quick-actions'),quickButtons=[...quickBar.querySelectorAll('[data-v2-ai-action]')];
     ok(equal(quickButtons.map(b=>[b.dataset.v2AiAction,b.textContent,b.title]),[
-      ['polish','优化提示词','优化提示词的层次与表达，合并重复词，保留当前角色、画风与构图（填入后可修改再发送）'],
-      ['composition','调整构图','只调整镜头、取景和画面层次，不改角色、动作、剧情与画风（填入后可修改再发送）'],
-      ['variation','延展画面','保留角色与画风，延展场景与环境细节生成变体，不改尺寸和生成参数（填入后可修改再发送）'],
+      ['polish','优化提示词','合并重复词，保留角色、画风与构图。可直接发送或补充要求，再点关闭。'],
+      ['composition','调整构图','调整取景与层次，保留角色、动作与画风。可直接发送或补充要求，再点关闭。'],
+      ['variation','延展画面','延展场景，保留角色、画风与生成参数。可直接发送或补充要求，再点关闭。'],
       ['style','只换画风','只换成参考的画师与画风并清掉旧文字/水印，保留当前角色、服饰、动作、构图与背景'],
       ['character_swap','只留角色重画','只保留当前角色身份、核心外貌与锁定内容，画风、背景场景、动作构图与旧文字全部按参考重画'],
       ['viewpoint','换视角','切换人称、机位或景别（如正面/背面/俯视/特写），自动清理打架的旧方向与冲突词'],
       ['lighting','细化光影','调整主光、环境反光和投影，保留角色动作与构图']
-    ]),'seven ordered text-staging shortcuts with distinct labels and tooltips');
+    ]),'seven ordered built-in shortcuts with distinct labels and tooltips');
     for(const [action,markers] of Object.entries({
       polish:['保留有效权重','正负面分区','不擅自增删角色','画师与画风 → 镜头构图','英文短标签','characters[*]'],
       composition:['主体位置','保留动作','互动','不改剧情','取景裁切','三分法','加权置顶于画面 positive 开头'],
@@ -3607,13 +3610,17 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         ok(solidEdges(style)&&(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)>=4.5&&(Math.max(border,bg)+.05)/(Math.min(border,bg)+.05)>=3,'readable text and four 1px borders '+mode+' '+button.dataset.v2AiAction);
         for(const reference of ['', '  参考「artist:test, 1.2::watercolor::」\n保留末尾空白  \n', '{"positive":"artist:test", "negative":"blurry", "characters":[]}']){
           const instruction=v2AIInstruction(button.dataset.v2AiAction);$('chatInput').value=reference;
-          button.click();const staged=$('chatInput').value;button.click();
-          ok(staged===(reference?reference+'\n\n':'')+instruction&&$('chatInput').value===staged,'preserve exact reference bytes and append once '+mode+' '+button.dataset.v2AiAction+' '+reference.length);
-          ok(document.activeElement===$('chatInput')&&$('chatInput').selectionStart===staged.length&&!document.querySelector('dialog[open]'),'staging keeps focus without dialog '+mode);
-          ok(chatInputDrafts.get(chatDraftKey(chatConversationWorkspace,chatConversationProvider,chatConversations.active))===staged,'staged input persists in conversation '+mode);
+          const drafts=JSON.stringify([...chatInputDrafts]);
+          button.click();
+          ok($('chatInput').value===reference&&v2AIMessage(reference)===instruction+(reference?'\n\n'+reference:''),'exact reference bytes stay out of the rule '+mode+' '+button.dataset.v2AiAction);
+          ok(document.activeElement===$('chatInput')&&!document.querySelector('dialog[open]'),'toggle focuses input without dialog '+mode);
+          ok(button.classList.contains('is-on')&&button.getAttribute('aria-pressed')==='true','active mode '+mode);
+          button.click();
+          ok(!button.classList.contains('is-on')&&button.getAttribute('aria-pressed')==='false'&&$('chatInput').value===reference&&v2AIMessage(reference)===reference,'second click restores unmodified prompt '+mode);
+          ok(JSON.stringify([...chatInputDrafts])===drafts,'no instruction in draft storage '+mode);
         }
         const present=v2AIInstruction(button.dataset.v2AiAction)+'\n已有参考';$('chatInput').value=present;button.click();
-        ok($('chatInput').value===present,'existing instruction before reference is not repeated '+mode);
+        ok($('chatInput').value===present,'existing instruction before reference is not repeated '+mode);button.click();
       }
       for(const enabled of [false,true]){
         const input='  已输入参考词\n保持尾部空格  ';$('chatInput').value=input;

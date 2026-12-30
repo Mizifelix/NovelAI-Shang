@@ -148,7 +148,6 @@ body.concise-mode-on #leftSidebar #chatPanel #aiConnectCard:has(#aiSettingsDetai
 .chat-conversation-toolbar{display:flex;align-items:center;gap:4px}
 .chat-conversation-toolbar .chat-conversation-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;min-width:0;height:32px;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 10px;font-size:12px}
 #chatCurrentConversationLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#chatConversationActions[hidden]{display:none}
 #chatConversationActions{justify-content:flex-end}
 #chatPanel .chat-conversation-toolbar>#chatRename{flex:none;white-space:nowrap;font-size:11px;padding:0 3px}
 .chat-send-row{display:flex;align-items:stretch;gap:5px;min-width:0}
@@ -288,12 +287,14 @@ body.concise-mode-on #chatPanel .continuous-launch[aria-expanded=true]{color:var
 body.concise-mode-on #chatPanel .continuous-panel{padding:7px}
 body.concise-mode-on #chatPanel .continuous-mode-pill{display:none}
 body.concise-mode-on #chatPanel .continuous-actions-row{flex-wrap:wrap}
-body.workspace26.workspace-v2.ui-polish.concise-mode-on .concise-quick-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-body.workspace26.workspace-v2.ui-polish.concise-mode-on .concise-quick-options .concise-mini-toggle{padding-inline:2px;white-space:normal;text-wrap:balance;letter-spacing:0;font-size:11px;min-height:28px}
-body.workspace26.workspace-v2.ui-polish.concise-mode-on #conciseUseCurrentImageToggle{padding-inline:0;text-wrap:wrap;word-break:keep-all}
-body.workspace26.workspace-v2.ui-polish.concise-mode-on .concise-chat-bar>*{min-height:28px}
-body.workspace26.workspace-v2.ui-polish.concise-mode-on .concise-audit-row{align-items:stretch}
-body.workspace26.workspace-v2.ui-polish.concise-mode-on :is(.concise-prompt-card,.concise-prompt-empty){background:var(--field)}
+body.workspace26.workspace-v2.ui-polish{
+  &.concise-mode-on .concise-quick-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  &.concise-mode-on .concise-quick-options .concise-mini-toggle{padding-inline:2px;white-space:normal;text-wrap:balance;letter-spacing:0;font-size:11px;min-height:28px}
+  &.concise-mode-on #conciseUseCurrentImageToggle{padding-inline:0;text-wrap:wrap;word-break:keep-all}
+  &.concise-mode-on .concise-chat-bar>*{min-height:28px}
+  &.concise-mode-on .concise-audit-row{align-items:stretch}
+  &.concise-mode-on :is(.concise-prompt-card,.concise-prompt-empty){background:var(--field)}
+}
 @container (max-width:240px){
 body.workspace26.workspace-v2.ui-polish.concise-mode-on .concise-audit-row{gap:4px}
 body.workspace26.workspace-v2.ui-polish.concise-mode-on .concise-audit-row :is(#conciseAuditPeekBtn,#conciseAuditToggle){padding-inline:2px;font-size:10.5px;letter-spacing:0;word-spacing:-1.3px;text-wrap:balance}
@@ -357,13 +358,15 @@ body.workspace26.workspace-v2.ui-polish{
 body.workspace26.workspace-v2.concise-mode-on:not(.workflow-on) #chatPanel{gap:3px}
 body.workspace26.workspace-v2.ui-polish.concise-mode-on #chatPanel .v2-ai-composer{gap:2px;padding-top:2px}
 body.workspace26.workspace-v2.ui-polish.concise-mode-on #chatPanel :is(#conciseAuditToggle,.concise-mini-toggle){padding-block:1px;line-height:1.1}
-body.workspace26.workspace-v2.concise-mode-on #aiConnectCard{padding-block:3px}
-body.workspace26.workspace-v2.concise-mode-on #aiConnectCard:has(#aiRecentModels:not([hidden])){gap:2px;padding-block:2px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel #chatSend{height:34px;min-height:34px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(#aiReferenceCards .ai-image-card) #concisePromptFeed{min-height:64px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(#aiRecentModels:not([hidden])){--recent-row:26px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) #aiReferenceCards{max-height:calc(24vh - 10px - var(--recent-row,0px))}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card):has(#aiAttachments:not([hidden])) #aiReferenceCards{max-height:max(60px,24vh - 54px - var(--recent-row,0px))}
+body.workspace26.workspace-v2.concise-mode-on{
+  & #aiConnectCard{padding-block:3px}
+  & #aiConnectCard:has(#aiRecentModels:not([hidden])){gap:2px;padding-block:2px}
+  & #chatPanel #chatSend{height:34px;min-height:34px}
+  & #chatPanel:has(#aiReferenceCards .ai-image-card) #concisePromptFeed{min-height:64px}
+  & #chatPanel:has(#aiRecentModels:not([hidden])){--recent-row:26px}
+  & #chatPanel:has(.ai-image-card) #aiReferenceCards{max-height:calc(24vh - 10px - var(--recent-row,0px))}
+  & #chatPanel:has(.ai-image-card):has(#aiAttachments:not([hidden])) #aiReferenceCards{max-height:max(60px,24vh - 54px - var(--recent-row,0px))}
+}
 }
 .artist-codex-btn{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.2px;white-space:nowrap;cursor:pointer;border:1px solid var(--gold-line);color:var(--gold);background:var(--success-bg);box-shadow:var(--shadow-1)}
 .artist-codex-btn:hover{border-color:var(--gold)}
@@ -429,6 +432,6 @@ body.workspace26.ui-polish .top-actions #taskNotifyToggleBtn{
 #galleryTheaterDialog>#taskNotifyDock{position:absolute}
 body.workspace26.workspace-v2.ui-polish dialog:modal:not(#galleryTheaterDialog):has(>#taskNotifyDock:not([hidden])){backdrop-filter:none}
 body.workspace26.workspace-v2 #workflowToggle[hidden],body.workspace26.workspace-v2 #mangaAssistBtn[hidden]{display:none!important}
-@keyframes taskPulse{50%{box-shadow:0 0 0 5px #f6a53938;opacity:.75}}
+@keyframes taskPulse{50%{transform:scale(1.2);opacity:.75}}
 @keyframes taskFlow{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
 @keyframes taskArrive{from{opacity:.3;transform:translateX(10px) scale(.96)}to{opacity:1;transform:none}}

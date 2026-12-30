@@ -101,21 +101,23 @@ export function setupGalleryDrag({t,haptic,folders,ids,drop,reorder}) {
   }
 
   // Keep distant folders reachable without lifting the finger.
-  function edgeScroll(d) {
+  function moveFrame(d) {
+    d.frame = 0
     const area = d.scroll
     const box = area.getBoundingClientRect()
     const x = d.x-box.left, y = d.y-box.top
-    if (x < 0 || y < 0 || x > box.width || y > box.height) return
     const at = d.across ? x : y
     const end = d.across ? box.width : box.height
     const key = d.across ? 'scrollLeft' : 'scrollTop'
     const before = area[key]
-    if (at < 25) area[key] -= 7
-    else if (end-at < 25) area[key] += 7
-    if (area[key] !== before) d.frame = requestAnimationFrame(() => {
-      aim(d)
-      edgeScroll(d)
-    })
+    const max = d.across ? area.scrollWidth-area.clientWidth : area.scrollHeight-area.clientHeight
+    aim(d)
+    follow(d)
+    if (x < 0 || y < 0 || x > box.width || y > box.height) return
+    if (at < 25 && before > 0) area[key] = before - 7
+    else if (at >= 25 && end-at < 25 && before + 0.5 < max) area[key] = before + 7
+    else return
+    d.frame = requestAnimationFrame(() => moveFrame(d))
   }
 
   function cancel() {
@@ -146,7 +148,7 @@ export function setupGalleryDrag({t,haptic,folders,ids,drop,reorder}) {
       hold:!grip && e.pointerType !== 'mouse'
     }
     drag.timer = setTimeout(activate,260)
-  })
+  },{passive:true})
   document.addEventListener('pointermove',e => {
     const d = drag
     if (!d || d.start.pointerId !== e.pointerId) return
@@ -164,11 +166,8 @@ export function setupGalleryDrag({t,haptic,folders,ids,drop,reorder}) {
     }
     if (!d.moved && distance < (d.hold ? 8 : 4)) return
     d.moved = true
-    follow(d)
-    aim(d)
-    cancelAnimationFrame(d.frame)
-    edgeScroll(d)
-  },true)
+    if (!d.frame) d.frame = requestAnimationFrame(() => moveFrame(d))
+  },{capture:true,passive:true})
   document.addEventListener('pointerup',e => {
     const d = drag
     if (!d || d.start.pointerId !== e.pointerId) return
@@ -189,7 +188,7 @@ export function setupGalleryDrag({t,haptic,folders,ids,drop,reorder}) {
   document.addEventListener('scroll',e => {
     // A touch that is still braking an inertial scroll belongs to the scroller.
     if (drag && !drag.ghost && e.target.contains(drag.source)) cancel()
-  },true)
+  },{capture:true,passive:true})
   document.addEventListener('contextmenu',e => {
     if (drag || e.target.closest(tile+','+pill+',.folder-grip')) e.preventDefault()
   })

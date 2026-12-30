@@ -133,7 +133,7 @@ const APP_GUIDE_ITEMS = [
   {
     group: 'left', groupLabel: '左 · AI 与分镜',
     title: '只换画风、只留角色重画与自动清旧冲突', where: '左侧输入框上方 · 提示词模式',
-    text: '左栏常显的七枚快捷按钮「优化提示词 / 调整构图 / 延展画面 / 只换画风 / 只留角色重画 / 换视角 / 细化光影」只追加可编辑指令，保留已贴参考词，重复点击不会叠写，点击发送才生效。「只换画风」（原「换此画风」）换掉旧画师和画风，权重按新画风调整，不照抄参考人物，保留当前角色、外貌服饰、动作、构图和背景。「只留角色重画」（原「保角全换」）只留当前角色身份、核心外貌和受保护内容，按本轮参考与需求重写画风、场景、道具、动作、构图及四区正负面。两者都会清除旧文字、对白、气泡、拟声词、标题、水印和署名，需要画字请明确说明。「自动清旧冲突」（原「换风清冲突」）默认开启，换画风或改图时会清理画面和角色正负面四区里打架的旧词，不用开技能。局部修改不涉及动作时保留原姿势，不混入历史参考图。关闭只停用附加清理规则，不影响明确重画指令或换视角防冲突，也不改输入框；普通与简洁模式共用，切换自动保存。Token 计数仅供参考，不根据长度精简、截断或阻止填入和生成。「换视角」严格分开机位、身体/头部朝向、视线与可见部位，不擅自回头；跨四区删冲突负面，多人朝向负面分角色隔离。任意视角（正面/背面/侧面/俯视/仰视/远景/特写/过肩/荷式/第一人称）在 AI 回复填入画稿与触发自动/连续生图前，会按本轮指令意图与新旧草稿差异自动清理明确打架的旧负面、互斥景别与背对不可见五官（跳过否定要求、显式保留的回头/过肩及 🔒 已锁核心）；「提示词检查」也提供「一键清理冲突词」并支持撤销，不阻断生图。锁定核心、只读词块和分镜基础不变，历史引用例图保存在原对话，换模型不丢。',
+    text: '左栏常显的七枚快捷按钮「优化提示词 / 调整构图 / 延展画面 / 只换画风 / 只留角色重画 / 换视角 / 细化光影」点亮即开启，再点关闭，不改输入框，重复点击不会叠写。可直接发送或补充一句，发送后自动复位；「只换画风」和「只留角色重画」只能二选一。「只换画风」（原「换此画风」）换掉旧画师和画风，权重按新画风调整，不照抄参考人物，保留当前角色、外貌服饰、动作、构图和背景。「只留角色重画」（原「保角全换」）只留当前角色身份、核心外貌和受保护内容，按本轮参考与需求重写画风、场景、道具、动作、构图及四区正负面。两者都会清除旧文字、对白、气泡、拟声词、标题、水印和署名，需要画字请明确说明。「自动清旧冲突」（原「换风清冲突」）默认开启，换画风或改图时会清理画面和角色正负面四区里打架的旧词，不用开技能。局部修改不涉及动作时保留原姿势，不混入历史参考图。关闭只停用附加清理规则，不影响明确重画指令或换视角防冲突，也不改输入框；普通与简洁模式共用，切换自动保存。Token 计数仅供参考，不根据长度精简、截断或阻止填入和生成。「换视角」严格分开机位、身体/头部朝向、视线与可见部位，不擅自回头；跨四区删冲突负面，多人朝向负面分角色隔离。任意视角（正面/背面/侧面/俯视/仰视/远景/特写/过肩/荷式/第一人称）在 AI 回复填入画稿与触发自动/连续生图前，会按本轮指令意图与新旧草稿差异自动清理明确打架的旧负面、互斥景别与背对不可见五官（跳过否定要求、显式保留的回头/过肩及 🔒 已锁核心）；「提示词检查」也提供「一键清理冲突词」并支持撤销，不阻断生图。锁定核心、只读词块和分镜基础不变，历史引用例图保存在原对话，换模型不丢。',
   },
   {
     group: 'left', groupLabel: '左 · AI 与分镜',
@@ -338,6 +338,10 @@ function bindAppGuide() {
         '<small>不遮挡界面 · 点外面或 Esc 随时收起</small>' +
         '<button type="button" id="appGuideClose" class="icon-btn" aria-label="关闭功能速览">×</button>' +
       '</div>' +
+      '<div class="walkthrough-entry">' +
+        '<button type="button" id="walkthroughStart" aria-haspopup="dialog" aria-controls="walkthrough">🎯 开始交互式新手引导（自动切界面演示）</button>' +
+        '<label><input type="checkbox" id="walkthroughAuto" role="switch">自动引导</label>' +
+      '</div>' +
       '<div class="app-guide-controls">' +
         '<button type="button" id="appGuideStart" aria-controls="starterPane" aria-expanded="false">从零开始</button>' +
         '<button type="button" id="appGuideQuickCmdBtn" class="quiet" aria-controls="quickCommandDialog" aria-haspopup="dialog" aria-keyshortcuts="Control+K">快速命令 · Ctrl+K</button>' +
@@ -388,6 +392,7 @@ function bindAppGuide() {
 </aside>`);
   }
   bindStarterGuide(pop);
+  bindWalkthrough(pop);
   btn.onclick = () => toggleAppGuide();
   $('appGuideClose').onclick = () => closeAppGuide();
   $('appGuideQuickCmdBtn').onclick = () => {
@@ -590,4 +595,203 @@ function bindStarterGuide(pop){
   pop.addEventListener('keydown',handleKey);
   hint.addEventListener('keydown',handleKey);
   window.addEventListener('resize',dismiss);
+}
+
+const walkthroughSteps=[
+  ['从这里连接账号','选择 Shang 云端、自定义服务或官方账号。初次使用，可以先逛完工作台，再回来连接。'],
+  ['用一句话让 AI 写词','点亮「优化提示词」「只换画风」或「换视角」，输入框仍留给你。直接发送或补一句想法，AI 会把英文提示词填入画稿。'],
+  ['随时切换模型','点这里或按 Alt+M，切到内置 DeepSeek，使用 V5 专属优化。也可以从 21 个平台中选择自己的 API。'],
+  ['把画面和角色分开写','用中英文逗号分块调权，输入时可查 904 条中英 Tag。每个角色有独立提示词，打开「人物站位」就能拖动位置。'],
+  ['挑选画风和参考图','在「画师串」收藏或随机混搭画风，再点「AI 填入」。要保持人物或画风一致，可从旁边的「参考图」添加精确参考。'],
+  ['在预览里直接改图','放大主图，在底栏选涂抹重绘或加气泡。下方图库能切换角色文件夹，打开大画廊还能批量筛选。'],
+  ['📖 漫画创作台','从 42 套分镜中挑选版式，让 AI 滚动续画填满空格。试试破框和矢量气泡，最后一次导出多页。'],
+  ['准备好，开始创作','选好画幅和张数，核对点数后点「生成图片」。想再看一次，随时从顶栏「速览」打开引导。']
+];
+
+function startWalkthrough(){
+  return $('walkthroughStart').onclick();
+}
+
+function bindWalkthrough(pop){
+  const key='desk.walkthrough.v1',auto=$('walkthroughAuto');
+  auto.checked=!localStorage.getItem(key);
+  function remember(result){
+    auto.checked=!result;
+    if(result)localStorage.setItem(key,result);
+    else localStorage.removeItem(key);
+    if(!document.body.classList.contains('remote-web-client'))void api.save_walkthrough?.(result);
+  }
+  auto.onchange=()=>remember(auto.checked?'':'off');
+
+  const tour=document.createElement('dialog');
+  tour.id='walkthrough';
+  tour.setAttribute('aria-modal','true');
+  tour.setAttribute('aria-labelledby','walkthroughTitle');
+  tour.setAttribute('aria-describedby','walkthroughText');
+  tour.innerHTML=`
+    <div id="walkthroughSpot" aria-hidden="true"></div>
+    <section id="walkthroughCard">
+      <div class="walkthrough-meter"><span>交互式新手引导</span><strong id="walkthroughCount"></strong></div>
+      <div class="walkthrough-track"><div id="walkthroughProgress"></div></div>
+      <div aria-live="polite" aria-atomic="true">
+        <h2 id="walkthroughTitle"></h2>
+        <p id="walkthroughText"></p>
+      </div>
+      <div class="walkthrough-actions">
+        <button type="button" id="walkthroughSkip">跳过引导</button>
+        <button type="button" id="walkthroughBack">上一步</button>
+        <button type="button" id="walkthroughNext" autofocus></button>
+      </div>
+      <button type="button" id="walkthroughNever">不再自动提示</button>
+    </section>`;
+  document.body.append(tour);
+  const card=$('walkthroughCard'),spot=$('walkthroughSpot'),next=$('walkthroughNext'),back=$('walkthroughBack');
+  const board=$('liveMangaBoard'),viewer=document.querySelector('.viewer');
+  let step=0,targets=[],scrollTarget,wasHidden,previousTab;
+  const move=(node,x,y)=>{node.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';};
+  // ResizeObserver runs after layout. Read all boxes together, never after writing styles.
+  function position(){
+    if(!tour.open)return;
+    const boxes=targets.map(node=>node.getBoundingClientRect()).filter(r=>r.width&&r.height);
+    if(!boxes.length)return;
+    const {width:w,height:h}=card.getBoundingClientRect();
+    const left=Math.max(4,Math.min(...boxes.map(r=>r.left))-6);
+    const right=Math.min(innerWidth-4,Math.max(...boxes.map(r=>r.right))+6);
+    const top=Math.max(4,Math.min(...boxes.map(r=>r.top))-6);
+    const bottom=Math.min(innerHeight-4,Math.max(...boxes.map(r=>r.bottom))+6);
+    if(scrollTarget){
+      scrollTarget.scrollIntoView({block:'nearest',inline:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      scrollTarget=null;
+    }
+    if(!tour.classList.contains('walkthrough-ready'))next.focus({preventScroll:true});
+    const after=right+w+28<=innerWidth,before=left>=w+28;
+    const x=after?right+16:before?left-w-16:(left+right-w)/2;
+    const y=after||before?(top+bottom-h)/2:innerHeight-bottom>=top?bottom+16:top-h-16;
+    move(card,Math.max(12,Math.min(x,innerWidth-w-12)),Math.max(12,Math.min(y,innerHeight-h-12)));
+    move(spot,left,top);
+    spot.style.width=right-left+'px';spot.style.height=bottom-top+'px';
+    tour.classList.add('walkthrough-ready');
+  }
+  const observer=new ResizeObserver(position);
+  function leaveStep(){
+    observer.disconnect();
+    if(step===5)closeArtistPanel();
+    if(step===6)viewer.classList.remove('walkthrough-gallery');
+    if(step===7){
+      board.hidden=true;
+      board.classList.remove('walkthrough-preview');
+      document.body.classList.remove('manga-board-on');
+      $('walkthroughPage').remove();
+      syncMangaEntries();
+    }
+  }
+  function go(number){
+    leaveStep();
+    step=number;
+    tour.dataset.step=String(step);
+    switch(step){
+      case 1: targets=[$('accountBtn')];break;
+      case 2:
+        revealChatPanel();
+        targets=[$(isPureChat()?'aiChatMode':'chatQuickActions'),$('chatInput')];
+        break;
+      case 3: targets=[$('aiQuickSwitcherBtn')];break;
+      case 4:
+        targets=[$(workflowActive?'scenePositive':'positive').closest('label.prompt'),
+          $(workflowActive?'workflowAddCharacter':'addCharacter').closest('.section-heading')];
+        break;
+      case 5:
+        showArtistPanel(false);
+        targets=[$('artistQuickBtn'),$('preciseReferenceQuickBtn')];
+        break;
+      case 6:
+        viewer.classList.add('walkthrough-gallery');
+        targets=[$('imageStage'),$('gallerySection')];
+        break;
+      case 7:{
+        // Use the actual workspace and layout renderer without creating a book,
+        // setting dialog.open (an active editing session), saving or quoting.
+        const page=mangaWalkthroughPage();
+        page.id='walkthroughPage';
+        $('mangaViewport').append(page);
+        board.classList.add('walkthrough-preview');
+        board.hidden=false;
+        document.body.classList.add('manga-board-on');
+        syncMangaEntries();
+        targets=[page];
+        break;
+      }
+      case 8: targets=[$('generateBtn')];break;
+    }
+    const [title,text]=walkthroughSteps[step-1],total=walkthroughSteps.length;
+    $('walkthroughCount').textContent=step+' / '+total;
+    $('walkthroughProgress').style.transform='scaleX('+step/total+')';
+    $('walkthroughTitle').textContent=title;
+    $('walkthroughText').textContent=step===2&&isPureChat()?'纯净对话不使用快捷指令。切回「提示词」或「专注执行」，点亮「优化提示词」等按钮，即可直接发送或补一句要求。':text;
+    next.textContent=step===total?'开始创作':'下一步';
+    back.disabled=step===1;
+    scrollTarget=targets.find(node=>!node.hidden);
+    for(const target of [...targets,card])observer.observe(target);
+  }
+  function finish(result){
+    leaveStep();
+    step=0;
+    if(wasHidden){
+      document.body.classList.add('ai-hidden');
+      $('toggleAI').setAttribute('aria-pressed','false');
+    }
+    if(previousTab!==chatLeftTab)showLeftPanel(previousTab);
+    window.removeEventListener('scroll',position,true);
+    window.removeEventListener('resize',position);
+    window.removeEventListener('keydown',onKey,true);
+    tour.open=false;
+    tour.classList.remove('walkthrough-ready');
+    remember(result);
+  }
+  function onKey(event){
+    event.stopImmediatePropagation();
+    if(event.key==='Tab'){
+      event.preventDefault();
+      const buttons=[...card.querySelectorAll('button:enabled')];
+      const index=buttons.indexOf(document.activeElement);
+      buttons[(index+(event.shiftKey?-1:1)+buttons.length)%buttons.length].focus({preventScroll:true});
+      return;
+    }
+    if(!(event.target instanceof Node)||!tour.contains(event.target))event.preventDefault();
+    if(event.isComposing||!['ArrowLeft','ArrowRight','Enter','Escape'].includes(event.key))return;
+    event.preventDefault();
+    if(event.repeat)return;
+    if(event.key==='Escape')finish('skipped');
+    else if(event.key==='ArrowLeft')back.click();
+    else if(event.key==='Enter'&&event.target.tagName==='BUTTON'&&card.contains(event.target))event.target.click();
+    else next.click();
+  }
+  back.onclick=()=>go(step-1);
+  next.onclick=()=>step===walkthroughSteps.length?finish('completed'):go(step+1);
+  $('walkthroughSkip').onclick=()=>finish('skipped');
+  $('walkthroughNever').onclick=()=>finish('off');
+  tour.oncancel=event=>{event.preventDefault();finish('skipped');};
+  $('walkthroughStart').onclick=async()=>{
+    if(tour.open||pendingMangaEntry)return;
+    if(!board.hidden&&!await closeLiveMangaBoard())return;
+    closeAppGuide();
+    $('starterTipClose').click();
+    showLineageEditor();
+    closeEditorOverlays();
+    wasHidden=document.body.classList.contains('ai-hidden');
+    previousTab=chatLeftTab;
+    for(const menu of document.querySelectorAll(':popover-open'))menu.hidePopover();
+    go(1);
+    // Keep the spotlight fixed above the workstation without a document-wide
+    // inert/style recalculation on each open and close. Focus follows layout.
+    tour.open=true;
+    window.addEventListener('scroll',position,true);
+    window.addEventListener('resize',position);
+    window.addEventListener('keydown',onKey,true);
+  };
+  if(auto.checked&&!navigator.webdriver&&!window.__galleryErrors&&!window.__DESK_TEST__){
+    setTimeout(()=>{
+      if(auto.checked&&pop.hidden&&board.hidden&&!document.querySelector('dialog[open],:popover-open')&&!isTextEntry(document.activeElement))startWalkthrough();
+    },500);
+  }
 }

@@ -539,7 +539,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.162','Android version')
+  check($('.brand').title === brand + ' · 2.0.163','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -2088,6 +2088,118 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
       }
     }
     t.diagnostic('Organizer and metadata: both orientations × three languages × two themes')
+  })
+})
+
+test('Chrome: one-shot shortcuts, DeepSeek preference and all seven walkthrough panels', async () => {
+  function setup() {
+    localStorage.provider = JSON.stringify({id:'openai',protocol:'openai',model:'deepseek-chat',
+      baseUrl:'https://api.openai.com/v1',key:'ai-offline'})
+    // Only this isolated fixture tests the genuine first-launch path.
+    if (location.search !== '?automation') Object.defineProperty(navigator,'webdriver',{value:false})
+  }
+  async function shortcuts() {
+    check(!$('#walkthrough').open,'Webdriver does not trigger the tour')
+    click('nav [data-page=write]')
+    click('[data-for=ai]')
+    click('#aiQuickFold')
+    check($('#deepseekOptimization').checked,'DeepSeek default on')
+    const armed = () => [...document.querySelectorAll('#quick .is-on[aria-pressed=true]')].map(b => b.dataset.ai).join()
+    for (const mode of ['optimize','angle','style']) {
+      const button = '[data-ai=' + mode + ']'
+      click(button)
+      check(armed() === mode && !$('#instruction').value && calls.llm === 0,'Toggle only: ' + mode)
+      click(button)
+      check(!armed() && $(button).ariaPressed === 'false','Toggle off: ' + mode)
+    }
+    click('[data-ai=optimize]')
+    click('[data-ai=angle]')
+    click('[data-ai=style]')
+    check(armed() === 'optimize,angle,style' && !$('#instruction').value && !calls.llm,'Empty composer with three shortcuts')
+    click('[data-ai=write]')
+    await idle()
+    check(calls.llm === 1 && calls.system.includes('V5: close each') && /Refine.*\nChoose.*\nChange/.test(calls.text) &&
+      !armed() && !$('#instruction').value && $('#prompt').value === 'coast','Send built-ins, optimize and reset')
+    click('#deepseekOptimization')
+    input('#instruction','夜晚下雪')
+    click('[data-ai=style]')
+    check($('#instruction').value === '夜晚下雪','Keep the handwritten text')
+    click('[data-ai=write]')
+    await idle()
+    check(calls.llm === 2 && !calls.system.includes('V5: close each') && calls.text.includes('夜晚下雪') &&
+      calls.text.includes('never copy reference') && !armed(),'Send a supplementary request with DeepSeek disabled')
+    click('[data-ai=angle]')
+    click('#clearQuick')
+    check(!armed() && $('#instruction').value === '夜晚下雪','Clear modes without clearing text')
+    click('[data-ai=optimize]')
+    click('[data-chat-mode=pure_chat]')
+    click('[data-ai=style]')
+    check(!armed() && $('[data-ai=style]').disabled && calls.llm === 2,'Pure chat disarms the shortcuts')
+    click('[data-chat-mode=prompt]')
+  }
+  async function tour() {
+    const overlay = $('#walkthrough')
+    const key = key => overlay.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
+    check(overlay.open && !$('#deepseekOptimization').checked,'First launch and persistent optimizer switch')
+    const draft = $('#prompt').value
+    const steps = [['studio','#preview'],['write','#quick'],['write','#modes'],['palette','#openQuicktagBtn'],
+      ['gallery','#gallery .filters'],['studio','#tourTools #tools'],['params','#config #channels']]
+    for (const [i,[tab,id]] of steps.entries()) {
+      if (i === 1) key('ArrowRight')
+      else if (i === 2) {
+        key('Enter')
+        key('ArrowLeft')
+        check(overlay.dataset.step === '2' && !$('#ai').hidden,'Back to the real editor')
+        click('#tourNext')
+      } else if (i) click('#tourNext')
+      await settle()
+      const box = $('#tourCard').getBoundingClientRect()
+      check($('nav .active').dataset.page === tab && document.body.dataset.page === tab &&
+        $(id).offsetWidth && $('#tourCount').textContent === (i+1) + ' / 7','Walkthrough step ' + (i+1))
+      check($('.tour-focus').offsetWidth && $('#tourTitle').textContent && $('#tourTip').textContent &&
+        box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,'On-screen card ' + i)
+      if (i === 5) check($('#tourTools #refBadge').offsetWidth && $('[data-tool=director]').offsetWidth,'Reference and Director')
+      if (i === 6) check($('#config').open && $('#config .tour-start').offsetWidth && $('#model').offsetWidth,'Settings and model')
+    }
+    click('#tourNext')
+    check(!document.querySelector('dialog[open]') && document.body.dataset.page === 'studio' &&
+      $('#prompt').value === draft && $('#edit #tools') && $('#badges #refBadge') && !calls.llm && !calls.catalog.length &&
+      localStorage.walkthrough === 'completed','Finish safely, without a catalog request or a new draft')
+  }
+  async function reopen() {
+    check(!$('#walkthrough').open,'Completed state suppresses auto-start')
+    click('#openGuide')
+    click('#quickGuideDialog .tour-start')
+    click('#tourNext')
+    click('#tourSkip')
+    check(!document.querySelector('dialog[open]') && document.body.dataset.page === 'studio' &&
+      localStorage.walkthrough === 'skipped','Manual replay and skip')
+    click('#settings')
+    click('#config [data-tour-auto]')
+    check(!localStorage.walkthrough && localStorage.autoWalkthrough === 'true','Rearm on next launch')
+  }
+  const png = portrait()
+  await withChrome(async ({send,evalJS,errors,url}) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:
+      '(' + installMock + ')("' + png.toString('base64') + '","");(' + setup + ')()'})
+    await send('Emulation.setDeviceMetricsOverride',{width:360,height:740,mobile:true,deviceScaleFactor:1})
+    for (const [search,check] of [['automation',shortcuts],['first',tour],['done',reopen]]) {
+      await send('Page.navigate',{url:url+'?'+search})
+      for (let i=0;i<150 && !await evalJS('location.search === "?'+search+'" && document.body?.dataset.ready');i++) await sleep(20)
+      assert.deepEqual(errors,[])
+      await evalJS('(' + check + ')()')
+    }
+    await send('Page.navigate',{url})
+    for (let i=0;i<150 && !await evalJS('!location.search && document.body?.dataset.ready');i++) await sleep(20)
+    await evalJS(`check($('#walkthrough').open,'Rearmed')
+      click('#tourNever')
+      check(localStorage.autoWalkthrough === 'false' && !$('#walkthrough').open,'Never auto-open')
+      click('#settings')
+      click('#config .tour-start')
+      check($('#walkthrough').open,'Manual start from Settings')
+      $('#walkthrough').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
+      check(!document.querySelector('dialog[open]') && document.body.dataset.page === 'studio','Escape cleanup')`)
+    assert.deepEqual(errors,[])
   })
 })
 

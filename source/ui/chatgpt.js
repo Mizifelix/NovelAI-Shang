@@ -202,7 +202,11 @@ function chatActionsBusy() {
 function renderChatSessionControls() {
   const busy=chatActionsBusy();
   for(const button of $('aiChatMode').children)button.disabled=aiChatModeSaving||!!chatPendingRestore;
-  $('chatConversationList').querySelectorAll('button').forEach(button=>button.disabled=busy);
+  const list=$('chatConversationList');
+  if(list.busy!==busy){
+    list.busy=busy;
+    for(const button of list.querySelectorAll('button'))button.disabled=busy;
+  }
   $('chatNew').disabled=busy;
   $('conciseChatPicker').disabled=busy||!chatConversations.active;
   $('conciseChatNew').disabled=busy;
@@ -244,21 +248,24 @@ function renderChatTaskCounts() {
   }
   const running=new Map();
   for(const task of aiRequests.values())if(task.workspaceId===chatConversationWorkspace&&task.pid===chatConversationProvider&&task.running)running.set(task.cid,(running.get(task.cid)||0)+1);
-  for(const count of $('chatConversationList').querySelectorAll('[data-chat-conversation-count]')){
-    const tasks=running.get(count.dataset.chatConversationCount)||0,turns=Number(count.dataset.turns);
-    const label=(turns?turns+' 轮':tasks?'':'空白')+(tasks?(turns?' · ':'')+tasks+' 进行中':'');
-    if(count.textContent!==label)count.textContent=label;
+  const list=$('chatConversationList'),picker=$('conciseChatPicker'),key=JSON.stringify([...running]);
+  if(!list.itemsKey||list.taskKey!==key){
+    list.taskKey=key;
+    for(const count of list.querySelectorAll('[data-chat-conversation-count]')){
+      const tasks=running.get(count.dataset.chatConversationCount)||0,turns=Number(count.dataset.turns);
+      const label=(turns?turns+' 轮':tasks?'':'空白')+(tasks?(turns?' · ':'')+tasks+' 进行中':'');
+      if(count.textContent!==label)count.textContent=label;
+    }
+    const options=new Map([...picker.options].map(option=>[option.value,option]));
+    for(const [index,item] of chatConversations.items.entries()){
+      const option=options.get(item.id)||new Option('',item.id),tasks=running.get(item.id)||0;
+      const label=item.title+(tasks?' · '+tasks+' 进行中':'');
+      if(option.textContent!==label)option.textContent=label;
+      if(picker.options[index]!==option)picker.insertBefore(option,picker.options[index]||null);
+      options.delete(item.id);
+    }
+    for(const option of options.values())option.remove();
   }
-  const picker=$('conciseChatPicker');
-  const options=new Map([...picker.options].map(option=>[option.value,option]));
-  for(const [index,item] of chatConversations.items.entries()){
-    const option=options.get(item.id)||new Option('',item.id),tasks=running.get(item.id)||0;
-    const label=item.title+(tasks?' · '+tasks+' 进行中':'');
-    if(option.textContent!==label)option.textContent=label;
-    if(picker.options[index]!==option)picker.insertBefore(option,picker.options[index]||null);
-    options.delete(item.id);
-  }
-  for(const option of options.values())option.remove();
   picker.value=chatConversations.active;
   picker.title=picker.selectedOptions[0]?.textContent||'切换 AI 对话窗口';
 }
@@ -270,12 +277,12 @@ function visibleChatKey(){return chatDraftKey(chatConversationWorkspace,chatConv
 function previewChatReferences(context,full,settings){
   if(chatPendingRestore)return [];
   const cards=chatReferenceDrafts.get(aiAttachmentScope().key)||[];
-  return referenceSnapshots(cards,context,full,settings,$('chatInput').value);
+  return referenceSnapshots(cards,context,full,settings,v2AIMessage($('chatInput').value));
 }
 function renderAIChatMode(){
   const pure=isPureChat(),input=$('chatInput');
   renderMangaAssist();
-  if(pure)closeConciseAuditPopover();
+  if(pure){resetV2AIModes();closeConciseAuditPopover();}
   $('chatPanel').dataset.chatMode=aiChatMode;
   for(const button of $('aiChatMode').children){
     const active=button.dataset.chatMode===aiChatMode;
@@ -326,6 +333,7 @@ function syncConciseUseCurrentImage(){
 }
 function bindChatDraftInput(){
   $('chatInputClear').onclick=()=>{
+    resetV2AIModes();
     const input=$('chatInput');
     input.value='';
     input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -364,7 +372,7 @@ function beginChatRestore(workspace,pid=null,cid=null){
     }
     return;
   }
-  stashChatConversationDraft();++chatRefreshEpoch;
+  stashChatConversationDraft();resetV2AIModes();++chatRefreshEpoch;
   if($('aiImageInfoDialog').open)$('aiImageInfoDialog').close();
   chatPendingRestore={workspace,pid,cid};
   preparePendingChatInput(!chatConversationWorkspace&&!pending);
@@ -435,11 +443,18 @@ function chatConversationRow(id){
     const target={workspaceId:currentAIWorkspace(),pid:currentAI(),id};
     if(armDeleteButton(remove,'chat',JSON.stringify(target),null,'再点一次 × 确认删除'))return executeChatDelete(target);
   };
-  button.append(title,count);row.append(button,rename,remove);row.conversationButton=button;return row;
+  button.append(title,count);row.append(button,rename,remove);row.conversationButton=button;
+  return row;
+}
+function markChatRow(row,active){
+  row.classList.toggle('active',active);
+  row.conversationButton.classList.toggle('active',active);
+  row.firstElementChild.setAttribute('aria-current',String(active));
 }
 function renderChatConversations(state,replaceHistory=true,preserveScroll=false) {
   clearArmedDelete('chat');
   const workspaceId=currentAIWorkspace(),pid=currentAI(),changed=chatConversationWorkspace!==workspaceId||chatConversationProvider!==pid||chatConversations.active!==state.active;
+  const navigating=!!chatPendingRestore;
   if(changed)++chatRefreshEpoch;
   if(replaceHistory&&(changed||chatPendingRestore)) {
     if(!chatPendingRestore)stashChatConversationDraft();
@@ -450,30 +465,42 @@ function renderChatConversations(state,replaceHistory=true,preserveScroll=false)
   const selection=refocus?[editing.input.selectionStart,editing.input.selectionEnd]:null;
   chatConversationProvider=pid;chatConversationWorkspace=workspaceId;
   chatConversations={active:state.active,items:state.items};
-  const list=$('chatConversationList'),scrollTop=list.scrollTop;chatRenameRendering=true;
-  const rows=new Map([...list.children].map(row=>[row.dataset.cid,row]));
-  const ids=new Set(state.items.map(item=>item.id));
-  for(const [id,row] of rows)if(!ids.has(id))row.remove();
-  for(const [index,item] of state.items.entries()){
-    const row=rows.get(item.id)||chatConversationRow(item.id),active=item.id===state.active,renaming=editing?.id===item.id;
-    const [,rename,remove]=row.children;
-    row.classList.toggle('active',active);row.classList.toggle('renaming',renaming);
-    rename.setAttribute('aria-label','重命名对话：'+item.title);remove.setAttribute('aria-label','删除对话：'+item.title);
-    const button=row.conversationButton,leading=renaming?editing.input:button;
-    if(row.firstElementChild!==leading)row.firstElementChild.replaceWith(leading);
-    button.classList.toggle('active',active);
-    if(button.title!==item.title){button.title=item.title;button.firstElementChild.textContent=item.title;}
-    button.lastElementChild.dataset.turns=String(item.turns);
-    row.firstElementChild.setAttribute('aria-current',String(active));
-    if(row!==list.children[index])list.insertBefore(row,list.children[index]||null);
+  const list=$('chatConversationList');
+  const key=editing?null:JSON.stringify(state.items.map(item=>[item.id,item.title,item.turns]));
+  if(editing||list.itemsKey!==key){
+    const scrollTop=list.hidden?0:list.scrollTop,rows=list.rows||new Map();
+    chatRenameRendering=true;
+    const ids=new Set(state.items.map(item=>item.id));
+    for(const [id,row] of rows)if(!ids.has(id)){row.remove();rows.delete(id);}
+    for(const [index,item] of state.items.entries()){
+      const row=rows.get(item.id)||chatConversationRow(item.id),renaming=editing?.id===item.id;
+      rows.set(item.id,row);
+      const [,rename,remove]=row.children,button=row.conversationButton,leading=renaming?editing.input:button;
+      row.classList.toggle('renaming',renaming);
+      rename.setAttribute('aria-label','重命名对话：'+item.title);remove.setAttribute('aria-label','删除对话：'+item.title);
+      if(row.firstElementChild!==leading)row.firstElementChild.replaceWith(leading);
+      if(button.title!==item.title){button.title=item.title;button.firstElementChild.textContent=item.title;}
+      button.lastElementChild.dataset.turns=String(item.turns);
+      markChatRow(row,item.id===state.active);
+      if(row!==list.children[index])list.insertBefore(row,list.children[index]||null);
+    }
+    chatRenameRendering=false;
+    list.rows=rows;list.itemsKey=key;list.busy=list.taskKey=null;
+    if(refocus){editing.input.focus({preventScroll:true});editing.input.setSelectionRange(...selection);}
+    if(!list.hidden&&(editing||preserveScroll||!changed))list.scrollTop=scrollTop;
+    $('chatConversationToggle').title='切换对话或设置开新删旧 · '+state.items.length+' 段';
+  }else if(changed){
+    markChatRow(list.activeRow,false);markChatRow(list.rows.get(state.active),true);
   }
-  chatRenameRendering=false;
-  if(refocus){editing.input.focus({preventScroll:true});editing.input.setSelectionRange(...selection);}
-  const currentTitle=state.items.find(item=>item.id===state.active).title;
-  $('chatConversationTitle').textContent=currentTitle;
-  $('chatConversationToggle').title='切换对话或设置开新删旧 · '+state.items.length+' 段';
-  list.scrollTop=editing||preserveScroll||!changed?scrollTop:list.querySelector('[aria-current="true"]').offsetTop;
-  if(replaceHistory){chatHistory=state.history;renderChatHistory();}
+  list.activeRow=list.rows.get(state.active);
+  $('chatConversationTitle').textContent=list.activeRow.conversationButton.title;
+  if(changed&&!list.hidden&&!editing&&!preserveScroll){
+    const active=list.activeRow;
+    requestAnimationFrame(()=>{
+      if(!list.hidden&&list.activeRow===active)list.scrollTop=active.firstElementChild.offsetTop;
+    });
+  }
+  if(replaceHistory){chatHistory=state.history;renderChatHistory(navigating);}
   renderChatSessionControls();renderChatTaskCounts();
   if(typeof renderConcisePromptFeed==='function')renderConcisePromptFeed();
 }
@@ -620,11 +647,17 @@ async function saveChatRename(target=chatRenameTarget) {
     return false;
   } finally {target.saving=false;if(currentAIWorkspace()===target.workspaceId&&aiWorkspaceRevision===workspaceRevision){chatBusy=false;renderChatState(chatState);}}
 }
-function saveChatListView(list){
-  if(!list.dataset.scope||!list.children.length)return;
+function saveChatListView(list,navigating=false){
+  if(!list.dataset.scope||!list.children.length||list.dataset.restore==='true')return;
   const scope=list.id+list.dataset.scope,view=chatListViews.get(scope)||{};
   view.expanded=new Set([...list.querySelectorAll('details[open]')].map(node=>node.parentElement.dataset.messageKey));
+  chatListViews.set(scope,view);
+  if(!navigating)rememberChatScroll(list);
+}
+function rememberChatScroll(list){
+  if(list.dataset.restore==='true'||!list.children.length)return;
   if(list.clientHeight){
+    const scope=list.id+list.dataset.scope,view=chatListViews.get(scope)||{expanded:new Set()};
     const top=list.getBoundingClientRect().top;
     let start=0,end=list.children.length;
     while(start<end){
@@ -637,8 +670,8 @@ function saveChatListView(list){
     view.bottom=list.scrollHeight-list.clientHeight-view.top<=3;
     view.anchor=anchor?.dataset.messageKey;
     view.offset=anchor?anchor.getBoundingClientRect().top-top:0;
+    chatListViews.set(scope,view);
   }
-  chatListViews.set(scope,view);
 }
 function restoreChatListView(list){
   if(!list.clientHeight)return;
@@ -653,18 +686,20 @@ function restoreChatListView(list){
 }
 // Keep the user's reading position and the actual DOM nodes for unchanged
 // requests. The full scope matters even if request ids repeat across providers.
-function patchChatList(list,scope,items,keyOf,patch){
-  saveChatListView(list);
+function patchChatList(list,scope,items,keyOf,patch,navigating=false){
+  saveChatListView(list,navigating);
   const keys=items.map(keyOf),wanted=new Set(keys),previous=new Map();
   for(const row of [...list.children]){
     if(list.dataset.scope===scope&&wanted.has(row.dataset.messageKey))previous.set(row.dataset.messageKey,row);
     else row.remove();
   }
   if(!list.dataset.scope){
-    const observer=new ResizeObserver(()=>{
+    // Cache scroll geometry as the reader moves, not during a document switch.
+    if(list.id==='chatMessages')list.addEventListener('scroll',()=>rememberChatScroll(list),{passive:true});
+    list.viewObserver=new ResizeObserver(()=>{
       if(list.dataset.restore==='true')restoreChatListView(list);
     });
-    observer.observe(list);
+    list.viewObserver.observe(list);
   }
   list.dataset.scope=scope;
   const view=chatListViews.get(list.id+scope);
@@ -677,7 +712,13 @@ function patchChatList(list,scope,items,keyOf,patch){
     }
     if(node!==list.children[index])list.insertBefore(node,list.children[index]||null);
   }
-  if(list.clientHeight)restoreChatListView(list);
+  if(!items.length){delete list.dataset.restore;return;}
+  if(navigating){
+    // Re-observe to receive an after-layout callback even for equal-size conversations.
+    list.dataset.restore='true';
+    list.viewObserver.unobserve(list);
+    list.viewObserver.observe(list);
+  }else if(list.clientHeight)restoreChatListView(list);
   else list.dataset.restore='true';
 }
 function pureChatContent(answer){
@@ -715,11 +756,11 @@ function pureChatAnswer(id){
   }
   return {body,copy,apply,render};
 }
-function renderChatHistory() {
+function renderChatHistory(navigating=false) {
   const list=$('chatMessages');
   const keyOf=(item,index)=>item.role+':'+(item.request_id??item.activity?.request_id??index);
   patchChatList(list,visibleChatKey(),chatHistory,keyOf,(old,item,index)=>{
-    const signature=JSON.stringify([item.mode,item.structured,item.model,item.request_options||item.reasoning,item.attachments?.map(a=>a.id)]);
+    const signature=JSON.stringify([item.role==='user'&&document.documentElement.lang,item.mode,item.structured,item.model,item.request_options||item.reasoning,item.attachments?.map(a=>a.id)]);
     if(old&&old.message===item.content&&old.signature===signature){
       if(item.role==='assistant')old.querySelector('[data-chat-delete]').dataset.chatDelete=String(index-1);
       return old;
@@ -752,12 +793,12 @@ function renderChatHistory() {
         settings.textContent=parts.join(' · ');
         article.append(settings);
       }
-    } else article.textContent=item.content;
+    } else article.textContent=item.mode==='pure_chat'?item.content:v2AIDisplayText(item.content);
     appendHistoryAttachments(article,item);
     return article;
-  });
+  },navigating);
   list.hidden=!chatHistory.length;$('chatEmptyState').hidden=!!chatHistory.length;
-  if(chatHistory.length&&list.dataset.restore==='true')restoreChatListView(list);
+  if(!navigating&&chatHistory.length&&list.dataset.restore==='true')restoreChatListView(list);
 }
 function renderAISettingsSummary(){
   const summary=$('aiSettingsSummary'),skills=isPureChat()?'':' · 技能 '+(aiSkills.enabled.length||'关');
@@ -783,9 +824,13 @@ function renderChatState(state) {
   chatState=state;
   const busy=chatActionsBusy();
   document.querySelector('.chat-accounts').hidden=false;
-  $('chatProfiles').innerHTML=state.profiles.map(p=>'<option value="'+escapeHTML(p.id)+'">'+escapeHTML(p.label)+'</option>').join('');
-  $('chatProfiles').value=state.active||'';
-  $('chatProfiles').hidden=!state.profiles.length;
+  const profiles=$('chatProfiles'),key=JSON.stringify(state.profiles.map(p=>[p.id,p.label]));
+  if(profiles.accountKey!==key){
+    profiles.replaceChildren(...state.profiles.map(p=>new Option(p.label,p.id)));
+    profiles.accountKey=key;
+  }
+  profiles.value=state.active||'';
+  profiles.hidden=!state.profiles.length;
   $('chatLogout').hidden=!state.connected;
   $('chatSignIn').hidden=state.connected&&state.sharing;
   $('chatPlan').hidden=!state.sharing;
@@ -902,7 +947,8 @@ async function sendChatPrompt(reverseImages=null) {
   if(switchingImage){chatStatus('图片切换完成后再发送');return;}
   const chatMode=aiChatMode,pure=chatMode==='pure_chat';
   const input=$('chatInput').value,imageInformation=aiAttachments.some(usesImageInformation);
-  const message=input.trim()?input:reverseImages?(reverseImages.action==='refine'?'根据示例与生成结果优化提示词。':'根据示例图反推完整提示词。')
+  const prompt=reverseImages?input:v2AIMessage(input);
+  const message=prompt.trim()?prompt:reverseImages?(reverseImages.action==='refine'?'根据示例与生成结果优化提示词。':'根据示例图反推完整提示词。')
     :imageInformation?imageInfoInstruction():'';
   if(!message.trim()){if(pure)chatStatus('请输入对话内容');$('chatInput').focus();return;}
   let request=null,failure=null,submitted=null;
@@ -929,6 +975,7 @@ async function sendChatPrompt(reverseImages=null) {
     if(reverseImages)$('reversePromptPanel').classList.add('is-running');
     stashChatConversationDraft();
     submitted={scope:aiAttachmentScope(),cards,files:aiAttachments,inputRevision};
+    if(!reverseImages)resetV2AIModes();
     if(cards.length||attachmentIds.length){
       // Detach this exact submission before the first await. New references belong to the next turn.
       chatReferenceDrafts.delete(sentDraftKey);
@@ -937,7 +984,7 @@ async function sendChatPrompt(reverseImages=null) {
     if(workspaceId==='draft')void rememberAIWorkspaceSelection().catch(error=>toast('AI 设置未保存：'+(error.message||String(error)),true));
     if(!pure)void rememberSentAIInstruction(message).catch(error=>toast('指令历史未保存：'+(error.message||String(error)),true));
     const visible=!chatPendingRestore&&aiAttachmentScope().key===sentDraftKey;
-    if((!visible||chatInputRevision===inputRevision)&&chatInputDrafts.get(sentDraftKey)?.trim()===message.trim()){
+    if((!visible||chatInputRevision===inputRevision)&&chatInputDrafts.get(sentDraftKey)?.trim()===input.trim()){
       chatInputDrafts.delete(sentDraftKey);chatEditedDrafts.delete(sentDraftKey);
     }
     if(chatAttachmentDrafts.has(sentDraftKey)){
@@ -945,7 +992,7 @@ async function sendChatPrompt(reverseImages=null) {
       if(remaining.length)chatAttachmentDrafts.set(sentDraftKey,remaining);else chatAttachmentDrafts.delete(sentDraftKey);
     }
     if(visible){
-      if(chatInputRevision===inputRevision&&$('chatInput').value.trim()===message.trim())$('chatInput').value='';
+      if(chatInputRevision===inputRevision&&$('chatInput').value.trim()===input.trim())$('chatInput').value='';
       aiAttachments=aiAttachments.filter(a=>!attachmentIds.includes(a.id));renderAIAttachments();chatStatus('正在发送…');
     }
     try{
@@ -1106,13 +1153,16 @@ function chooseChatModel(next,recent){
   })());
 }
 function bindChatEvents(){
+  document.addEventListener('desk-language-change',()=>{
+    renderChatHistory();renderConcisePromptFeed();renderInstructionResults();
+  });
   for(const id of ['aiRequestInputCopy','concisePromptContext']){
     const button=document.createElement('button');
     button.type='button';button.className='quiet';button.hidden=true;
     $(id).after(button);agyStopButtons.push(button);
   }
   $('chatInput').addEventListener('keydown',event=>{
-    if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing){
+    if(isChatSendKey(event)){
       event.preventDefault();event.stopPropagation();
       if(!event.repeat)sendChatPrompt();
     }

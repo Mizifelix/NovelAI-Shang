@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const fields = {}, timers = new Set();
 const context = vm.createContext({
-  assert, timers, tick: () => new Promise(resolve => setImmediate(resolve)),
+  DeskI18n:{translate:s=>s}, assert, timers, tick: () => new Promise(resolve => setImmediate(resolve)),
   setTimeout(callback) { timers.add(callback); return callback; },
   clearTimeout(callback) { timers.delete(callback); },
   window: {addEventListener() {}}, ResizeObserver: class {}, IntersectionObserver: class {},
@@ -17,7 +17,7 @@ const context = vm.createContext({
     add(option) { this.options.push(option); }
   }}
 });
-for (const file of ['app.js','ai-auto-generation.js','ai-workspaces.js','ai-status.js','chatgpt.js']) {
+for (const file of ['app.js','ai-auto-generation.js','ai-workspaces.js','ai-status.js','chatgpt.js','v2-ai-composer.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'ui',file),'utf8'), context, {filename:file});
 }
 
@@ -148,6 +148,50 @@ async function run() {
   await tick();
   assert.equal(failed.activity.status,'error');
 
+  const buttons=Object.keys(v2AIRules).map(key=>({
+    dataset:{v2AiAction:key},classList:{toggle(name,on){assert.equal(name,'is-on');this.on=on;}},
+    setAttribute(name,value){this[name]=value;},click(){stageV2AIInstruction(key);}
+  }));
+  document.querySelectorAll=selector=>{assert.equal(selector,'[data-v2-ai-action]');return buttons;};
+  globalThis.syncReferenceStyleChoice=noop;
+  const input=$('chatInput'),wire=[];
+  input.focus=noop;
+  api.ai_ask=async(pid,text)=>{wire.push(text);return {prompts:clone(draft)};};
+  for(const button of buttons){
+    input.value='  keep my text  ';
+    button.click();
+    assert.equal(input.value,'  keep my text  ');
+    assert.equal(button['aria-pressed'],'true');assert.ok(button.classList.on);
+    button.click();
+    assert.equal(button['aria-pressed'],'false');assert.ok(!button.classList.on);
+  }
+  input.value='';
+  stageV2AIInstruction('polish');
+  assert.equal(input.value,'');
+  assert.equal(isChatSendKey({key:'Enter'}),true);
+  assert.equal(isChatSendKey({key:'Enter',shiftKey:true}),false);
+  assert.equal(isChatSendKey({key:'Enter',isComposing:true}),false);
+  await sendChatPrompt();
+  assert.equal(wire[0],v2AIInstruction('polish'));
+  assert.equal(v2AIDisplayText(selectedAIRequest().inputText),'[优化提示词]');
+  assert.equal(isChatSendKey({key:'Enter'}),false);
+  assert.equal(v2AIModes.size,0);
+  conciseModeEnabled=true;
+  input.value='改成夜晚下雪';
+  for(const key of ['style','character_swap','style','viewpoint'])stageV2AIInstruction(key);
+  assert.equal(input.value,'改成夜晚下雪');
+  await sendChatPrompt();
+  assert.equal(wire[1],[v2AIInstruction('style'),v2AIInstruction('viewpoint'),'改成夜晚下雪'].join('\n\n'));
+  assert.equal(selectedAIRequest().instructionText,wire[1]);
+  assert.equal(v2AIDisplayText(wire[1]),'[只换画风][换视角] 改成夜晚下雪');
+  assert.equal(input.value,'');assert.equal(v2AIModes.size,0);
+  assert.equal(refillV2AIMessage(wire[1]),'改成夜晚下雪');
+  assert.equal(v2AIMessage('改成夜晚下雪'),wire[1]);
+  resetV2AIModes();
+  aiChatMode='pure_chat';
+  stageV2AIInstruction('lighting');
+  assert.equal(v2AIMessage('plain'),'plain');assert.equal(v2AIModes.size,0);
+  aiChatMode='prompt';conciseModeEnabled=false;
   // A task discovered during a workspace restore has no local send() finally.
   const remote = {...failed,id:'remote',owned:false,running:true,activity:{...failed.activity,status:'waiting'}};
   aiRequests.set(remote.id,remote);
@@ -185,6 +229,6 @@ async function run() {
 }
 
 vm.runInContext('('+run.toString()+')()',context).then(
-  () => console.log('AI dispatch, writeback, generation and polling: OK'),
+  () => console.log('AI dispatch, writeback, generation, polling and one-shot shortcuts: OK'),
   error => { console.error(error); process.exitCode=1; }
 );

@@ -31,6 +31,7 @@ from chatgpt_client import RESOURCE, response_schema, parse_prompt_reply, assist
 from assistant_settings import MESSAGE_INPUT_NOTICE, PURE_CHAT_INSTRUCTIONS, STRICT_TURN, assistant_instructions
 from send_filter_settings import filter_outbound_history, prepare_outbound_payload
 from deepseek_profile import instructions_for_model
+from deepseek_optimizer import apply_deepseek_optimization, is_deepseek_model
 from network_transport import open_response
 from ai_runtime import (AIReplyError, RequestTrace, latest_status_key, ignore_progress, read_chat_stream,
                         read_claude_stream, OUTPUT_LIMIT_REASONS, normalize_finish_reason,
@@ -391,7 +392,8 @@ def _apply_low_reasoning_retry(payload, profile, model, provider, info):
             payload['reasoning']['effort'] = 'low'
 
 
-def _build_incomplete_retry_candidates(profile, model, provider, protocol, info, payload, *, image_task=False):
+def _build_incomplete_retry_candidates(profile, model, provider, protocol, info, payload, *, image_task=False,
+                                       preserve_thinking=False):
     base_retry = copy.deepcopy(payload)
     note = '上次截断。只返回紧凑单行完整 JSON。' if image_task else _RETRY_COMPACT_NOTE
     _append_retry_instruction(base_retry, protocol, note)
@@ -408,7 +410,7 @@ def _build_incomplete_retry_candidates(profile, model, provider, protocol, info,
         return [limit_only, base_retry] if limit_only != base_retry else [base_retry]
     if bumped_limit is not None:
         limit_only[limit_field] = bumped_limit
-    if protocol == 'gemini':
+    if protocol == 'gemini' or preserve_thinking:
         return [limit_only, base_retry]
     option_only = copy.deepcopy(base_retry)
     _apply_low_reasoning_retry(option_only, profile, model, provider, info)
@@ -1868,7 +1870,8 @@ class AIProviders:
         if not isinstance(model,str) or not model.strip():
             raise ValueError('请选择或填写模型 ID')
         # Only the ordinary editor schema may use the model-specific profile.
-        if not pure_chat and not STRICT_TURN.get() and schema['name'] == 'novelai_prompts':
+        editor = not pure_chat and not STRICT_TURN.get() and schema['name'] == 'novelai_prompts'
+        if editor:
             instructions=instructions_for_model(instructions,model)
         with self.lock:
             catalog=self.models.get(profile['id'],[])
@@ -1971,6 +1974,17 @@ class AIProviders:
                 payload['max_completion_tokens' if modern else 'max_tokens']=output_limit
             apply_external_options(payload,'deepseek' if image_limit and options['mode'] == 'disabled' else provider,options)
             path='/chat/completions'
+        preserve_thinking = False
+        if editor and is_deepseek_model(model):
+            explicit = options['mode'] != 'default' or options['effort'] != 'default'
+            optimized = apply_deepseek_optimization(
+                payload, model=model, explicit_thinking=explicit,
+                supports_thinking=protocol == 'chat' and (provider == 'deepseek' or
+                    urllib.parse.urlsplit(profile['base_url']).hostname == 'api.deepseek.com'))
+            preserve_thinking = optimized is not payload and explicit
+            payload = optimized
+            if native:
+                config = payload['generationConfig']
         finish=None
         def progress(kind,value=None):
             nonlocal finish
@@ -1981,8 +1995,8 @@ class AIProviders:
             finish=None
             if attempt:
                 candidates=_build_incomplete_retry_candidates(profile,model,provider,protocol,info,payload,
-                                                              image_task=bool(image_limit))
-            elif native and 'thinkingConfig' in config:
+                                                              image_task=bool(image_limit), preserve_thinking=preserve_thinking)
+            elif native and 'thinkingConfig' in config and not preserve_thinking:
                 candidates = [payload, {**payload, 'generationConfig': {k: v for k, v in config.items() if k != 'thinkingConfig'}}]
             elif gemini_chat:
                 candidates=_gemini_candidates(payload)

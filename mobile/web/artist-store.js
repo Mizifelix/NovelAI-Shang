@@ -1,4 +1,4 @@
-import { icon } from './icons.js'
+import { $, icon, syncCards } from './icons.js'
 import { haptic, paintRange } from './gestures.js'
 import { t as ui } from './i18n.js'
 import { asDataUrl } from './http.js'
@@ -41,7 +41,6 @@ const words = {
 }
 const lang = () => ['zh-CN','en','ja'].indexOf(document.documentElement.lang)
 const t = key => words[key][lang()]
-const $ = id => document.getElementById(id)
 const categories = ['artist','style','scene','outfit']
 const desktopCategories = new Map([['v5_style','style'],['v5_clothing','outfit'],['v5_scene','scene']])
 const fusion = '-3::artist collaboration::, -3::artist collaboration::'
@@ -391,6 +390,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     const img = new Image()
     img.alt = item.name
     img.loading = 'lazy'
+    img.decoding = 'async'
     img.src = item.cover
     preview.append(img)
     preview.onclick = () => {
@@ -411,16 +411,20 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     }
   }
 
+  const keywords = new WeakMap()
+  function searchText(item) {
+    if (!keywords.has(item)) keywords.set(item,[item.name,item.text,item.prompt,item.negative,
+      ...item.characters.flatMap(c => [c.prompt,c.negative])].join(' ').toLowerCase())
+    return keywords.get(item)
+  }
   function render() {
     const q = $('artistSearch').value.trim().toLowerCase()
     const recommended = filter === 'cloud'
     const saved = recommended && new Set(items.filter(item => item.favorite).map(signature))
     matches = (recommended ? cloud : items).filter(item =>
       (filter === 'all' || (filter === 'favorites' ? item.favorite : item.category === filter)) &&
-      (!q || [item.name,item.text,item.prompt,item.negative,...item.characters.flatMap(c => [c.prompt,c.negative])]
-        .join(' ').toLowerCase().includes(q)))
-    const fragment = document.createDocumentFragment()
-    for (const item of matches.slice(0,limit)) {
+      (!q || searchText(item).includes(q)))
+    syncCards(grid,matches.slice(0,limit),item => {
       const card = document.createElement('article')
       card.className = 'artist-card'
       // Editing or starring a recommendation explicitly creates a local copy.
@@ -455,9 +459,8 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
         tools.append(b)
       }
       card.append(cover,favorite,tools)
-      fragment.append(card)
-    }
-    grid.replaceChildren(fragment)
+      return card
+    })
     const empty = !items.length && !cloud.length
     filterBar.querySelector('[data-filter=cloud]').hidden = !cloud.length
     $('artistEmpty').hidden = empty || matches.length > 0
@@ -485,6 +488,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
   $('artistMore').onclick = () => { limit += 24; render() }
 
   function translate() {
+    grid.replaceChildren()
     for (const el of document.querySelectorAll('[data-at]')) el.textContent = t(el.dataset.at)
     for (const el of document.querySelectorAll('[data-at-tip]')) {
       el.title = t(el.dataset.atTip)

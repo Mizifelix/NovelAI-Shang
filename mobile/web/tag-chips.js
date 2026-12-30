@@ -301,7 +301,17 @@ export function mountTags(root, t, icon) {
     suggestions.hidden = true
     box.append(entry)
     // Plain text contains enabled tags only. Keep A/B alternatives while editing that text.
-    const next = split(snapshot).map(create)
+    const words = split(snapshot)
+    const active = tags.filter(tag => !tag.muted)
+    if (active.length === words.length && tags.length === list.childElementCount) {
+      words.forEach((value,i) => {
+        if (active[i].value === value) return
+        active[i].value = value
+        paint(active[i])
+      })
+      return
+    }
+    const next = words.map((word,i) => active[i]?.value === word ? active[i] : create(word))
     tags.forEach((tag,index) => {
       if (tag.muted) next.splice(index,0,tag)
     })

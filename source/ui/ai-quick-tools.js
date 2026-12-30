@@ -160,10 +160,15 @@ function renderAIQuickTools(){
   syncAIQuickPreset();
   renderConcisePromptFeed();
 }
+function instructionTitle(item){
+  if(item.saved)return item.title;
+  const display=v2AIDisplayText(item.text);
+  return display===item.text?item.title:display.slice(0,48);
+}
 function renderInstructionResults(){
   clearTimeout(instructionSearchTimer);
   const instruction=$('aiSavedInstruction').value,query=$('aiInstructionSearch').value.trim().toLocaleLowerCase();
-  $('aiSavedInstruction').innerHTML=aiQuickTools.instructions.filter(x=>instructionMatches(x,query)).map(x=>`<option value="${escapeHTML(x.id)}">${x.saved?'★ ':''}${escapeHTML(x.title)}</option>`).join('');
+  $('aiSavedInstruction').innerHTML=aiQuickTools.instructions.filter(x=>instructionMatches(x,query)).map(x=>`<option value="${escapeHTML(x.id)}">${x.saved?'★ ':''}${escapeHTML(instructionTitle(x))}</option>`).join('');
   if([...$('aiSavedInstruction').options].some(x=>x.value===instruction))$('aiSavedInstruction').value=instruction;
   else if($('aiSavedInstruction').options.length)$('aiSavedInstruction').selectedIndex=0;
 
@@ -192,7 +197,7 @@ function syncAIQuickWorkspacePreset(){
 }
 function stageSavedAIInstruction(text){
   const input=$('chatInput');
-  input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.value=refillV2AIMessage(text);input.dispatchEvent(new Event('input',{bubbles:true}));
   stashChatConversationDraft();input.focus();
 }
 async function rememberSentAIInstruction(message){
@@ -201,12 +206,12 @@ async function rememberSentAIInstruction(message){
 async function stageDefaultAIInstruction(id,revision){
   if(!id.startsWith('image:')&&aiDefaultInstructionsStaged.has(id))return;
   const input=$('chatInput'),inputRevision=chatInputRevision,pid=currentAI(),cid=chatConversations.active;
-  if(input.value||chatInputEdited())return;
+  if(input.value||v2AIModes.size||chatInputEdited())return;
   const text=await api.ai_default_instruction(id);
   if(!isAIWorkspaceCurrent(id,revision)||pid!==currentAI()||cid!==chatConversations.active)return;
-  if(inputRevision!==chatInputRevision||input.value||chatInputEdited())return;
+  if(inputRevision!==chatInputRevision||input.value||v2AIModes.size||chatInputEdited())return;
   aiDefaultInstructionsStaged.add(id);
-  if(text){input.value=text;stashChatConversationDraft();}
+  if(text){input.value=refillV2AIMessage(text);stashChatConversationDraft();}
 }
 function openAIQuickPresetSave(shortcutId=null){
   const {pid,model,reasoning}=clone(aiRequestSelection());

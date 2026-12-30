@@ -1,7 +1,6 @@
 html,dialog {overflow-x:clip}
 main {touch-action:pan-y pinch-zoom}
 main img, dialog img {-webkit-user-drag:none; user-select:none}
-dialog {overscroll-behavior:contain}
 dialog, #modelSwitcher[open], #modelList, .draft-dialog p {touch-action:pan-down pinch-zoom}
 dialog.scrolled, #modelList.scrolled, .draft-dialog p.scrolled {touch-action:pan-y pinch-zoom}
 dialog > :first-child, #lightbox, #detail.immersive {touch-action:none}

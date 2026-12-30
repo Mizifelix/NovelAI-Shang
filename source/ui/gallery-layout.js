@@ -196,7 +196,7 @@ function bindGalleryNavigation(){
     });
   };
   window.addEventListener('resize',reposition);
-  document.addEventListener('scroll',event=>{if(!panel.contains(event.target))reposition();},true);
+  document.addEventListener('scroll',event=>{if(!panel.contains(event.target))reposition();},{capture:true,passive:true});
   $('galleryCharacterBrowse').onclick=()=>openGalleryBrowse('character',true);
   $('galleryHideManga').onclick=$('theaterHideManga').onclick=toggleMangaFilter;
   $('galleryFolderBrowse').onclick=()=>openGalleryBrowse('folder',true);
@@ -310,24 +310,35 @@ async function bindGalleryLayout(){
     return {total,min:Math.max(130,total*0.16),max:Math.min(h-180,h*0.74)};
   };
   const extent=(pixels,{min,max})=>Math.round(Math.max(min,Math.min(max,pixels)));
+  const paintThumb=thumbPx=>{
+    if(viewer.style.getPropertyValue('--gallery-thumb-size')!==thumbPx+'px')viewer.style.setProperty('--gallery-thumb-size',thumbPx+'px');
+    if(size.value!==String(thumbPx))size.value=String(thumbPx);
+    if(sizeReadout.textContent===thumbPx+'px')return;
+    size.title='拖动放大或缩小图片（'+thumbPx+' px）';sizeReadout.textContent=thumbPx+'px';
+  };
+  let lastWide,lastCollapsed;
   const render=()=>{
     viewer.classList.toggle('gallery-right',settings.dock==='right');
-    viewer.classList.toggle('gallery-collapsed',settings.collapsed);section.hidden=settings.collapsed;
-    $('galleryCollapseBtn').textContent=settings.collapsed?'展开图库':'收起图库';
-    $('galleryCollapseBtn').setAttribute('aria-pressed',String(settings.collapsed));
+    viewer.classList.toggle('gallery-collapsed',settings.collapsed);
+    if(section.hidden!==settings.collapsed)section.hidden=settings.collapsed;
     const wide=split(),vertical=limits(false),horizontal=limits(true),bounds=wide?horizontal:vertical;
-    dock.textContent=wide?'放下方':'放右侧';
-    dock.title=wide?'将图库放在主图下方':'将图库放在主图右侧';
-    divider.textContent=settings.collapsed?'▴ 点击或双击展开图库':'';
-    divider.setAttribute('aria-orientation',wide?'vertical':'horizontal');
-    divider.setAttribute('aria-label',settings.collapsed?'展开图库':wide?'调整预览与图库宽度':'调整预览与图库高度');
-    divider.title=settings.collapsed?'点击、双击或向上拖动展开图库':(wide?'向左拖':'向上拖')+'放大图库和图片 · 方向键微调 · 双击恢复';
+    if(lastWide!==wide||lastCollapsed!==settings.collapsed){
+      lastWide=wide;lastCollapsed=settings.collapsed;
+      $('galleryCollapseBtn').textContent=settings.collapsed?'展开图库':'收起图库';
+      $('galleryCollapseBtn').setAttribute('aria-pressed',String(settings.collapsed));
+      dock.textContent=wide?'放下方':'放右侧';
+      dock.title=wide?'将图库放在主图下方':'将图库放在主图右侧';
+      divider.textContent=settings.collapsed?'▴ 点击或双击展开图库':'';
+      divider.setAttribute('aria-orientation',wide?'vertical':'horizontal');
+      divider.setAttribute('aria-label',settings.collapsed?'展开图库':wide?'调整预览与图库宽度':'调整预览与图库高度');
+      divider.title=settings.collapsed?'点击、双击或向上拖动展开图库':(wide?'向左拖':'向上拖')+'放大图库和图片 · 方向键微调 · 双击恢复';
+    }
     const thumbPx=clampThumb(settings.thumb_size);
     const height=extent(settings.height*vertical.total,vertical),width=extent(settings.width*horizontal.total,horizontal);
-    for(const [key,value] of [['--gallery-pane-height',height+'px'],['--gallery-pane-width',width+'px'],['--gallery-thumb-size',thumbPx+'px']]){
+    for(const [key,value] of [['--gallery-pane-height',height+'px'],['--gallery-pane-width',width+'px']]){
       if(viewer.style.getPropertyValue(key)!==value)viewer.style.setProperty(key,value);
     }
-    size.value=String(thumbPx);size.title='拖动放大或缩小图片（'+thumbPx+' px）';sizeReadout.textContent=thumbPx+'px';
+    paintThumb(thumbPx);
     divider.setAttribute('aria-valuemin',Math.round(bounds.min));divider.setAttribute('aria-valuemax',Math.round(bounds.max));
     divider.setAttribute('aria-valuenow',wide?width:height);
   };
@@ -347,8 +358,11 @@ async function bindGalleryLayout(){
     if(r.bottom<=g.top||r.top>=g.bottom)return null;
     return {card,offset:r.top-g.top};
   };
-  const zoom=(px,anchor)=>{
-    settings.thumb_size=clampThumb(px);render();
+  const zoom=(px,anchor,resizePane=false)=>{
+    const next=clampThumb(px);
+    if(!resizePane&&settings.thumb_size===next)return;
+    settings.thumb_size=next;
+    if(resizePane)render();else paintThumb(next);
     if(anchor&&anchor.card.isConnected){
       const offset=anchor.card.getBoundingClientRect().top-gallery.getBoundingClientRect().top;
       const maxTop=Math.max(0,gallery.clientHeight-anchor.card.offsetHeight);
@@ -362,9 +376,11 @@ async function bindGalleryLayout(){
   };
   const resize=({wide,bounds,pixels,original,anchor},delta)=>{
     const next=extent(pixels+delta,bounds);
-    settings[wide?'width':'height']=next/bounds.total;
+    const key=wide?'width':'height';
+    if(!settings.collapsed&&settings[key]===next/bounds.total&&settings.thumb_size===clampThumb(original.thumb_size+(next-pixels)*0.64))return;
+    settings[key]=next/bounds.total;
     settings.collapsed=false;
-    zoom(original.thumb_size+(next-pixels)*0.64,anchor);
+    zoom(original.thumb_size+(next-pixels)*0.64,anchor,true);
   };
   divider.onpointerdown=event=>{
     if(event.button!==0||drag)return;
@@ -400,7 +416,7 @@ async function bindGalleryLayout(){
   const reset=()=>{
     if(settings.collapsed)return setCollapsed(false);
     settings.height=0.30;settings.width=0.46;
-    zoom(144,anchorFor(activeGalleryButton));return save();
+    zoom(144,anchorFor(activeGalleryButton),true);return save();
   };
   divider.onkeydown=event=>{
     if(settings.collapsed&&['Enter',' ','ArrowUp','Home'].includes(event.key)){event.preventDefault();return setCollapsed(false);}
@@ -427,7 +443,7 @@ async function bindGalleryLayout(){
   });
   const resizeViewer=()=>{
     resizeFrame=0;
-    if(outerDrag)zoom(outerDrag.thumb+(viewer.clientWidth-outerDrag.width)*0.2,outerDrag.anchor);
+    if(outerDrag)zoom(outerDrag.thumb+(viewer.clientWidth-outerDrag.width)*0.2,outerDrag.anchor,true);
     else render();
   };
   workspace.addEventListener('pointerup',()=>{
@@ -438,7 +454,7 @@ async function bindGalleryLayout(){
   });
   const cancelOuter=()=>{
     if(!outerDrag)return;
-    zoom(outerDrag.thumb,outerDrag.anchor);outerDrag=null;
+    zoom(outerDrag.thumb,outerDrag.anchor,true);outerDrag=null;
   };
   workspace.addEventListener('pointercancel',cancelOuter);
   workspace.addEventListener('lostpointercapture',cancelOuter);

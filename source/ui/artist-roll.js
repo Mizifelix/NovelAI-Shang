@@ -131,8 +131,8 @@ async function loadArtistRollGallery(){
   const favorite=$('artistRollGalleryScope').value==='fav',query=$('artistRollGallerySearch').value.trim();
   const images=await api.gallery_roll_candidates(favorite,query,60);
   if(request!==artistRollGalleryRequest)return;
-  grid.replaceChildren();
-  if(!images.length)grid.textContent='没有带正面词的图片，试试全部图库或换个关键词。';
+  const batch=document.createDocumentFragment();
+  if(!images.length)batch.textContent='没有带正面词的图片，试试全部图库或换个关键词。';
   for(const item of images.map(artistRollGalleryItem)){
     const button=document.createElement('button');
     button.type='button';button.dataset.rollImage=item.id;
@@ -150,8 +150,9 @@ async function loadArtistRollGallery(){
       }
       else addArtistRollImage(item);
     };
-    grid.append(button);
+    batch.append(button);
   }
+  grid.replaceChildren(batch);
 }
 function rememberArtistRollDrag(event){
   // 路经 AI 侧栏时 galleryDrag 可能先被清空，保留起拖时的选区并在投递时复核。
@@ -191,7 +192,11 @@ function bindArtistRollImages(panel){
     if(!picker.hidden)return load();
   };
   $('artistRollGalleryScope').onchange=load;
-  $('artistRollGallerySearch').oninput=load;
+  let queued=false;
+  $('artistRollGallerySearch').oninput=()=>{
+    if(queued)return;
+    queued=true;queueMicrotask(()=>{queued=false;load();});
+  };
   document.addEventListener('dragstart',rememberArtistRollDrag);
   document.addEventListener('dragend',endArtistRollDrag,true);
   const kind=event=>[GALLERY_DRAG_MIME,'Files'].find(type=>event.dataTransfer.types.includes(type));

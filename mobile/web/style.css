@@ -125,6 +125,7 @@ article,.filters,#people>div,form,#preview,#studioComposer {
 }
 #people>div {border-radius:var(--panel)}
 article,.tile {contain:layout style paint}
+#params article,#write .editor:has(#ai[hidden]) {content-visibility:auto; contain-intrinsic-block-size:auto 420px}
 article,.filters {padding:14px; margin-top:10px}
 .sub {font-size:13px; font-weight:600}
 dialog,#toast,#cancel {background:var(--overlay); border:1px solid var(--line); box-shadow:var(--shade)}
@@ -184,7 +185,7 @@ header::after {bottom:0}
 
 main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #badges {gap:0; margin-block:2px 4px}
-#badges button {flex:1; border:0; background:none; padding:0 3px; font-size:12px; position:relative; gap:6px}
+#badges button {flex:1; border:0; background:none; padding:0 3px; position:relative}
 #badges button+button::before {content:""; position:absolute; left:0; height:14px; border-left:1px solid var(--line)}
 #badges button span {overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
 #badges svg {width:16px; height:16px}
@@ -269,7 +270,6 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #seePrompt {color:var(--accent); font-size:13px; font-weight:600; border:0; background:none; padding:0 8px}
 #studioInput {font-size:16px; line-height:1.5; padding:6px 10px; resize:none}
 .editor {padding:12px; margin:0}
-#sources button {font-size:14px}
 #modes {margin:10px 0 0 auto; width:55%}
 .editor-area {margin-top:8px}
 .editor textarea,.chip-box {min-height:112px; font-size:15px; line-height:1.6; background:var(--field); border:1px solid var(--line); border-radius:14px}
@@ -524,6 +524,14 @@ details .cols {margin-top:8px}
   flex:1 0 auto; white-space:nowrap; height:44px; padding:0 5px; gap:3px; font-size:12px;
 }
 #quick svg {width:14px; height:14px; color:var(--accent)}
+#quick button.is-on {color:var(--selected-ink)}
+#quick button.is-on::before {
+  background:linear-gradient(125deg,var(--selected),color-mix(in srgb,var(--gold-line) 26%,var(--surface)));
+  border-color:var(--gold-line); box-shadow:inset 0 0 0 1px var(--rim),var(--glow);
+}
+#quickSelection {gap:5px; margin-block:-5px}
+#quickSelection small {color:var(--accent)}
+#clearQuick {flex:none; color:var(--selected-ink); background:none; border:none; font-size:12px; padding-inline:4px}
 /* A compact face within the full touch target, without overlapping adjacent controls. */
 #quick button,#chooseAI,#addAPI,#filterSettings,#aiResult button,#fetchModels,#openSystemPrompt,
 :is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes) button {
@@ -575,11 +583,10 @@ details .cols {margin-top:8px}
 #stopOrganize {padding-inline:20px; border-color:currentColor}
 @media (prefers-reduced-motion:no-preference) {
   :root:not(.power-save) #galleryOrganizePanel {
-    transition:opacity .2s, max-height .35s var(--spring), display .35s allow-discrete;
-    max-height:1000px; overflow:clip;
+    transition:opacity .2s, transform .35s var(--spring), display .35s allow-discrete;
   }
-  :root:not(.power-save) #galleryOrganizePanel[hidden] {opacity:0; max-height:0}
-  @starting-style { :root:not(.power-save) #galleryOrganizePanel:not([hidden]) {opacity:0; max-height:0} }
+  :root:not(.power-save) #galleryOrganizePanel[hidden] {opacity:0; transform:translateY(-8px)}
+  @starting-style { :root:not(.power-save) #galleryOrganizePanel:not([hidden]) {opacity:0; transform:translateY(-8px)} }
 }
 #gallery>.spread button,#compare,#manageFolders,#createFolder,#rename {
   flex:none; padding-inline:10px; font-size:13px; border-radius:var(--capsule)
@@ -1053,6 +1060,7 @@ body>#quicktagPaste {
 [data-group=starred] .model-heading svg {fill:currentColor}
 [data-group=recent] .model-heading {color:var(--accent)}
 .model-row {gap:0; border-top:1px solid var(--line)}
+#modelList [data-current]>.model-row {content-visibility:auto; contain-intrinsic-block-size:auto 45px}
 .model-row button {padding:5px 6px}
 .model-row [data-refresh] {flex:none; color:var(--accent); font-size:12px}
 .model-row [data-model] span {min-width:0; overflow-wrap:anywhere}
@@ -1201,6 +1209,60 @@ dialog #taskAlert {top:12px}
 #guideCards button>i:last-child {margin-left:auto; color:var(--accent)}
 #guideCards span {display:grid; gap:4px}
 #guideCards small {line-height:1.5}
+.tour-start {width:100%}
+.tour-pref {font-size:13px; min-height:44px; padding-inline:4px}
+#tourTools {display:grid; gap:6px; margin-block:8px}
+#config[data-tour-preview] {
+  position:fixed; animation:none; z-index:15; width:min(100%,460px);
+  max-height:100dvh; padding-bottom:calc(12px + var(--safe));
+}
+#config[data-tour-preview]>:not(:first-child,.tour-start,.tour-pref,#channels) {display:none}
+#walkthrough {
+  position:fixed; inset:0; width:100%; height:100dvh; max-height:none; padding:0; margin:0;
+  background:none; box-shadow:none; border:none; border-radius:0; overflow:clip; animation:none;
+}
+#walkthrough::before {display:none}
+#walkthrough:not(.positioned)>* {visibility:hidden}
+.tour-focus,.tour-run,#tourCard {position:absolute; left:0; top:0}
+.tour-focus,.tour-run {
+  pointer-events:none; border:2px solid #EDBB77; border-radius:16px;
+  box-shadow:0 0 0 150vmax #170F0991,0 0 18px #DA99433D;
+}
+.tour-focus::after {
+  content:""; position:absolute; inset:-3px; border-radius:inherit; border:2px solid #FAD99A; opacity:.6;
+}
+.tour-run {box-shadow:0 0 12px #EDBB7755; background:#F9C77325; border-radius:12px}
+#walkthrough:not([data-step="1"]) .tour-run {display:none}
+#tourCard {
+  width:min(366px,100% - 24px); max-height:calc(100dvh - var(--safe) - var(--safe-top) - 20px);
+  border-radius:22px; background:var(--overlay); border:1px solid var(--rim);
+  padding:2px 14px 14px; box-shadow:0 16px 42px -12px #23160860;
+  overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y;
+}
+#tourCount {color:var(--accent); font:600 13px var(--mono); flex:none}
+.tour-track {height:3px; background:var(--surface-2); border-radius:8px; overflow:hidden; margin-bottom:10px}
+#tourProgress {height:100%; background:var(--gold-line); transform-origin:left}
+#tourTip {font-size:14px; line-height:1.5; margin:6px 0 12px}
+#tourBack {flex:1}
+#tourNext {flex:2}
+#tourSkip,#tourNever {font-size:13px; border:none; background:none; padding-inline:2px; color:var(--ink-2)}
+#tourNever {margin-left:auto; font-size:12px}
+#tourSkip {color:var(--accent); font-weight:600}
+@keyframes tour-pulse {50% {opacity:.15; transform:scale(1.015)}}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not(.power-save) .tour-focus::after {animation:tour-pulse 1.9s ease-in-out infinite}
+  :root:not(.power-save) #walkthrough.positioned:not([data-step="1"]) :is(#tourCard,#tourProgress) {
+    transition:transform 240ms var(--spring)
+  }
+}
+@media (max-height:640px) {
+  #tourTitle {font-size:17px}
+  #tourTip {font-size:13px; margin:4px 0 10px}
+}
+@media (min-width:680px) and (orientation:landscape) {
+  #tourCard {width:min(44vw,366px)}
+  #config[data-tour-preview] {width:min(46vw,460px); margin-inline:auto var(--pad)}
+}
 #lightbox[open]::backdrop {background:#000}
 @media (max-width:389px) {
   #badges button {font-size:11px; gap:2px}

@@ -157,6 +157,20 @@ function setMangaLanguage(mode){
     b.setAttribute('aria-pressed',String(b.dataset.lang===mode));
 }
 
+// Both gestures use absolute coordinates from pointerdown, never incremental deltas.
+function queueMangaMove(drag,event,paint){
+  drag.pending=event;
+  drag.frame??=requestAnimationFrame(()=>{
+    drag.frame=null;
+    paint(drag.pending,drag);
+  });
+}
+function flushMangaMove(drag,paint){
+  if(drag.frame==null)return;
+  cancelAnimationFrame(drag.frame);
+  drag.frame=null;
+  paint(drag.pending,drag);
+}
 function createMangaBubbles(page,change,onSelect,panelNumber){
   const get=id=>$('manga'+id);
   const tools=get('BubbleTools'),layer=document.createElement('div');
@@ -301,7 +315,7 @@ function createMangaBubbles(page,change,onSelect,panelNumber){
     for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);
     return el;
   };
-  function render(b){
+  function render(b,moving){
     const node=nodeOf(b),art=node.querySelector('svg'),glass=node.querySelector('.bubble-glass');
     const {w,h,kind}=b,{body,detail}=outline(b);
     node.dataset.kind=kind;
@@ -312,19 +326,25 @@ function createMangaBubbles(page,change,onSelect,panelNumber){
     Object.assign(node.style,{left:(b.x-w/2/W)*100+'%',top:(b.y-h/2/H)*100+'%',
       width:w/W*100+'%',height:h/H*100+'%',transform:`rotate(${b.angle}deg)`});
     art.setAttribute('viewBox',`${-w/2} ${-h/2} ${w} ${h}`);
-    art.replaceChildren();
+    // Translation, rotation and tail edits change only the outline, not glyph layout.
+    const keepText=moving===true;
+    const shape=keepText?document.createDocumentFragment():art;
+    if(keepText){
+      while(art.firstElementChild&&art.firstElementChild.localName!=='g')art.firstElementChild.remove();
+    }else art.replaceChildren();
     const dash=kind==='whisper'?b.size*7/32:'none';
-    if(body)art.append(svg('path',{d:body,fill:b.fill,'fill-opacity':b.opacity/100,stroke:b.ink,
+    if(body)shape.append(svg('path',{d:body,fill:b.fill,'fill-opacity':b.opacity/100,stroke:b.ink,
       'stroke-width':b.border,'stroke-dasharray':dash,'stroke-linejoin':'round'}));
-    if(detail)art.append(svg('path',{d:detail,fill:'none',stroke:b.ink,'stroke-width':b.border/2}));
+    if(detail)shape.append(svg('path',{d:detail,fill:'none',stroke:b.ink,'stroke-width':b.border/2}));
     glass.hidden=b.paper!=='glass'||!body;
     if(!glass.hidden){
       const id='mangaGlass'+items.indexOf(b);
       const clip=svg('clipPath',{id,clipPathUnits:'objectBoundingBox'});
       clip.append(svg('path',{d:body,transform:`scale(${1/w} ${1/h}) translate(${w/2} ${h/2})`}));
-      art.append(clip);glass.style.clipPath=`url(#${id})`;
+      shape.append(clip);glass.style.clipPath=`url(#${id})`;
     }
-    for(const {runs,scale,font,stroke,x,y} of typeset(b)){
+    if(keepText)art.prepend(shape);
+    else for(const {runs,scale,font,stroke,x,y} of typeset(b)){
       const group=svg('g',{transform:`translate(${x} ${y}) scale(${scale})`,fill:b.color,stroke:b.outline,
         'stroke-width':stroke,'stroke-linejoin':'round','paint-order':'stroke fill',
         'dominant-baseline':'central','text-anchor':'middle'});
@@ -764,7 +784,10 @@ function createMangaBubbles(page,change,onSelect,panelNumber){
     if(event.isTrusted)nodeOf(b).setPointerCapture(event.pointerId);
   };
   layer.onpointermove=event=>{
-    if(!drag||event.pointerId!==drag.id)return;
+    if(drag&&event.pointerId===drag.id)queueMangaMove(drag,event,moveBubble);
+  };
+  function moveBubble(event,owner){
+    if(drag!==owner)return;
     const [x,y]=point(event),dx=x-drag.x,dy=y-drag.y;
     const {handle,start}=drag,b=selected;
     if(!handle){
@@ -783,10 +806,13 @@ function createMangaBubbles(page,change,onSelect,panelNumber){
       const [mx,my]=rotate(sx*(b.w-start.w)/2,sy*(b.h-start.h)/2,a);
       b.x=clamp(start.x+mx/W,0,1);b.y=clamp(start.y+my/H,0,1);
     }
-    drag.moved=true;render(b);sync();
-  };
+    drag.moved=true;
+    render(b,!handle||handle==='tail'||handle==='rotate');
+    if(handle==='tail'||handle==='rotate')sync();
+  }
   layer.onpointerup=layer.onpointercancel=layer.onlostpointercapture=event=>{
     if(drag&&drag.id===event.pointerId){
+      flushMangaMove(drag,moveBubble);
       if(drag.moved)change();
       drag=null;
     }
@@ -1175,6 +1201,7 @@ mangaBoardFrame=(spec,index,owner)=>{
   return job;
 };
 
+let mangaWalkthroughPage;
 const openMangaStudio=(()=>{
   const board=$('liveMangaBoard');
   document.querySelector('.workspace').append(board);
@@ -1498,6 +1525,11 @@ const openMangaStudio=(()=>{
     });
     return svg;
   }
+  // Render a real layout in isolation: no photo, document, history or save queue.
+  mangaWalkthroughPage=()=>pageMini({
+    template:'burst5',trees:[templates.burst5[2]()],slots:[],
+    settings:{Order:'rtl',Gap:18,Angle:12,Margin:22}
+  },{});
   function preset(id,name){
     const btn=document.createElement('button'),label=document.createElement('span');
     btn.type='button';btn.dataset.template=id;btn.title=label.textContent=name;
@@ -1948,16 +1980,25 @@ const openMangaStudio=(()=>{
   }
   function updateFocusButton(){
     const focused=focusedPanel===slots[active].key;
-    focusButton.setAttribute('aria-pressed',String(focused));
-    focusButton.textContent=focused?'还原整页':'🔍 放大此格';
+    if(focusButton.getAttribute('aria-pressed')!==String(focused)){
+      focusButton.setAttribute('aria-pressed',String(focused));
+      focusButton.textContent=focused?'还原整页':'🔍 放大此格';
+    }
     for(const btn of guides.querySelectorAll('[data-enlarge]')){
       const restore=focused&&(full||+btn.parentElement.dataset.actions===active);
+      if(btn.getAttribute('aria-pressed')===String(restore))continue;
       btn.textContent=restore?'还原':'🔍 放大';
       btn.title=restore?'还原整页':'放大此格';
       btn.setAttribute('aria-pressed',String(restore));
     }
   }
+  let viewWheel;
+  function cancelViewWheel(){
+    if(viewWheel)cancelAnimationFrame(viewWheel.frame);
+    viewWheel=null;
+  }
   function setViewZoom(scale,panel=null){
+    cancelViewWheel();
     focusMotion?.cancel();
     focusedPanel=panel;
     viewZoom=clamp(scale,.5,2.6);
@@ -2063,7 +2104,10 @@ const openMangaStudio=(()=>{
     if(!event.ctrlKey)return;
     event.preventDefault();event.stopPropagation();
     const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?viewport.clientHeight:1);
-    zoomAt(viewZoom*Math.exp(clamp(-pixels*.002,-.25,.25)),{x:event.clientX,y:event.clientY});
+    // Fold all deltas before measuring the canvas and restoring the cursor anchor.
+    viewWheel??={scale:viewZoom,frame:requestAnimationFrame(()=>zoomAt(viewWheel.scale,viewWheel))};
+    viewWheel.x=event.clientX;viewWheel.y=event.clientY;
+    viewWheel.scale=clamp(viewWheel.scale*Math.exp(clamp(-pixels*.002,-.25,.25)),.5,2.6);
   },{passive:false,capture:true});
   // The overlay fills the canvas by percentage. Only screen-space blur needs
   // the CSS-pixel scale; resizing must never write into the undo history.
@@ -3605,15 +3649,24 @@ const openMangaStudio=(()=>{
     Object.assign(highlight.style,{width:box.w/WIDTH*100+'%',height:box.h/height*100+'%',
       clipPath:'polygon('+points.map(([x,y])=>x+'% '+y+'%').join(',')+')'});
   }
+  const cellNumbers=[],cellActions=[];
+  let litCell;
+  function lightCell(i,lit){
+    list.children[i]?.toggleAttribute('data-active',lit);
+    cellNumbers[i]?.toggleAttribute('data-active',lit);
+    cellActions[i]?.toggleAttribute('data-active',full||lit);
+  }
   function select(index,reveal=false){
     if(index!==active)closePicker();
     active=index;
     syncFx();
     const box=boxes[index],slot=at(index);
     syncPopTools(slot);
-    for(const row of list.children)row.toggleAttribute('data-active',+row.dataset.slot===index);
-    for(const num of guides.querySelectorAll('[data-cell]'))num.toggleAttribute('data-active',+num.dataset.cell===index);
-    for(const group of guides.querySelectorAll('[data-actions]'))group.toggleAttribute('data-active',full||+group.dataset.actions===index);
+    if(litCell!==index){
+      lightCell(litCell,false);
+      litCell=index;
+    }
+    lightCell(index,true);
     if(balloons.selected()&&balloons.selected().panel!==box.panel)balloons.deselect();
     markCell(index);
     $('mangaCurrent').textContent='第 '+(index+1)+' 格';
@@ -3635,16 +3688,19 @@ const openMangaStudio=(()=>{
     updateFocusButton();
     if(reveal)highlight.scrollIntoView({block:'nearest'});
   }
-  function imageActions(i,x,y){
-    const group=document.createElement('div');
-    group.className='manga-cell-actions';
-    group.dataset.actions=i;
+  function imageActions(i,x,y,group){
+    if(!group.firstChild){
+      group.className='manga-cell-actions';
+      group.dataset.actions=i;
+      group.innerHTML='<button type="button" data-enlarge></button><button type="button" data-replace title="换图">换图</button><button type="button" data-clear-image title="移除画格图片，不删图库原图 · Ctrl+Z 可撤销">× 删图</button>';
+    }
+    cellActions[i]=group;
+    group.toggleAttribute('data-active',full||i===active);
     group.style.width='max(72px,'+(full?100:boxes[i].w/WIDTH*100)+'%)';
-    group.innerHTML='<button type="button" data-enlarge></button><button type="button" data-replace title="换图">换图</button><button type="button" data-clear-image title="移除画格图片，不删图库原图 · Ctrl+Z 可撤销">× 删图</button>';
     position(group,x,y);
     // At overview scale a frame may be narrower than the three compact icons.
     group.style.left='max(0px,min('+group.style.left+',100% - 72px))';
-    guides.append(group);
+    return group;
   }
   guides.onclick=({target})=>{
     const button=target.closest('button');
@@ -3663,10 +3719,14 @@ const openMangaStudio=(()=>{
   };
   const orderDrag='application/x-manga-order';
   function numberCell(num,box,i){
+    cellNumbers[i]=num;
+    num.toggleAttribute('data-active',i===active);
     const next=boxes[i+1];
     const arrow=!next?'终':next.row>box.row?'↓':next.row<box.row?'↑':next.x>box.x?'→':'←';
+    const label=(i+1)+' '+arrow;
+    if(num.textContent!==label)num.textContent=label;
+    if(num.dataset.cell!==undefined)return;
     num.dataset.cell=i;
-    num.textContent=(i+1)+' '+arrow;
     num.setAttribute('aria-label','第 '+(i+1)+' 格 · 拖动换序，双击放大');
     num.draggable=boxes.length>1;
     num.ondragstart=e=>{
@@ -3675,49 +3735,69 @@ const openMangaStudio=(()=>{
     };
     num.ondragend=()=>markCell(active);
   }
+  let guideShape;
   function renderGuides(){
-    guides.replaceChildren();
-    if(pageArtwork())return imageActions(active,0,0);
+    cellActions.length=cellNumbers.length=0;
+    if(pageArtwork()){
+      guideShape=null;
+      return guides.replaceChildren(imageActions(active,0,0,document.createElement('div')));
+    }
+    // A divider can change reading order. Rebuild only when the sequence of
+    // action groups, blank cards and handles changes during this gesture.
+    const shape=boxes.map((_,i)=>at(i).id?'i':'b').join('')+edges.length;
+    const fresh=drag?.edge&&shape===guideShape?null:document.createDocumentFragment();
+    let index=0;
+    const node=tag=>fresh?document.createElement(tag):guides.children[index++];
     boxes.forEach((box,i)=>{
-      const num=document.createElement('button');
       const slot=slots[i],{x,y,w,h,poly}=box;
       const left=poly.filter(p=>p[0]<x+w*.5).map(p=>p[1]);
       const right=poly.filter(p=>p[0]>=x+w*.5).map(p=>p[1]);
       const top=Math.min(y+h*.32,Math.max(Math.min(...left),Math.min(...right)));
       const bottom=Math.max(y+h*.68,Math.min(Math.max(...left),Math.max(...right)));
-      position(num,x,top);numberCell(num,box,i);
       const {width,height:hPx}=frameSize(i);
       if(!at(i).id){
-        const card=document.createElement('div'),title=document.createElement('strong'),words=document.createElement('span');
-        card.className='manga-card';
+        const card=node('div'),pick=node('button');
+        if(fresh){
+          card.className='manga-card';
+          const copy=document.createElement('div'),title=document.createElement('strong'),words=document.createElement('span');
+          title.setAttribute('translate','no');
+          words.textContent=full?'写好分镜，点生成整页':'拖入图片，或点生成';
+          copy.append(title,words);card.append(copy);
+          pick.dataset.pick=i;pick.textContent='＋ 选图';pick.title='为第 '+(i+1)+' 格选图';
+          fresh.append(card,pick);
+        }
         position(card,x,y);
         Object.assign(card.style,{width:w/WIDTH*100+'%',height:h/height*100+'%',
           clipPath:'polygon('+poly.map(([u,v])=>(u-x)/w*100+'% '+(v-y)/h*100+'%').join(',')+')'});
-        title.setAttribute('translate','no');
-        title.textContent=slot.description||slot.positive;
-        words.textContent=full?'写好分镜，点生成整页':'拖入图片，或点生成';
-        const copy=document.createElement('div');
+        const copy=card.firstElementChild,title=copy.firstElementChild;
+        const text=slot.description||slot.positive;
+        if(title.textContent!==text)title.textContent=text;
         copy.style.transform='translateY(-'+(y+h-bottom)/h*100+'cqh)';
-        copy.append(title,words);card.append(copy);
-        guides.append(card);
-        const pick=document.createElement('button');
-        pick.dataset.pick=i;pick.textContent='＋ 选图';pick.title='为第 '+(i+1)+' 格选图';
         const center=axis=>poly.reduce((sum,p)=>sum+p[axis],0)/poly.length;
         position(pick,center(0),center(1));
-        guides.append(pick);
-      }else imageActions(i,x,top);
+      }else{
+        const group=imageActions(i,x,top,node('div'));
+        fresh?.append(group);
+      }
+      const num=node('button');
+      position(num,x,top);numberCell(num,box,i);
       num.title=['拖到另一格交换阅读顺序 · 双击放大',width+'×'+hPx,slot.description,slot.positive].join('\n');
-      guides.append(num);
+      fresh?.append(num);
     });
     edges.forEach(({x,y,vertical},i)=>{
-      const handle=document.createElement('span');
-      handle.dataset.edge=i;handle.className='manga-edge '+(vertical?'vertical':'horizontal');
-      if(drag?.edge?.node===edges[i].node){
-        handle.setAttribute('data-dragging','');
-        if(drag.snap)handle.dataset.snap=drag.snap;
+      const handle=node('span');
+      if(fresh){
+        handle.dataset.edge=i;handle.className='manga-edge '+(vertical?'vertical':'horizontal');
+        handle.title='拖动放大/缩小漫画框 · 按住 Alt 暂停磁吸';fresh.append(handle);
       }
-      handle.title='拖动放大/缩小漫画框 · 按住 Alt 暂停磁吸';position(handle,x,y);guides.append(handle);
+      const dragging=drag?.edge?.node===edges[i].node;
+      handle.toggleAttribute('data-dragging',dragging);
+      if(dragging&&drag.snap)handle.dataset.snap=drag.snap;
+      else handle.removeAttribute('data-snap');
+      position(handle,x,y);
     });
+    if(fresh)guides.replaceChildren(fresh);
+    guideShape=shape;
   }
   function render(){
     layout();
@@ -3834,20 +3914,35 @@ const openMangaStudio=(()=>{
       return card;
     });
     railList.replaceChildren(...cards);
-    const selectedCard=cards[bookIndex];
+    refreshRail(cards);
+  }
+  function refreshRail(cards){
+    const selectedCard=cards[bookIndex],token=session;
     revealPage();
     updateRailPreview();
     queueMicrotask(()=>{
-      if(selectedCard.isConnected)void loadRailThumbnails(cards).catch(error=>{
-        if(selectedCard.isConnected)toast('漫画页缩略图读取失败：'+error.message,true);
+      if(token===session&&selectedCard.isConnected)void loadRailThumbnails(cards).catch(error=>{
+        if(token===session&&selectedCard.isConnected)toast('漫画页缩略图读取失败：'+error.message,true);
       });
     });
   }
   function revealPage(){
     railList.children[bookIndex].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
   }
-  function renderPageStrip(){
+  function renderPageStrip(previous){
     const n=bookPages.length;
+    $('mangaMovePageLeft').disabled=bookIndex===0;
+    $('mangaMovePageRight').disabled=bookIndex===n-1;
+    // Navigation never reorders pages. Preserve canvases, handlers and focus.
+    if(previous!==undefined){
+      for(const i of [previous,bookIndex]){
+        const card=railList.children[i],value=i===bookIndex?'page':'false';
+        pageTabs.children[i].setAttribute('aria-current',value);
+        card.setAttribute('aria-current',value);
+        labelRailCard(card,bookPages[i]||modeState());
+      }
+      return refreshRail(Array.from(railList.children));
+    }
     pageTabs.replaceChildren(...bookPages.map((_,i)=>{
       const tab=document.createElement('button');
       tab.textContent='第 '+(i+1)+' 页';
@@ -3857,17 +3952,15 @@ const openMangaStudio=(()=>{
     }));
     for(const id of ['mangaMovePageLeft','mangaMovePageRight','mangaOverviewToggle',
                      'mangaSaveAll','mangaExportAll'])$(id).hidden=n<2;
-    $('mangaMovePageLeft').disabled=bookIndex===0;
-    $('mangaMovePageRight').disabled=bookIndex===n-1;
     $('mangaSaveAll').textContent='📦 全套存入图库 ('+n+' 页)';
     $('mangaExportAll').textContent='📦 导出全部 '+n+' 页';
     renderRail();
   }
-  function activatePage(index){
+  function activatePage(index,previous){
     bookIndex=index;
     const target=bookPages[index];
     bookPages[index]=null;
-    loadPage(target);
+    loadPage(target,previous);
   }
   // Explicit deletion also rejects paid frames already in flight. Their
   // originals remain in the gallery; a normal Stop still keeps received art.
@@ -3906,7 +3999,7 @@ const openMangaStudio=(()=>{
       if(action==='move')bookPages.splice(index,0,removed);
       if(from!==bookIndex)index=bookPages.indexOf(current);
     }
-    activatePage(index);
+    activatePage(index,action?undefined:bookIndex);
     if(action==='delete'||action==='reset'||action==='clear')detachRemovedSource();
     resetView();
     render();
@@ -4258,7 +4351,7 @@ const openMangaStudio=(()=>{
   }
   for(const b of modeButtons)b.onclick=()=>switchMode(b.dataset.mode);
   $('mangaSplitInstead').onclick=()=>switchMode('panels');
-  function loadPage(data){
+  function loadPage(data,previous){
     pageId=data.pageId;
     sourcePage=data.sourcePage!==false;
     loadMode(data);
@@ -4272,7 +4365,7 @@ const openMangaStudio=(()=>{
     for(const id of photos.keys())if(!visible.has(id)){photos.delete(id);photoPrompts.delete(id);}
     failures.clear();
     modeUI();
-    renderPageStrip();
+    renderPageStrip(previous);
   }
   function upgradeReadingOrder(data){
     // Older books stored slots in split-tree traversal order. Retain the
@@ -4331,7 +4424,7 @@ const openMangaStudio=(()=>{
   function travel(step){
     if(!history[cursor+step])return;
     closePicker();
-    session=Symbol();mergeKey=null;
+    session=Symbol();mergeKey=null;drag=null;
     const data=history[cursor+=step];
     restore(JSON.parse(data));render();updateFillControls();save(data);void readPhotos();
   }
@@ -4537,7 +4630,9 @@ const openMangaStudio=(()=>{
   }
   function setCellZoom(value){
     const slot=at(active);
-    slot.zoom=clamp(value,minZoom,maxZoom);
+    const zoom=clamp(value,minZoom,maxZoom);
+    if(slot.zoom===zoom)return;
+    slot.zoom=zoom;
     syncZoom(slot);paint(canvas,1);commit('zoom'+slot.key);
   }
   function zoomCell(event){
@@ -4610,6 +4705,7 @@ const openMangaStudio=(()=>{
     list.replaceChildren(...slots.map((slot,i)=>{
       const row=document.createElement('div');
       row.dataset.slot=i;row.draggable=true;
+      row.toggleAttribute('data-active',i===active);
       row.innerHTML='<button data-focus="'+i+'"><img alt="" draggable="false"><span></span></button>'+
         '<button data-up="'+i+'" title="上移">↑</button><button data-down="'+i+'" title="下移">↓</button>'+
         '<button data-remove="'+i+'" title="移除本格">×</button>';
@@ -5067,7 +5163,7 @@ const openMangaStudio=(()=>{
   };
   let hovered;
   function hoverCell(index){
-    const group=guides.querySelector('[data-actions="'+index+'"]');
+    const group=cellActions[index];
     if(hovered===group)return;
     hovered?.removeAttribute('data-hover');
     hovered=group;
@@ -5076,7 +5172,10 @@ const openMangaStudio=(()=>{
   page.onpointerleave=()=>hoverCell(-1);
   page.onpointermove=e=>{
     if(!drag)return hoverCell(hit(point(e)));
-    if(drag.id!==e.pointerId)return;
+    if(drag.id===e.pointerId)queueMangaMove(drag,e,movePanel);
+  };
+  function movePanel(e,owner){
+    if(drag!==owner)return;
     const {x,y}=point(e),{start,edge,slot,box}=drag,dx=x-start.x,dy=y-start.y;
     if(edge){
       const cut=drag.cut+edge.project(dx,dy)/edge.range;
@@ -5101,13 +5200,15 @@ const openMangaStudio=(()=>{
         const visible=fitPan(slot,origin,span,drawn);
         return fitPan(slot,visible+delta/span,span,drawn);
       };
-      slot.panX=pan(drag.panX,dx,box.w,image.w);
-      slot.panY=pan(drag.panY,dy,box.h,image.h);
+      const panX=pan(drag.panX,dx,box.w,image.w),panY=pan(drag.panY,dy,box.h,image.h);
+      if(slot.panX===panX&&slot.panY===panY)return;
+      Object.assign(slot,{panX,panY});
       paint(canvas,1);
     }
-  };
+  }
   page.onpointerup=page.onpointercancel=page.onlostpointercapture=e=>{
     if(!drag||drag.id!==e.pointerId)return;
+    flushMangaMove(drag,movePanel);
     const {i,edge,slot,panX,panY}=drag;drag=null;
     markCell(active);
     const target=!edge&&!full&&(swap||!slot.pop?.enabled)&&e.type==='pointerup'?hit(point(e)):-1;
@@ -5308,6 +5409,8 @@ const openMangaStudio=(()=>{
     document.body.classList.remove('manga-board-on');
     syncMangaEntries();
     $('leftSidebar').querySelector('.manga-assist-nav').after($('mangaAssist'));
+    drag=null;
+    cancelViewWheel();
     session=null;++quoteSerial;clearTimeout(quoteTimer);canvas.width=canvas.height=0;
     clearTimeout(railTimer);railList.replaceChildren();railPhotos.clear();
     photos.clear();photoPrompts.clear();failures.clear();balloons.load([]);

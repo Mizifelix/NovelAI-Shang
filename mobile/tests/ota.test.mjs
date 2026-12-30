@@ -4,7 +4,7 @@ import { checkOta, DEFAULT_OTA_PUBLIC_KEY } from '../web/ota-client.js'
 
 const baseUrl = 'https://relay.invalid/suite'
 const manifest = {
-  algorithm:'ed25519', channel:'stable', bundle_version:'1.3.0', sequence:12, min_shell_version:'2.0.162',
+  algorithm:'ed25519', channel:'stable', bundle_version:'1.3.0', sequence:12, min_shell_version:'2.0.163',
   files:{'index.html':{sha256:'a'.repeat(64), size:1}}
 }
 
@@ -62,8 +62,8 @@ test('OTA: verify exact bytes, reject bad signatures and enforce the per-site se
     await publish(invalid)
     assert.equal((await check()).status,'otaInvalid')
   }
-  await publish({sequence:20, min_shell_version:'2.0.163'})
-  assert.deepEqual(await check(),{status:'otaShellOld', minShellVersion:'2.0.163'})
+  await publish({sequence:20, min_shell_version:'2.0.164'})
+  assert.deepEqual(await check(),{status:'otaShellOld', minShellVersion:'2.0.164'})
   assert.equal(storage.size,0)
   await publish()
   assert.deepEqual(await check(),{status:'otaVerified', sequence:12, bundleVersion:'1.3.0'})

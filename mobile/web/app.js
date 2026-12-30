@@ -9,7 +9,7 @@ import { initPrompts } from './prompt-store.js'
 import { initReferences } from './reference-store.js'
 import { haptic, installGestures, paintRange } from './gestures.js'
 import { t, translate } from './i18n.js'
-import { icon } from './icons.js'
+import { $, el, icon, pressed } from './icons.js'
 import { mountTags } from './tag-chips.js'
 import { installBrush } from './paint.js'
 import { asDataUrl, base64 } from './http.js'
@@ -21,7 +21,7 @@ import {
   getImage, getImageBlob, originalUrl, releaseOriginal, restoreImage
 } from './gallery-store.js'
 import {
-  askAI, parseAIPromptResult, planSeries, organizeImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
+  askAI, quickInstruction, parseAIPromptResult, planSeries, organizeImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
   DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, parseSystemPromptImport, exportSystemPromptPayload
 } from './ai-client.js'
 import {
@@ -36,28 +36,14 @@ import {
 import { seriesSend, parseSeriesPlan, frameDraft, checkPrompts, referenceId, extractStyle } from './series-store.js'
 import { mountSeries } from './series-ui.js'
 
-const $ = id => document.getElementById(id)
 const all = selector => [...document.querySelectorAll(selector)]
-const el = (tag, text) => {
-  const node = document.createElement(tag)
-  if (text !== undefined) node.textContent = text
-  return node
-}
 const active = (selector, target) => {
-  const buttons = all(selector)
-  for (const item of buttons) {
-    item.classList.toggle('active', item === target)
-    item.setAttribute('aria-pressed', item === target)
-  }
+  for (const item of document.querySelectorAll(selector)) pressed(item,item === target)
 }
 function choose(id,value) {
   const group = $(id)
   group.value = String(value)
-  for (const button of group.querySelectorAll('button')) {
-    const selected = button.dataset.value === group.value
-    button.classList.toggle('active',selected)
-    button.setAttribute('aria-pressed',selected)
-  }
+  for (const button of group.querySelectorAll('button')) pressed(button,button.dataset.value === group.value)
 }
 
 function choice(value,label) {
@@ -80,6 +66,7 @@ function choices(id,items,changed) {
 }
 
 let timer
+const notifyError = error => notify(error.message)
 function notify(message,undo) {
   clearTimeout(timer)
   const node = $('toast')
@@ -370,6 +357,30 @@ let filters = JSON.parse(localStorage.getItem('sendFilter')) || defaultFilter()
 let localRules = draftFilter()
 let beforeAI
 let filledInstruction = ''
+const quickButtons = all('#quick [data-ai]')
+const quickModes = new Set()
+function syncQuickModes() {
+  for (const button of quickButtons) {
+    const on = quickModes.has(button.dataset.ai)
+    button.classList.toggle('is-on',on)
+    button.setAttribute('aria-pressed',on)
+  }
+  $('quickSelection').hidden = !quickModes.size
+  syncRunLabel()
+}
+function clearQuickModes() {
+  if (!quickModes.size) return
+  quickModes.clear()
+  syncQuickModes()
+}
+for (const button of quickButtons) button.onclick = () => {
+  const mode = button.dataset.ai
+  if (!quickModes.delete(mode)) quickModes.add(mode)
+  syncQuickModes()
+}
+$('clearQuick').onclick = clearQuickModes
+$('deepseekOptimization').checked = localStorage.deepseekOptimizationEnabled !== 'false'
+$('deepseekOptimization').onchange = e => { localStorage.deepseekOptimizationEnabled = e.target.checked }
 const studioInput = $('studioInput')
 let composing = false
 function studioField() {
@@ -402,8 +413,8 @@ $('prompt').oninput = $('prompt').onchange = syncStudioInput
 function needsWriting() {
   const text = $('instruction').value.trim()
   const ai = page === 'studio' && !wide.matches ? $('studioPolarity').value === 'ai' : !$('ai').hidden
-  return page !== 'edit' && ai && !!text &&
-    (text !== filledInstruction || (!$('prompt').value.trim() && !characters.length))
+  return page !== 'edit' && ai && (quickModes.size > 0 ||
+    (!!text && (text !== filledInstruction || (!$('prompt').value.trim() && !characters.length))))
 }
 $('instruction').oninput = () => {
   filledInstruction = ''
@@ -416,17 +427,19 @@ $('autoRun').onchange = () => {
   label.textContent = t(label.dataset.i)
 }
 
+const themes = all('#themes button')
 function setTheme(theme) {
+  if (document.documentElement.dataset.theme === theme) return
   document.documentElement.dataset.theme = theme
   localStorage.setItem('theme', theme)
   const dark = theme === 'dark'
-  active('#themes button', document.querySelector('#themes [data-theme="' + theme + '"]'))
+  for (const button of themes) pressed(button,button.dataset.theme === theme)
   icon($('theme').firstElementChild, dark ? 'sun' : 'moon')
   document.querySelector('meta[name=theme-color]').content = dark ? '#12100E' : '#F7F4EE'
   window.ShangAndroid?.setSystemBars(dark)
 }
 $('theme').onclick = () => setTheme(localStorage.theme === 'dark' ? 'light' : 'dark')
-for (const button of all('#themes button')) button.onclick = () => setTheme(button.dataset.theme)
+for (const button of themes) button.onclick = () => setTheme(button.dataset.theme)
 function powerSave(enabled) {
   $('powerSave').checked = enabled
   document.documentElement.classList.toggle('power-save', enabled)
@@ -483,6 +496,10 @@ function background(bg) {
 for (const button of all('#backgrounds button')) button.onclick = () => background(button.dataset.bg)
 for (const button of all('[data-close]')) button.onclick = () => button.closest('dialog').close()
 window.__shangHandleBack = () => {
+  if ($('walkthrough').open) {
+    endTour('skipped')
+    return true
+  }
   const modal = $('lightbox').open ? $('lightbox') : document.querySelector('dialog[open]')
   if (modal) modal.close()
   else if (page !== 'studio') showPage('studio')
@@ -490,20 +507,21 @@ window.__shangHandleBack = () => {
   return true
 }
 
-const pages = all('nav button').map(tab => tab.dataset.page)
+const brand = document.querySelector('.brand')
+const tabs = all('nav button'), pages = tabs.map(tab => tab.dataset.page)
 const pageAt = step => page === 'edit' ? (step === -1 ? 'studio' : null) : pages[pages.indexOf(page) + step]
 const wide = matchMedia('(min-width: 720px) and (orientation: landscape), (min-width: 860px), (min-width: 680px) and (max-height: 380px)')
 function placePanels() {
   const panel = wide.matches && page === 'studio' ? 'write' : page
-  for (const section of $('workspace').children) section.hidden = section.id !== panel
-  $('workspace').hidden = panel === 'studio'
-  $('studio').hidden = !wide.matches && page !== 'studio' && page !== 'edit'
-  $('studioComposer').hidden = wide.matches || page === 'edit'
-  $('backStudio').hidden = page !== 'edit'
-  document.querySelector('.brand').hidden = page === 'edit'
-  $('run').hidden = page === 'palette' || page === 'gallery'
+  for (const section of $('workspace').children) section.toggleAttribute('hidden',section.id !== panel)
+  $('workspace').toggleAttribute('hidden',panel === 'studio')
+  $('studio').toggleAttribute('hidden',!wide.matches && page !== 'studio' && page !== 'edit')
+  $('studioComposer').toggleAttribute('hidden',wide.matches || page === 'edit')
+  $('backStudio').toggleAttribute('hidden',page !== 'edit')
+  brand.toggleAttribute('hidden',page === 'edit')
+  $('run').toggleAttribute('hidden',page === 'palette' || page === 'gallery')
   document.documentElement.classList.toggle('has-run',!$('run').hidden)
-  if (!$('studio').hidden && previewPending) loadPhoto().catch(error => notify(error.message))
+  if (!$('studio').hidden && previewPending) loadPhoto().catch(notifyError)
 }
 wide.addEventListener('change',() => {
   placePanels()
@@ -518,21 +536,29 @@ function showPage(name) {
   if (!task && !taskAlert.hidden) hideTaskAlert()
   if (page === 'gallery') {
     if (multi) setMulti(false)
-    choosingImage = false
-    $('gallery').removeAttribute('data-choosing')
-    $('gallery').querySelector('h1').textContent = t('library')
+    if (choosingImage) {
+      choosingImage = false
+      $('gallery').removeAttribute('data-choosing')
+      $('gallery').querySelector('h1').textContent = t('library')
+    }
   }
+  const editChanged = page === 'edit' || name === 'edit'
   page = document.body.dataset.page = name
   placePanels()
-  if (page === 'palette' && !$('references').hidden) refs.refreshGallery().catch(e => notify(e.message))
-  active('nav button', document.querySelector('nav [data-page="' + (page === 'edit' ? 'studio' : page) + '"]'))
+  if (page === 'palette' && !$('references').hidden) refs.refreshGallery().catch(notifyError)
+  const selected = name === 'edit' ? 'studio' : name
+  for (const tab of tabs) pressed(tab,tab.dataset.page === selected)
   if (name === 'edit' && !localPrompt) $('editPrompt').value = $('prompt').value
-  if (name === 'gallery' && galleryDirty) refreshGallery().catch(error => notify(error.message))
-  refreshStudio()
+  if (name === 'gallery' && galleryDirty) refreshGallery().catch(notifyError)
+  // Only edit changes the canvas and the quote; ordinary tabs only change the run action.
+  if (editChanged) refreshStudio()
+  else {
+    $('photo').classList.remove('develop')
+    syncRunLabel()
+  }
   scrollHome()
   haptic('tick')
 }
-for (const tab of all('nav button')) tab.onclick = () => showPage(tab.dataset.page)
 $('backStudio').onclick = () => showPage('studio')
 $('seePrompt').onclick = () => {
   selectPolarity($('studioPolarity').value)
@@ -543,8 +569,9 @@ $('openGuide').onclick = () => {
   $('quickGuideDialog').showModal()
   $('quickGuideDialog').scrollTop = 0
 }
-for (const tab of all('nav button')) {
+for (const tab of tabs) {
   const id = tab.dataset.page
+  tab.onclick = () => showPage(id)
   const card = el('button'), words = el('span'), title = el('strong'), hint = el('small')
   card.dataset.jump = title.dataset.i = id
   hint.dataset.i = 'guide' + id[0].toUpperCase() + id.slice(1)
@@ -1307,13 +1334,25 @@ for (const button of all('#relayPayment button')) button.onclick = () => {
 }
 $('relayPricing').onclick = $('relayPricingShortcut').onclick = () => openPaymentUrl(getRelayConfig().relayUrl + '/pricing')
 $('relayGallery').onclick = () => openPaymentUrl(getRelayConfig().relayUrl + '/gallery/')
-async function loadRelayProducts(signal) {
-  const {items,channels} = await relay.products(signal)
+async function relayCatalog(signal) {
+  const catalog = await relay.products(signal)
   signal.throwIfAborted()
+  // Web-only SKUs also take precedence when validating a selection after sign-in.
+  const legacy = catalog.items.filter(item => item.seat_units > 0 || item.web_only)
+  const bySku = new Map((catalog.seats || []).map(item => [item.sku,item]))
+  for (const item of legacy) if (!bySku.has(item.sku)) bySku.set(item.sku,item)
+  const inAppItems = catalog.items.filter(item => !bySku.has(item.sku))
+  return {inAppItems,seats:[...bySku.values()],channels:catalog.channels}
+}
+async function loadRelayProducts(signal) {
+  const {inAppItems,seats,channels} = await relayCatalog(signal)
   const enabled = {afdian:channels.afdian_enabled,manual:channels.manual_pay_enabled,epay:channels.epay_enabled}
   for (const button of all('#relayPayment button')) button.disabled = !enabled[button.dataset.value]
   $('relayRedeem').disabled = !channels.cdk_enabled
   if (!enabled[paymentChoice]) paymentChoice = ''
+  if (enabled.afdian && !enabled.manual && inAppItems.length && inAppItems.every(item => item.afdian_ready !== false)) {
+    paymentChoice = 'afdian'
+  }
   const methods = Object.keys(enabled).filter(key => enabled[key])
   choose('relayPayment',paymentChoice || methods[0] || '')
   $('relayPayment').hidden = methods.length < 2
@@ -1323,15 +1362,14 @@ async function loadRelayProducts(signal) {
     label.dataset.i = $('relayPayment').querySelector('.active').dataset.i
     label.textContent = t(label.dataset.i)
   }
-  return {items,channels}
+  return {inAppItems,seats,channels}
 }
 $('relayCancelTopup').onclick = clearTopup
 async function resumeTopup(selected,signal) {
   const {sku,method,site,priceFen,points,membershipDays,dailyCredits} = selected
   if (site !== getRelayConfig().relayUrl) throw new Error(t('relayPlanChanged'))
-  const {items,channels} = await relay.products(signal)
-  signal.throwIfAborted()
-  const matches = items.filter(item => item.sku === sku)
+  const {inAppItems,channels} = await relayCatalog(signal)
+  const matches = inAppItems.filter(item => item.sku === sku)
   const item = matches[0]
   const enabled = {afdian:channels.afdian_enabled,manual:channels.manual_pay_enabled,epay:channels.epay_enabled}
   if (site !== getRelayConfig().relayUrl || matches.length !== 1 || !enabled[method] ||
@@ -1413,6 +1451,46 @@ function productCard(product,channels,rates) {
   }
   return card
 }
+function seatGroup(seats,channels) {
+  const group = el('section')
+  group.className = 'stack'
+  group.style.gridColumn = '1/-1'
+  group.append(localLabel('strong','relaySeatTitle'),
+    localLabel('small','relaySeatSupport',channels.seat_support_qq || '513978792'))
+  const grid = el('div')
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px'
+  for (const seat of seats) {
+    const card = el('button')
+    card.type = 'button'
+    card.className = 'relay-product'
+    const price = el('span')
+    price.className = 'relay-price'
+    price.append(localLabel('b','relaySeatPrice',priceYuan(seat.price_fen).replace(/\.00$/,'')))
+    if (seat.sold_out || seat.remaining_seats === 0) price.append(localLabel('small','relaySeatSoldOut'))
+    else if (seat.remaining_seats != null) price.append(localLabel('small','relaySeatLeft',seat.remaining_seats))
+    const benefits = el('span')
+    const daily = seat.seat_daily_v5_full ?? seat.seat_daily_v5_medium
+    if (seat.seat_monthly_anlas != null) {
+      benefits.append(localLabel('span','relaySeatAnlas',seat.seat_monthly_anlas.toLocaleString('zh-CN')),' · ')
+    }
+    if (seat.seat_daily_v5_unlimited || seat.seat_daily_v5_half_units === 0 || daily === 0) {
+      benefits.append(localLabel('span','relaySeatDailyUnlimited'),' · ')
+    } else if (daily != null) {
+      benefits.append(localLabel('span','relaySeatDaily',daily),' · ')
+    }
+    benefits.append(localLabel('span','relaySeatUnlimited'))
+    card.append(el('strong',(seat.name || seat.sku).replace(/^Shang 图像工作台\s*·\s*/,'')),
+      price,benefits,localLabel('small','relaySeatBuy'))
+    card.onclick = () => {
+      const path = seat.purchase_url || channels.seat_portal_url || '/pricing#cloud-seats'
+      if (!path.startsWith('/')) return notify(t('invalidReply'))
+      openPaymentUrl(getRelayConfig().relayUrl + path)
+    }
+    grid.append(card)
+  }
+  group.append(grid)
+  return group
+}
 $('relayProducts').onclick = showRelayCatalog
 // Public requests must not lock the sign-in form or take over the foreground task.
 async function showRelayCatalog() {
@@ -1427,7 +1505,7 @@ async function showRelayCatalog() {
   hint.hidden = true
   try {
     // Older stations may support checkout without publishing their rate table.
-    const [{items,channels},pricing] = await Promise.all([
+    const [{inAppItems,seats,channels},pricing] = await Promise.all([
       loadRelayProducts(signal),relay.pricing(signal).catch(error => {
         signal.throwIfAborted()
         reportRelay(t('relayNoEstimates') + ' · ' + failure(error))
@@ -1435,14 +1513,15 @@ async function showRelayCatalog() {
       })
     ])
     signal.throwIfAborted()
-    if (!$('relayPayment').value) {
-      $('relayOrderList').replaceChildren(localLabel('small','relayUnavailable'))
-      return
-    }
-    showList('relayOrderList',items.map(product => productCard(product,channels,pricing.rates)))
+    const cards = $('relayPayment').value
+      ? inAppItems.map(product => productCard(product,channels,pricing.rates))
+      : []
+    if (seats.length) cards.push(seatGroup(seats,channels))
+    if (!$('relayPayment').value && !seats.length) cards.push(localLabel('small','relayUnavailable'))
+    showList('relayOrderList',cards)
     hint.dataset.i = $('relayOrderList').querySelector('.relay-estimate') ? 'relayEstimates' : 'relayNoEstimates'
     hint.textContent = t(hint.dataset.i)
-    hint.hidden = !items.length
+    hint.hidden = !inAppItems.length || !$('relayPayment').value
   } catch (error) {
     if (!signal.aborted) $('relayOrderList').replaceChildren(el('small',failure(error)))
   } finally {
@@ -1805,6 +1884,7 @@ $('addChar').onclick = () => {
 
 function restore(params, showPrompt = true, wordsOnly = false) {
   if (params.characters?.length > 22) return notify(t('limit').replace('{n}',22))
+  clearQuickModes()
   clearFill()
   $('prompt').value = params.prompt ?? ''
   $('undesired').value = params.negative ?? ''
@@ -1872,7 +1952,8 @@ function flushDraft() {
   if (draftStyle && !$('prompt').value.includes(draftStyle.text)) draftStyle = null
   params.prompt = $('prompt').value
   params.negative = $('undesired').value
-  localStorage.setItem('draft', JSON.stringify(params))
+  const serialized = JSON.stringify(params)
+  if (serialized !== localStorage.getItem('draft')) localStorage.setItem('draft',serialized)
   updateCounts()
   if (sizeDirty) layout()
   else refreshPrice()
@@ -1996,13 +2077,15 @@ function applyStyle(style, mode) {
   }
   updateBadges()
 }
-for (const button of all('#sources button')) button.onclick = () => {
+function selectSource(button) {
   active('#sources button', button)
-  const reference = button.dataset.source === 'references'
   for (const id of ['artists','prompts','references']) $(id).hidden = button.dataset.source !== id
+}
+for (const button of all('#sources button')) button.onclick = () => {
+  selectSource(button)
   if (page !== 'palette') showPage('palette')
   else {
-    if (reference) refs.refreshGallery().catch(e => notify(e.message))
+    if (button.dataset.source === 'references') refs.refreshGallery().catch(notifyError)
     scrollHome()
   }
 }
@@ -2026,7 +2109,13 @@ function priceDetail(q) {
   if (q.width * q.height > 3145728) details.push(t('pixelWarning'))
   return details.join(' · ')
 }
+let rateInputs
 function showDimensions(q) {
+  const inputs = [account,channel,document.documentElement.lang,$('model').value,$('steps').value,
+    q.width,q.height,q.referenceCount]
+  if (rateInputs && inputs.every((value,i) => value === rateInputs[i])) return
+  rateInputs = inputs
+  $('priceDetail').textContent = priceDetail(q)
   const pixels = q.width * q.height
   const large = pixels > 1048576
   const cost = channel === 'third_party' ? t('thirdBilling') : channel === 'shang_relay' ? t('relayQuote') : !q.known ? t('unknownPrice') :
@@ -2111,19 +2200,21 @@ function refreshPrice() {
     : q.known === false ? t('unknownPrice') : q.cost + t('points'))
   if (!edit) {
     showDimensions(q)
-    $('priceDetail').textContent = priceDetail(q)
     const summary = name + ' · ' + q.width + '×' + q.height + ' · ' +
       $('steps').value + t('stepUnit') + ' ' + price
-    if ($('summary').textContent !== summary) $('summary').textContent = summary
-    $('seeParams').lastElementChild.textContent = summary
+    if ($('summary').textContent !== summary) $('seeParams').lastElementChild.textContent = $('summary').textContent = summary
     if (q.note && q.note !== 'paidGeneration') price += ' · ' + t(q.note)
   }
-  const label = edit && tool === 'director'
-    ? t(directorTypes[$('directorType').value][0]) : t(edit ? tool : needsWriting() ? 'aiGenerate' : 'generate')
-  const action = $('run').querySelector('span')
   if ($('quote').textContent !== quote) $('quote').textContent = quote
   if ($('price').textContent !== price) $('price').textContent = price
-  if (!$('run').hasAttribute('aria-busy') && action.textContent !== label) action.textContent = label
+  syncRunLabel()
+}
+function syncRunLabel() {
+  if ($('run').hasAttribute('aria-busy')) return
+  const label = page !== 'edit' ? (needsWriting() ? 'aiGenerate' : 'generate')
+    : tool === 'director' ? directorTypes[$('directorType').value][0] : tool
+  const action = $('run').querySelector('span')
+  if (action.textContent !== t(label)) action.textContent = t(label)
 }
 const strengths = { inpaint:65, image:55 }
 function selectStrength() {
@@ -2470,7 +2561,7 @@ function runShots(single) {
 
 // Probe only the selected provider, with no draft, images or NovelAI credentials.
 const models = initModelSwitcher({
-  provider, openAPI, notify, work,
+  provider, openAPI, notify, work, personal:() => writer === 'own',
   onChange(config) {
     // A catalog refresh or removing an account isn't a choice of writing channel.
     if (config !== provider && (!provider || models.get(provider.id))) writer = 'own'
@@ -2588,17 +2679,6 @@ for (const button of hostedButtons) button.onclick = () => {
   showProvider()
   button.closest('dialog')?.close()
 }
-// The model sheet marks the last personal model on each search. Only one writer is active.
-new MutationObserver(() => {
-  if (writer === 'own') return
-  for (const button of all('#modelList [data-model].active')) {
-    button.classList.remove('active')
-    button.setAttribute('aria-pressed',false)
-    button.querySelector('i').remove()
-  }
-  $('modelList').querySelector('[data-current]')?.removeAttribute('data-current')
-  $('modelList').scrollTop = 0
-}).observe($('modelList'),{childList:true})
 function renderHostedReceipt(node) {
   const {model,thinking,charged_credits,paid_balance_after} = hostedBill
   const amount = t(model ? 'hostedCharge' : 'hostedReceipt').replace('{cost}',charged_credits)
@@ -2916,6 +2996,8 @@ const chatButtons = all('#aiChatMode button')
 let chatMode
 function setChatMode(mode) {
   chatMode = mode
+  if (mode === 'pure_chat') clearQuickModes()
+  for (const button of quickButtons) button.disabled = mode === 'pure_chat'
   active('#aiChatMode button',chatButtons.find(button => button.dataset.chatMode === mode))
   localStorage.aiChatMode = mode
 }
@@ -3010,7 +3092,9 @@ $('exportSystemPrompt').onclick = () => {
 }
 
 // Preview and request share one serializer. The restoration plan never enters the HTTP payload.
-function outgoing(action, hosted = false) {
+function outgoing(action, hosted = false, modes = []) {
+  // Style filtering must still strip reference characters when combined with other modes.
+  if (modes.includes('style')) action = 'style'
   // Only the prompt-mode reverse shortcut starts from the image alone.
   const contextAction = action === 'reverse' && chatMode !== 'prompt' ? 'write' : action
   const current = draft(false)
@@ -3030,6 +3114,7 @@ function outgoing(action, hosted = false) {
   if (chatMode === 'pure_chat' && aiStyle) {
     send.text = send.text.replace(/^Style reference \(preserve weights and repetitions\): /m,'Style reference: ')
   }
+  if (modes.length) send.text = quickInstruction(modes,send.text)
   return send
 }
 let scope = 'global'
@@ -3058,7 +3143,8 @@ function localChanged() {
   updateFilters()
 }
 function previewSend() {
-  const {text,removed} = outgoing($('previewActions').value)
+  const action = $('previewActions').value
+  const {text,removed} = outgoing(action,false,action === 'write' ? [...quickModes] : [])
   const describe = entry => t(entry.field) + (entry.slot === null ? '' : ' #' + (entry.slot + 1)) + ' · ' + entry.text
   $('sendText').textContent = text || '—'
   $('restoreList').textContent = removed.filter(r => r.restore).map(describe).join('\n') || '—'
@@ -3199,7 +3285,8 @@ async function askHosted({config,model,thinking},input,language,signal,received)
   await received()
   return parseAIPromptResult(content)
 }
-function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
+function ask(action,image,auto = action === 'write' && $('autoRun').checked, modes = action === 'write' ? [...quickModes] : []) {
+  if (chatMode === 'pure_chat') modes = []
   const hosted = writer === 'hosted'
   if (writer === 'choose' || (!hosted && !provider && hostedConfig) || (hosted && image)) return $('chooseAI').click()
   if (!hosted && !provider) return openAPI()
@@ -3212,14 +3299,16 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
   const prompts = {chatMode, systemPrompt:localStorage.aiSystemPrompt, strictPrompt:localStorage.aiStrictPrompt}
   work(async signal => {
     stage(actor,t('prepare'),label,false,'write')
-    const send = outgoing(action,hosted)
-    const input = hosted && {action,text:send.text,draft:send.draft,mode:chatMode}
+    const send = outgoing(action,hosted,modes)
+    // Preserve the relay's single-action contract. Combined tasks travel together as text.
+    const input = hosted && {action:modes.length === 1 ? modes[0] : action,text:send.text,draft:send.draft,mode:chatMode}
     let attachment = image
     if (!hosted && action !== 'reverse' && $('aiAttachImage').checked) {
       attachment = aiStyle?.cover || (current && await getImageBlob(current.id))
     }
     const hasDraft = hosted && [send.draft,...(send.draft.characters || [])].some(row => row.prompt || row.negative)
     if (!attachment && !send.text && !hasDraft) return notify(t('nothing'))
+    if (modes.length) clearQuickModes()
     await paintStage(signal)
     stage(actor,t('waiting'),label,true)
     const received = () => {
@@ -3241,9 +3330,9 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked) {
     const summary = '✓ ' + t('filled').replace('{n}',send.removed.filter(row => row.restore).length)
     if (!auto) return finish('done',summary)
     await runGeneration(signal,true)
-  },() => ask(action,image,auto))
+  },() => ask(action,image,auto,modes))
 }
-for (const button of all('[data-ai]')) button.onclick = () => ask(button.dataset.ai)
+document.querySelector('[data-ai=write]').onclick = () => ask('write')
 $('reverse').onclick = () => provider ? $('vision').click() : openAPI()
 $('vision').onchange = e => {
   const [image] = e.target.files
@@ -3258,8 +3347,27 @@ function thumbUrl(record) {
   if (!thumbUrlCache.has(record.id)) thumbUrlCache.set(record.id, URL.createObjectURL(record.thumb))
   return thumbUrlCache.get(record.id)
 }
+function releaseThumb(id) {
+  if (thumbUrlCache.has(id)) URL.revokeObjectURL(thumbUrlCache.get(id))
+  thumbUrlCache.delete(id)
+}
+// Keep a short warm prefix for tab switches; longer galleries only decode
+// and retain URLs near the viewport. A filter can retire queued entries.
+const nearTiles = new IntersectionObserver(entries => {
+  for (const {target,isIntersecting} of entries) {
+    if (!target.isConnected) continue
+    const record = tileRecords.get(target)
+    const thumb = target.querySelector('img')
+    if (isIntersecting) thumb.src = thumbUrl(record)
+    else if (thumb.hasAttribute('src')) {
+      thumb.removeAttribute('src')
+      releaseThumb(record.id)
+    }
+  }
+}, {rootMargin:'600px 0px'})
 window.addEventListener('pagehide', e => {
   if (e.persisted) return
+  nearTiles.disconnect()
   for (const url of thumbUrlCache.values()) URL.revokeObjectURL(url)
   thumbUrlCache.clear()
   for (const img of all('#photo,#full,#pictures img')) clearOriginal(img)
@@ -3278,9 +3386,9 @@ async function showOriginal(img, record) {
     return
   }
   const view = { id:record.id }
-  // Newly generated photos need no permanent entry in the tile cache.
-  if (!thumbUrlCache.has(record.id)) view.thumb = URL.createObjectURL(record.thumb)
-  img.src = view.thumb || thumbUrlCache.get(record.id)
+  // Preview lifetime is independent of a tile scrolling out of view.
+  img.decoding = 'async'
+  img.src = view.thumb = URL.createObjectURL(record.thumb)
   previews.set(img, view)
   const url = await originalUrl(record.id)
   if (previews.get(img) !== view) return releaseOriginal(record.id, url)
@@ -3309,7 +3417,7 @@ let multi = false
 const selectedImages = new Set()
 let galleryDirty = true
 let generation = 0
-let galleryCursor, matches, searchTimer
+let galleryCursor, galleryFilter, searchTimer
 const batch = 24
 const tiles = $('tiles')
 const sortButtons = all('#gallerySort button')
@@ -3320,7 +3428,7 @@ for (const button of sortButtons) button.onclick = () => {
   gallerySort = button
   active('#gallerySort button',button)
   localStorage.gallerySort = button.dataset.sort
-  renderGallery().catch(error => notify(error.message))
+  renderGallery().catch(notifyError)
 }
 function setColumns(button) {
   tiles.dataset.cols = button.dataset.cols
@@ -3336,7 +3444,7 @@ const tail = el('div')
 tiles.after(tail)
 const more = new IntersectionObserver(entries => {
   if (entries.some(entry => entry.isIntersecting) && page === 'gallery' && !galleryDirty && !tiles.hasAttribute('aria-busy')) {
-    renderGallery(true).catch(error => notify(error.message))
+    renderGallery(true).catch(notifyError)
   }
 }, { rootMargin:'240px 0px' })
 
@@ -3429,8 +3537,8 @@ $('startOrganize').onclick = async () => {
   $('organizeProgress').textContent = t('working')
   renderNaming()
   try {
-    const ids = scope === 'selected' ? [...selectedImages] : await matchingIds(row =>
-      scope === 'all' || !row.folder || !row.title.trim() || /^(?:未命名|untitled|無題)(?:\s|\d|$)/i.test(row.title))
+    const ids = scope === 'selected' ? [...selectedImages] : await matchingIds(scope === 'all' ? null : row =>
+      !row.folder || !row.title.trim() || /^(?:未命名|untitled|無題)(?:\s|\d|$)/i.test(row.title))
     for (const [index,id] of ids.entries()) {
       signal.throwIfAborted()
       $('organizeProgress').textContent = t('organizing').replace('{n}',(index+1) + ' / ' + ids.length)
@@ -3517,20 +3625,22 @@ function filterImages() {
   const query = $('query').value.toLowerCase()
   const group = $('folder').value
   const favorites = $('favorites').classList.contains('active')
-  return record => {
-    if (favorites && !record.favorite || group !== '' && record.folder !== (group ?? '')) return false
+  const folder = group === '' ? undefined : group ?? ''
+  if (!query && !favorites) return {folder}
+  return {folder,matches:record => {
+    if (favorites && !record.favorite) return false
     if (!query) return true
     const words = [record.title,record.params.prompt,record.params.negative,
       ...(record.params.characters || []).map(c => c.prompt)].join(' ')
     return words.toLowerCase().includes(query)
-  }
+  }}
 }
 function resetPicked() {
   picked = []
   for (const tile of tiles.querySelectorAll('.selected')) tile.classList.remove('selected')
 }
 const tileRecords = new WeakMap()
-function createTile(record) {
+function createTile(record,warm) {
   if (current?.id === record.id) current = record
   const tile = el('div')
   tileRecords.set(tile,record)
@@ -3542,7 +3652,8 @@ function createTile(record) {
   thumb.loading = 'lazy'
   thumb.decoding = 'async'
   thumb.alt = ''
-  thumb.src = thumbUrl(record)
+  if (warm) thumb.src = thumbUrl(record)
+  else nearTiles.observe(tile)
   open.append(thumb,el('span',record.title))
   if (multi) open.setAttribute('aria-pressed',selectedImages.has(record.id))
   open.onclick = () => {
@@ -3606,25 +3717,23 @@ async function renderGallery(append = false) {
   more.disconnect()
   tiles.setAttribute('aria-busy','true')
   if (!append) {
-    matches = filterImages()
+    galleryFilter = filterImages()
     galleryCursor = undefined
   }
   try {
-    const rows = await listImages({ sort:gallerySort.dataset.sort, cursor:galleryCursor, limit:batch, matches })
+    const rows = await listImages({ sort:gallerySort.dataset.sort, cursor:galleryCursor, limit:batch, ...galleryFilter })
     if (version !== generation) return
+    if (!append) nearTiles.disconnect()
     const fragment = document.createDocumentFragment()
-    for (const row of rows) fragment.append(createTile(row))
+    const warm = !append || tiles.childElementCount < batch * 3
+    for (const row of rows) fragment.append(createTile(row,warm))
     if (append) tiles.append(fragment)
     else {
       // Keep one page warm when filtering; release all other unmounted tiles.
       const keep = new Set(rows.map(row => row.id))
       for (let i = 0; i < Math.min(batch,tiles.childElementCount); i++) keep.add(Number(tiles.children[i].dataset.id))
       tiles.replaceChildren(fragment)
-      for (const [id,url] of thumbUrlCache) {
-        if (keep.has(id)) continue
-        URL.revokeObjectURL(url)
-        thumbUrlCache.delete(id)
-      }
+      for (const id of thumbUrlCache.keys()) if (!keep.has(id)) releaseThumb(id)
     }
     $('empty').hidden = !!tiles.childElementCount
     galleryCursor = rows.length === batch ? rows.at(-1) : undefined
@@ -3636,7 +3745,7 @@ async function renderGallery(append = false) {
 function filterGallery() {
   clearTimeout(searchTimer)
   if (multi) clearSelection()
-  renderGallery().catch(error => notify(error.message))
+  renderGallery().catch(notifyError)
 }
 $('query').oninput = () => {
   clearTimeout(searchTimer)
@@ -3683,9 +3792,9 @@ function setMulti(on) {
 $('galleryMulti').onclick = () => setMulti(!multi)
 $('batchAll').onclick = () => work(async () => {
   // Include the rest of the filtered gallery, even if only 24 thumbnails are mounted.
-  const filter = matches
-  const ids = await matchingIds(filter)
-  if (!multi || filter !== matches) return
+  const filter = galleryFilter
+  const ids = await matchingIds(filter.matches,filter.folder)
+  if (!multi || filter !== galleryFilter) return
   if (ids.length === selectedImages.size) selectedImages.clear()
   else for (const id of ids) selectedImages.add(id)
   syncSelection()
@@ -3693,10 +3802,7 @@ $('batchAll').onclick = () => work(async () => {
 async function applyBatch(ids,changes) {
   const previous = await batchImages(ids,changes)
   if (changes.delete === true) {
-    for (const id of ids) {
-      if (thumbUrlCache.has(id)) URL.revokeObjectURL(thumbUrlCache.get(id))
-      thumbUrlCache.delete(id)
-    }
+    for (const id of ids) releaseThumb(id)
     if (current && ids.includes(current.id)) await setImage((await listImages({limit:1}))[0] || null,true)
   } else if (current && ids.includes(current.id)) {
     if (changes instanceof Map) current.folder = changes.get(current.id)
@@ -3859,12 +3965,13 @@ function indexLightbox(record) {
     const range = step === 1 ? {before:record.id} : {after:record.id}
     listImages({...range,limit:1}).then(([row]) => {
       pair[step] = row
-    }).catch(e => notify(e.message))
+    }).catch(notifyError)
   }
 }
 function openImages(items,index) {
   items.forEach((item,i) => { item.index = i })
   const img = el('img')
+  img.decoding = 'async'
   $('pictures').replaceChildren(img)
   $('lightbox').showModal()
   let url
@@ -3877,7 +3984,7 @@ function openImages(items,index) {
     if (url) URL.revokeObjectURL(url)
     img.src = url = URL.createObjectURL(blob)
   }
-  for (const item of items) item.display = () => display(item).catch(error => notify(error.message))
+  for (const item of items) item.display = () => display(item).catch(notifyError)
   items[index].display()
   $('lightbox').onclose = () => {
     if (url) URL.revokeObjectURL(url)
@@ -3892,7 +3999,7 @@ function lightbox(title,records) {
   $('lightTitle').textContent = title
   const images = records.map(record => {
     const img = el('img')
-    showOriginal(img,record).catch(error => notify(error.message))
+    showOriginal(img,record).catch(notifyError)
     return img
   })
   $('pictures').replaceChildren(...images)
@@ -3918,11 +4025,11 @@ function turnImage(next) {
   if (next.display) return next.display()
   indexLightbox(next)
   $('lightTitle').textContent = next.title
-  showOriginal($('pictures').firstElementChild,next).catch(e => notify(e.message))
+  showOriginal($('pictures').firstElementChild,next).catch(notifyError)
 }
 $('saveArtist').onclick = () => {
   $('detail').close()
-  artists.saveGallery(detail).catch(e => notify(e.message))
+  artists.saveGallery(detail).catch(notifyError)
 }
 $('saveRef').onclick = () => work(async () => {
   await refs.saveGallery(detail)
@@ -3980,11 +4087,11 @@ function inspect(record) {
   $('metaInfo').open = false
   renderMeta(record)
   if (galleryCursor?.id === record.id && !tiles.hasAttribute('aria-busy')) {
-    renderGallery(true).catch(e => notify(e.message))
+    renderGallery(true).catch(notifyError)
   }
   $('favorite').classList.toggle('starred',record.favorite)
   $('favorite').setAttribute('aria-pressed',record.favorite)
-  showOriginal($('full'),record).catch(error => notify(error.message))
+  showOriginal($('full'),record).catch(notifyError)
   $('title').value = record.title
   $('group').value = record.folder
   $('detailPrompt').value = record.params.prompt ?? ''
@@ -4023,7 +4130,12 @@ async function updateRecord(record) {
   if (current?.id === record.id) current = record
   const tile = tiles.querySelector('[data-id="' + record.id + '"]')
   if (!tile) return
-  if (!matches(record)) tile.remove()
+  const {folder,matches} = galleryFilter
+  if (folder !== undefined && folder !== record.folder || matches && !matches(record)) {
+    nearTiles.unobserve(tile)
+    tile.remove()
+    releaseThumb(record.id)
+  }
   else {
     tile.querySelector('span').textContent = record.title
     tile.querySelector('.tile-star')?.classList.toggle('starred',record.favorite)
@@ -4191,6 +4303,146 @@ async function exportImage(record,share,clean) {
 for (const button of all('[data-out]')) button.onclick = () =>
   work(() => exportImage($('detail').open ? detail : current,button.dataset.out === 'share',button.hasAttribute('data-clean')))
 
+// Use the real panels. The tour has no sample draft and never starts an API request.
+const tour = $('walkthrough'), card = $('tourCard'), ring = tour.querySelector('.tour-focus')
+const tourSteps = [
+  ['tourCanvas','studio','#preview'],
+  ['tourWrite','write','#instruction,#quick'],
+  ['tourTags','write','#polarity,#modes'],
+  ['tourArtists','palette','#sources,#openQuicktagBtn'],
+  ['tourGallery','gallery','#gallery .filters'],
+  ['tourEdit','studio','#tourTools'],
+  ['tourAccount','params','#config .tour-start,#channels']
+]
+let savedView, step, frame, targets
+const tourPrefs = all('[data-tour-auto]')
+function syncTourPref() {
+  for (const box of tourPrefs) box.checked = localStorage.autoWalkthrough !== 'false' && !localStorage.walkthrough
+}
+for (const box of tourPrefs) box.onchange = () => {
+  localStorage.autoWalkthrough = box.checked
+  if (box.checked) localStorage.removeItem('walkthrough')
+  syncTourPref()
+}
+syncTourPref()
+
+function placeTour() {
+  frame = 0
+  // Read all geometry together after the tab and its contents have been painted.
+  const rects = targets.map(node => node.getBoundingClientRect())
+  const box = card.getBoundingClientRect(), run = $('run').getBoundingClientRect()
+  const w = innerWidth, h = innerHeight
+  const x = Math.max(4,Math.min(...rects.map(r => r.left)) - 4)
+  const y = Math.max(4,Math.min(...rects.map(r => r.top)) - 4)
+  const right = Math.min(w - 4,Math.max(...rects.map(r => r.right)) + 4)
+  const bottom = Math.min(h - 4,Math.max(...rects.map(r => r.bottom)) + 4)
+  const move = (x,y) => 'translate3d(' + x + 'px,' + y + 'px,0)'
+  const leftSide = x >= box.width + 24, rightSide = w - right >= box.width + 24
+  const cx = leftSide ? (x - box.width) / 2 : rightSide ? (w + right - box.width) / 2 : (w - box.width) / 2
+  const cy = leftSide || rightSide ? (h - box.height) / 2
+    : step === 0 ? Math.min(bottom + 12,run.top - box.height - 12)
+    : y > h - bottom ? y - box.height - 16 : bottom + 16
+  Object.assign(ring.style,{width:right - x + 'px',height:Math.max(0,bottom - y) + 'px',transform:move(x,y)})
+  if (step === 0) Object.assign(tour.querySelector('.tour-run').style,
+    {width:run.width + 'px',height:run.height + 'px',transform:move(run.left,run.top)})
+  card.style.transform = move(cx,Math.max(10,Math.min(cy,h - box.height - 10)))
+  tour.classList.add('positioned')
+}
+function queueTourLayout() {
+  if (!frame) frame = requestAnimationFrame(placeTour)
+}
+const tourResize = new ResizeObserver(() => { if (tour.open) queueTourLayout() })
+function leaveStep() {
+  tourResize.disconnect()
+  if (!$('tourTools').hidden) {
+    $('edit').prepend($('tools'))
+    $('badges').append($('refBadge'))
+    $('tourTools').hidden = true
+  }
+  if ($('config').open) {
+    $('config').close()
+    delete $('config').dataset.tourPreview
+  }
+}
+function tourStep(index) {
+  leaveStep()
+  step = index
+  const [key,tab,selector] = tourSteps[step]
+  if (key === 'tourWrite' || key === 'tourTags') selectPolarity(key === 'tourWrite' ? 'ai' : 'positive')
+  if (key === 'tourArtists') selectSource(document.querySelector('#sources [data-source=artists]'))
+  showPage(tab)
+  if (key === 'tourEdit') {
+    // Expose the actual toolbar even on a first run with no base image or mask.
+    $('tourTools').append($('tools'),$('refBadge'))
+    $('tourTools').hidden = false
+  }
+  if (key === 'tourAccount') {
+    // Preview only the routing controls. Do not load the shop or touch credentials.
+    active('#channels button',document.querySelector('[data-channel="' + channel + '"]'))
+    $('config').dataset.tourPreview = ''
+    $('config').show()
+  }
+  targets = all(selector)
+  const count = tourSteps.length
+  tour.dataset.step = step + 1
+  $('tourCount').textContent = (step + 1) + ' / ' + count
+  $('tourProgress').style.transform = 'scaleX(' + ((step + 1) / count) + ')'
+  $('tourTitle').textContent = t(key)
+  $('tourTip').textContent = t(key + 'Tip')
+  $('tourBack').disabled = step === 0
+  $('tourNext').textContent = t(step === count - 1 ? 'tourFinish' : 'tourNext')
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    const reduce = $('powerSave').checked || matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (key !== 'tourAccount') targets.at(-1).scrollIntoView({block:'nearest',behavior:reduce ? 'instant' : 'smooth'})
+    for (const node of [card,...targets]) tourResize.observe(node)
+    frame = requestAnimationFrame(placeTour)
+  })
+}
+function startTour() {
+  if (task) return notify(t('working'))
+  savedView = {polarity:document.querySelector('#polarity .active').dataset.for,
+    studio:$('studioPolarity').value, source:document.querySelector('#sources .active')}
+  tour.showModal()
+  tourStep(0)
+  window.addEventListener('resize',queueTourLayout)
+  document.addEventListener('scroll',queueTourLayout,true)
+}
+function endTour(status) {
+  window.removeEventListener('resize',queueTourLayout)
+  document.removeEventListener('scroll',queueTourLayout,true)
+  cancelAnimationFrame(frame)
+  frame = 0
+  leaveStep()
+  tour.close()
+  tour.classList.remove('positioned')
+  selectSource(savedView.source)
+  selectPolarity(savedView.polarity)
+  studioMode(savedView.studio)
+  showPage('studio')
+  $('studio').scrollTop = 0
+  localStorage.walkthrough = status
+  syncTourPref()
+}
+for (const button of all('.tour-start')) button.onclick = () => {
+  button.closest('dialog').close()
+  startTour()
+}
+$('tourBack').onclick = () => tourStep(step - 1)
+$('tourNext').onclick = () => step === tourSteps.length - 1 ? endTour('completed') : tourStep(step + 1)
+$('tourSkip').onclick = () => endTour('skipped')
+$('tourNever').onclick = () => {
+  localStorage.autoWalkthrough = false
+  endTour('skipped')
+}
+tour.oncancel = event => { event.preventDefault(); endTour('skipped') }
+tour.onkeydown = event => {
+  const action = {ArrowLeft:'tourBack',ArrowRight:'tourNext',Enter:'tourNext',Escape:'tourSkip'}[event.key]
+  if (!action) return
+  event.preventDefault()
+  if (!event.repeat) $(action).click()
+}
+
 powerSave(localStorage.powerSave === 'true')
 setTaskAlerts(localStorage.taskAlerts !== 'false')
 setTheme(localStorage.theme || 'light')
@@ -4214,6 +4466,7 @@ if (imageId !== '') {
   if (record) await setImage(record,true)
 }
 document.body.dataset.ready = 'true'
+if (!navigator.webdriver && tourPrefs[0].checked && !document.querySelector('dialog[open]')) startTour()
 // Confirm only after initialization and a paint, never when a download merely finishes.
 requestAnimationFrame(() => requestAnimationFrame(async () => {
   window.ShangAndroid?.confirmOtaReady?.()

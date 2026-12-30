@@ -188,7 +188,7 @@ function bindGalleryFolderMenu(){
     open.onclick=async()=>{
       closeGalleryFolderMenu();
       try{await api.open_folder(folder);}
-      catch(error){toast(error.message,true);}
+      catch(error){toastError(error);}
     };
     menu.showPopover();
     position();
@@ -212,7 +212,7 @@ function bindGalleryFolderMenu(){
     event.preventDefault();event.stopImmediatePropagation();closeGalleryFolderMenu();
     returnFocus.focus({preventScroll:true});
   },true);
-  window.addEventListener('scroll',closeGalleryFolderMenu,true);
+  window.addEventListener('scroll',closeGalleryFolderMenu,{capture:true,passive:true});
   window.addEventListener('wheel',closeGalleryFolderMenu,{capture:true,passive:true});
   window.addEventListener('resize',closeGalleryFolderMenu);
   window.addEventListener('blur',closeGalleryFolderMenu);
@@ -466,6 +466,12 @@ renderGalleryBrowseList=function(){
   }
 };
 }
+async function flushFolderWrites(){
+  await flush();await galleryFolderSave;await archiveFolderSave;await folderPreferenceSave;await folderOrderSave;
+}
+function folderOperationFailed(error,committed){
+  toast((committed?'目录操作已完成，刷新失败：':'')+(error.message||String(error)),true);
+}
 function beginFolderInlineEdit(button,name){
   if(folderOperationBusy||movingImages||folderInlineEdit)return;
   const original=name.split('/').at(-1),input=document.createElement('input');
@@ -481,7 +487,7 @@ function beginFolderInlineEdit(button,name){
     const parts=name.split('/');parts[parts.length-1]=value;const target=parts.join('/');
     folderOperationBusy=true;input.disabled=true;let committed=false;
     try{
-      await flush();await galleryFolderSave;await archiveFolderSave;await folderPreferenceSave;await folderOrderSave;
+      await flushFolderWrites();
       const result=await api.rename_folder(name,target);committed=true;
       await syncFolderChange(name,target,result.ids,result.renames);await refreshImages('view');
     }catch(error){toast((committed?'目录已改名，刷新失败：':'')+(error.message||String(error)),true);}
@@ -550,7 +556,7 @@ function bindArchiveFolders(){
   }
   const create=()=>{
     if(validFolderPath(folderInputPath('folderName','folderParent')))
-      return createFolder().catch(error=>toast(error.message||String(error),true));
+      return createFolder().catch(toastFailure);
   };
   $('confirmFolder').onclick=create;
   $('folderDialog').querySelector('form').onsubmit=event=>{event.preventDefault();return create();};
@@ -584,7 +590,7 @@ async function applyFolderRoleRename(folder,roleName){
     }
     await refreshImages('view');
     toast('已将「'+result.folder+'」内 '+result.updated+' 张图角色名改为「'+result.role+'」');
-  }catch(error){toast(error.message||String(error),true);}
+  }catch(error){toastFailure(error);}
   finally{
     folderOperationBusy=false;
     if($('renameFolderRoleBtn'))$('renameFolderRoleBtn').disabled=false;
@@ -598,7 +604,7 @@ function folderRowActions(item){
     const add=(label,fn)=>{
       const button=document.createElement('button');button.type='button';button.className='text-btn';button.textContent=label;
       button.disabled=folderOperationBusy;
-      button.onclick=()=>{if(folderOperationBusy)return;try{const pending=fn();if(pending&&typeof pending.then==='function')return pending.catch(error=>toast(error.message||String(error),true));}catch(error){toast(error.message||String(error),true);}};actions.append(button);return button;
+      button.onclick=()=>{if(folderOperationBusy)return;try{const pending=fn();if(pending&&typeof pending.then==='function')return pending.catch(toastFailure);}catch(error){toastFailure(error);}};actions.append(button);return button;
     };
     if(item.name){
       add(galleryFolderPreferences.pinned.includes(item.name)?'取消置顶':'置顶',async()=>{
@@ -627,7 +633,7 @@ function folderRowActions(item){
         if(!armDeleteButton(remove,'folder',item.name,item.empty?'再点删除·空夹':`再点删除·${item.count}图→未分类`,'再点一次删除分类'))return;
         folderOperationBusy=true;let committed=false;
         try{
-          await flush();await galleryFolderSave;await archiveFolderSave;await folderPreferenceSave;await folderOrderSave;
+          await flushFolderWrites();
           if(item.empty){
             const removed=await api.cleanup_empty_folders([item.name]);committed=true;
             for(const name of removed)await syncFolderChange(name,'');
@@ -638,7 +644,7 @@ function folderRowActions(item){
             toast('已删除分类，'+result.count+' 张图片已移到未分类');
           }
           await refreshImages('view');
-        }catch(error){toast((committed?'目录操作已完成，刷新失败：':'')+(error.message||String(error)),true);}
+        }catch(error){folderOperationFailed(error,committed);}
         finally{folderOperationBusy=false;renderGalleryNavigation();}
       });
       remove.classList.add('folder-delete-btn');remove.setAttribute('aria-pressed','false');
@@ -730,7 +736,7 @@ function renderFolderCapsules(){
       button.textContent=(pins.includes(name)?'★ ':'')+folderLabel(name);
     }
     button.title='点击浏览 · 拖入图片移动至：'+name;
-    button.onclick=()=>{if(performance.now()<galleryIgnoreClickUntil)return;return chooseGalleryFilter('folder',name).catch(error=>toast(error.message,true));};
+    button.onclick=()=>{if(performance.now()<galleryIgnoreClickUntil)return;return chooseGalleryFilter('folder',name).catch(toastError);};
     bindFolderDropTarget(button,()=>name);strip.append(button);
   }
   if(dragging){
@@ -743,7 +749,7 @@ function renderFolderCapsules(){
   }else{
     for(const item of galleryRecentFilters.filter(item=>item.kind==='character')){
       const button=document.createElement('button');button.type='button';button.className='quiet';button.textContent='♙ '+item.name;button.title='最近角色：'+item.name;
-      button.onclick=()=>chooseGalleryFilter('character',item.name).catch(error=>toast(error.message,true));strip.append(button);
+      button.onclick=()=>chooseGalleryFilter('character',item.name).catch(toastError);strip.append(button);
     }
   }
   strip.hidden=!dragging&&!strip.childElementCount;
@@ -798,7 +804,7 @@ async function openReclassifyByFirstCharacter(){
     const topTargets=preview.targets.slice(0,8).map(item=>item.folder+'（'+item.count+' 张）').join('、');
     const summary='将按首个有效角色移动 '+preview.move_count+' 张图片（已有 '+preview.unchanged+' 张在目标夹，跳过无角色记录 '+preview.skipped+' 张）。\n目标文件夹：'+topTargets+(preview.targets.length>8?' 等共 '+preview.targets.length+' 个':'')+'\n仅修改所属文件夹并清理变空旧夹，不改提示词、名称或参数。';
     openFolderManagement('reclassify',null,[],summary);
-  }catch(error){toast(error.message||String(error),true);}
+  }catch(error){toastFailure(error);}
 }
 async function confirmFolderManagement(){
   if(folderOperationBusy)return;
@@ -806,7 +812,7 @@ async function confirmFolderManagement(){
   folderOperationBusy=true;setFolderManagementBusy(true);
   let committed=false;
   try{
-    await flush();await galleryFolderSave;await archiveFolderSave;await folderPreferenceSave;await folderOrderSave;
+    await flushFolderWrites();
     if(action.kind==='cleanup'){
       const removed=await api.cleanup_empty_folders(action.names);committed=true;
       for(const name of removed)await syncFolderChange(name,'');
@@ -822,7 +828,7 @@ async function confirmFolderManagement(){
       toast(action.kind==='rename'?'文件夹已重命名':'已合并 '+result.count+' 张图片');
     }
     $('folderManageDialog').close();await refreshImages('view');
-  }catch(error){toast((committed?'目录操作已完成，刷新失败：':'')+(error.message||String(error)),true);}
+  }catch(error){folderOperationFailed(error,committed);}
   finally{folderOperationBusy=false;setFolderManagementBusy(false);renderGalleryNavigation();}
 }
 function setFolderManagementBusy(busy){
@@ -861,7 +867,7 @@ function bindFolderManagement(){
   };
   $('cleanupFoldersBtn').onclick=async()=>{
     try{const names=await api.empty_folders();if(!names.length){toast('没有可清理的空文件夹');return;}openFolderManagement('cleanup',null,names);}
-    catch(error){toast(error.message,true);}
+    catch(error){toastError(error);}
   };
   $('reclassifyFirstCharBtn').onclick=openReclassifyByFirstCharacter;
   $('galleryReclassifyBtn').onclick=openReclassifyByFirstCharacter;
@@ -892,11 +898,11 @@ function bindFolderRemoval(){
     folderOperationBusy=true;for(const button of dialog.querySelectorAll('button'))button.disabled=true;
     let committed=false;
     try{
-      await flush();await galleryFolderSave;await archiveFolderSave;await folderPreferenceSave;await folderOrderSave;
+      await flushFolderWrites();
       const result=await api.delete_folder(target);committed=true;
       await syncFolderChange(target,'',result.ids);
       await refreshImages('view');dialog.close();toast('已删除分类，'+result.count+' 张图片已移到未分类');
-    }catch(error){toast((committed?'目录操作已完成，刷新失败：':'')+(error.message||String(error)),true);}
+    }catch(error){folderOperationFailed(error,committed);}
     finally{folderOperationBusy=false;for(const button of dialog.querySelectorAll('button'))button.disabled=false;renderGalleryNavigation();}
   };
 }

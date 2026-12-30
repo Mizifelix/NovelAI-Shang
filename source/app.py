@@ -51,7 +51,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.162'
+VERSION = '2.0.163'
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
@@ -2346,6 +2346,7 @@ class Api:
         self._drag_export_base = ''
         self._manga_exports = {}
         self._folder_cache = None
+        self._gallery_windows = OrderedDict()
         self._gallery_preview_cache = {}
         self._character_cache = None
         self._sort_cache = None
@@ -2421,6 +2422,7 @@ class Api:
                 'draft': self._store.get('draft', DEFAULT),
                 'drag_export_base': self._drag_export_base,
                 'prompt_autocomplete': self._store.get('prompt_autocomplete', True),
+                'walkthrough_v1': self._store.get('walkthrough_v1', None),
                 'chat_dock': self._store.get('chat_dock', None),
                 'theme': self._store.get('theme', 'light'),
                 'task_notify': self._store.get('task_notify', None),
@@ -2542,6 +2544,11 @@ class Api:
         if type(enabled) is not bool or type(sound) is not bool:
             raise ValueError('任务提醒与提示音开关须为布尔值')
         self._store.put('task_notify', {'enabled': enabled, 'sound': sound})
+
+    def save_walkthrough(self, state):
+        if state not in ('', 'completed', 'skipped', 'off'):
+            raise ValueError('引导状态无效')
+        self._store.put('walkthrough_v1', state)
 
     def save_chat_dock(self, drawer, height):
         if drawer not in ('', 'chatQuickToggle', 'chatCreationToggle') or not isinstance(height, int) or not 48 <= height <= 460:
@@ -4934,16 +4941,26 @@ class Api:
 
     def _gallery_window(self, versions, query, favorite, folder, lineage, character, limit, visible_ids=(), hide_manga=False):
         where, args = self._gallery_filter(versions, query, favorite, folder, lineage, character, hide_manga)
-        ids = self._gallery_ordered_ids(versions, where, args, limit)
+        # Only cache the ID prefix and count. Rebuild mutable cards on every call.
+        # All callers hold store.lock; image/order writes advance the version in SQL.
+        key = (versions['gallery'], versions['characters'], versions['lineage'],
+               query, favorite, folder, lineage, character, hide_manga)
+        cache = self._gallery_windows
+        ids, total = cache.get(key, ((), None))
+        if total is None or len(ids) < (total if limit is None else min(limit, total)):
+            ids = self._gallery_ordered_ids(versions, where, args, limit)
+            if limit is None or len(ids) <= limit:
+                total = len(ids)
+            elif total is None:
+                total = self._store.run('SELECT COUNT(*) AS count FROM images' + where, args)[0]['count']
+            cache[key] = ids[:600], total
+            if len(cache) > 8:
+                cache.popitem(last=False)
+        cache.move_to_end(key)
         offset = len(visible_ids)
         if offset and ids[:offset] != visible_ids:
             return None
-        # The extra ID proves the window is incomplete. Otherwise the IDs already
-        # give the exact count, including for a full request or the last page.
-        more = limit is not None and len(ids) > limit
-        total = len(ids)
-        if more:
-            total = self._store.run('SELECT COUNT(*) AS count FROM images' + where, args)[0]['count']
+        more = limit is not None and total > limit
         if offset or more:
             ids = ids[offset:limit]
         return {'images': self._gallery_cards(ids, versions), 'hasMore': more, 'total': total}
@@ -6302,6 +6319,11 @@ class Api:
                 url = normalize_url(base) + '/gallery/'
             elif action == 'open_pricing':
                 url = base + '/pricing'
+                if 'anchor' in data:
+                    anchor = data['anchor']
+                    if not isinstance(anchor, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', anchor):
+                        raise ValueError('计费页面锚点无效')
+                    url += '#' + anchor
             else:
                 url = urllib.parse.urljoin(base + '/', data['url'])
                 parts = urllib.parse.urlsplit(url)

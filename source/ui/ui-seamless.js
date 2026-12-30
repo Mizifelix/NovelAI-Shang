@@ -52,6 +52,7 @@ function quickCommandItems(){
   return [
     view('切换简洁模式','普通 精简 concise compact','conciseModeToggle'),
     view('打开功能速览','帮助 指南 新手 guide help','appGuideBtn'),
+    view('开始交互式新手引导','教程 演示 tour walkthrough tutorial ガイド','walkthroughStart'),
     ...(!document.body.classList.contains('remote-web-client')?
       [view('开启/管理手机与安卓端扫码直连','手机 平板 配对 二维码 安卓 Android PWA','mobileConnectBtn')]:[]),
     view('收起或展开图库','折叠 gallery collapse','galleryCollapseBtn'),

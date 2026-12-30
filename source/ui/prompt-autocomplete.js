@@ -228,7 +228,7 @@ const {setPromptAutocomplete,promptTagTranslation,loadPromptTagTranslations,
       }
     }
     close();
-  },true);
+  },{capture:true,passive:true});
   window.addEventListener('resize',close);
   window.addEventListener('blur',close);
   return {setPromptAutocomplete:setEnabled,loadPromptTagTranslations,

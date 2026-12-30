@@ -1,6 +1,6 @@
 import { getImageBlob, listImages, thumbnail } from './gallery-store.js'
 import { MAX_REFERENCES, REFERENCE_POINTS, supportsReference } from './novelai-client.js'
-import { icon } from './icons.js'
+import { $, icon } from './icons.js'
 import { paintRange } from './gestures.js'
 import { asDataUrl } from './http.js'
 import { t as ui } from './i18n.js'
@@ -40,7 +40,6 @@ const labels = {
   limit:['最多挂载 4 张参考图','Up to 4 references at a time','参照は4枚までです']
 }
 const t = key => labels[key][{'zh-CN':0, en:1, ja:2}[document.documentElement.lang]]
-const $ = id => document.getElementById(id)
 const pageSize = 24
 const types = ['character&style','style','character']
 
@@ -209,6 +208,7 @@ export function initReferences({ changed, notify, exportJSON, openImages, thirdP
   function photo(row, list, index) {
     if (!urls.has(row.id)) urls.set(row.id, URL.createObjectURL(row.thumb))
     const img = new Image()
+    img.decoding = 'async'
     img.src = urls.get(row.id)
     img.alt = row.title
     img.loading = 'lazy'

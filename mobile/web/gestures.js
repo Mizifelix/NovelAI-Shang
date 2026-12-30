@@ -28,6 +28,9 @@ function installPills() {
   const selector = segment + ', nav'
   const pending = new Set()
   let frame
+  function set(style,key,value) {
+    if (style.getPropertyValue(key) !== value) style.setProperty(key,value)
+  }
   function layout(groups) {
     const targets = []
     for (const group of groups) {
@@ -45,9 +48,9 @@ function installPills() {
       group.toggleAttribute('data-pill', !!position)
       if (position) {
         if (center !== null) group.scrollLeft = center
-        group.style.setProperty('--pill',position)
-        group.style.setProperty('--pill-w',width + 'px')
-        group.style.setProperty('--pill-h',height + 'px')
+        set(group.style,'--pill',position)
+        set(group.style,'--pill-w',width + 'px')
+        set(group.style,'--pill-h',height + 'px')
       }
     }
   }
@@ -203,6 +206,7 @@ function removePreview(drag) {
 function preview(drag,record) {
   const img = new Image()
   img.className = 'swipe-preview'
+  img.decoding = 'async'
   img.alt = ''
   img.src = typeof record.thumb === 'string' ? record.thumb : URL.createObjectURL(record.thumb)
   drag.frame.append(img)
@@ -231,6 +235,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
 
   function abortDrag() {
     if (!drag) return
+    cancelAnimationFrame(drag.paint)
     if (drag.axis === 'y') depth.draw(0,false)
     if (drag.view) {
       drag.view.classList.remove('tracking')
@@ -242,7 +247,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
 
   // Includes the artist editor, mix draft and QuickTag dialogs built at startup.
   const dialogs = new MutationObserver(() => {
-    const next = document.querySelector('#lightbox[open]') || document.querySelector('dialog[open]')
+    const next = document.querySelector('#lightbox[open]') || document.querySelector('dialog[open]:not(#walkthrough,[data-tour-preview])')
     if (next === modal) return
     abortDrag()
     if (modal) {
@@ -260,11 +265,12 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
     if (node instanceof HTMLElement && node.matches('dialog,#modelList,.draft-dialog p')) {
       node.classList.toggle('scrolled',node.scrollTop > 0)
     }
-  }, true)
+  }, {capture:true,passive:true})
 
   function start(e) {
     if (!e.isPrimary) {
       if (!drag?.image || drag.points.size !== 1) return
+      if (drag.paint) flush(drag)
       const {image,frame,rect,dialog,points} = drag
       abortDrag()
       points.set(e.pointerId,point(e))
@@ -277,7 +283,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
       return
     }
     if (e.button !== 0 || e.target.closest(
-      '#mask,#positions,[data-hscroll],input,textarea,[contenteditable],label,.scrolled:is(#modelList,p)')) return
+      '#walkthrough,#mask,#positions,[data-hscroll],input,textarea,[contenteditable],label,.scrolled:is(#modelList,p)')) return
     const dialog = e.target.closest('dialog')
     if (!dialog && !main.contains(e.target)) return
     const frame = e.target.closest('#fullFrame,#pictureFrame')
@@ -320,23 +326,37 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
     return true
   }
 
+  function paint(d) {
+    d.paint = 0
+    if (d.axis === 'pinch') {
+      const now = pinch(d.rect,d.points)
+      const scale = clamp(d.initial.scale * now.distance / d.origin.distance,1,4)
+      return zoom.set(d.image,d.rect,anchored(d.initial,d.origin,now,scale))
+    }
+    const {dx,dy} = d
+    if (d.axis === 'pan') return zoom.set(d.image,d.rect,{x:d.initial.x+dx,y:d.initial.y+dy,scale:d.initial.scale})
+    if (d.axis === 'x') return slide(d,dx)
+    const progress = clamp(dy / d.height,0,1)
+    const y = dy < 0 ? rubberBand(dy) : dy
+    const scale = d.photo && !instant() ? Math.max(0.85,1 - progress * 0.15) : 1
+    d.view.style.transform = translate(d.photo ? dx * 0.35 : 0,y) + ' scale(' + scale + ')'
+    depth.draw(progress,false)
+  }
+  function flush(d) {
+    cancelAnimationFrame(d.paint)
+    paint(d)
+  }
   function move(e) {
     const d = drag
     if (!d?.points.has(e.pointerId)) return
     const p = point(e)
     d.points.set(e.pointerId,p)
-    if (d.axis === 'pinch') {
-      const now = pinch(d.rect,d.points)
-      const scale = clamp(d.initial.scale * now.distance / d.origin.distance,1,4)
-      zoom.set(d.image,d.rect,anchored(d.initial,d.origin,now,scale))
-      return
-    }
     const dx = p.x - d.origin.x, dy = p.y - d.origin.y
     if (!d.axis && !lock(d,e,dx,dy)) return
-    if (d.axis === 'pan') {
-      zoom.set(d.image,d.rect,{x:d.initial.x+dx,y:d.initial.y+dy,scale:d.initial.scale})
-      return
-    }
+    d.dx = dx
+    d.dy = dy
+    if (!d.paint) d.paint = requestAnimationFrame(() => paint(d))
+    if (d.axis === 'pinch' || d.axis === 'pan') return
 
     const offset = d.axis === 'x' ? dx : dy
     const dt = Math.max(1,e.timeStamp - d.lastTime)
@@ -346,14 +366,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
     d.sampled = true
     d.last = offset
     d.lastTime = e.timeStamp
-    if (d.axis === 'x') return slide(d,dx)
-
-    const progress = clamp(dy / d.height,0,1)
-    const y = dy < 0 ? rubberBand(dy) : dy
-    const scale = d.photo && !instant() ? Math.max(0.85,1 - progress * 0.15) : 1
-    d.view.style.transform = translate(d.photo ? dx * 0.35 : 0,y) + ' scale(' + scale + ')'
-    depth.draw(progress,false)
-    if (!d.crossed && dy > d.threshold) {
+    if (d.axis === 'y' && !d.crossed && dy > d.threshold) {
       d.crossed = true
       haptic('tick')
     }
@@ -365,6 +378,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
     const up = e.type === 'pointerup'
     const last = d.points.get(e.pointerId)
     if (up && d.axis && (last.x !== e.clientX || last.y !== e.clientY)) move(e)
+    if (d.paint) flush(d)
     d.points.delete(e.pointerId)
     if (d.points.size) {
       // One finger left after a pinch is pan-only, even at the 1× boundary.
@@ -420,7 +434,7 @@ export function installGestures({pageAt,turnPage,imageAt,turnImage}) {
       removePreview(leaving)
       leaving = null
     }
-  },true)
+  },{capture:true,passive:true})
   document.addEventListener('pointerdown',start,{passive:true})
   document.addEventListener('pointermove',move,{passive:true})
   document.addEventListener('pointerup',finish)

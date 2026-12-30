@@ -219,17 +219,21 @@
 }
 }
 body.concise-mode-on:not(.workflow-on) :is(#leftSidebar .sidebar-tabs,#workflowPanel,#chatPanel .ai-source-label,#imagePromptVersions,.chat-conversations,#chatNew,#aiRequestPanel,#chatEmptyState,#chatMessages,#aiAttachments,.v2-ai-target,.ai-composer-tools,#chatPanel .chat-controls,#chatPanel .prompt-paste-tool-row,.ai-prompt-tools,#chatManualApply,#reversePromptPanel,.ai-auto-generation,#reverseCompareToggle,#reversePromptComparison,#workflowEditor,.core-inline,.base-section .text-btn,.feature-help-mark,#saveCharacter,#galleryQuickFilters,#galleryFolderContextBar,.folder-controls.gallery-folder-controls,#galleryRecentFilters,#galleryDropHint,.gallery-library-tools,.gallery-selection-heading,#batchBar,#imageAITools ){display:none!important}
-body.workspace26.workspace-v2.concise-mode-on:not(.workflow-on) #chatPanel{display:flex!important;flex-direction:column;flex:1;min-height:0;gap:8px;padding:0;scrollbar-gutter:auto}
-body.workspace26.workspace-v2.concise-mode-on .ai-connect-card{flex-shrink:0;background:var(--concise-surface);border-color:var(--line);padding:9px;gap:7px}
-body.workspace26.workspace-v2.concise-mode-on :is(#apiModelControls,#chatModelControls):not([hidden]){display:block;width:100%}
-body.workspace26.workspace-v2.concise-mode-on .v2-ai-composer{position:static;flex:0 0 auto;min-width:0;min-height:0;margin:0;padding:6px 0 0;border:0;border-top:1px solid var(--line);background:transparent;box-shadow:none}
-body.workspace26.workspace-v2.concise-mode-on #chatInput{flex:0 0 auto;max-height:28vh;resize:vertical;background:var(--concise-surface);border:1px solid var(--line);border-radius:10px}
+body.workspace26.workspace-v2.concise-mode-on{
+  &:not(.workflow-on) #chatPanel{display:flex!important;flex-direction:column;flex:1;min-height:0;gap:8px;padding:0;scrollbar-gutter:auto}
+  & .ai-connect-card{flex-shrink:0;background:var(--concise-surface);border-color:var(--line);padding:9px;gap:7px}
+  & :is(#apiModelControls,#chatModelControls):not([hidden]){display:block;width:100%}
+  & .v2-ai-composer{position:static;flex:0 0 auto;min-width:0;min-height:0;margin:0;padding:6px 0 0;border:0;border-top:1px solid var(--line);background:transparent;box-shadow:none}
+  & #chatInput{flex:0 0 auto;max-height:28vh;resize:vertical;background:var(--concise-surface);border:1px solid var(--line);border-radius:10px}
+}
 .concise-prompt-feed,.concise-chat-bar{display:none}
-body.workspace26.workspace-v2.concise-mode-on .concise-chat-bar{display:flex;align-items:center;flex-shrink:0;min-width:0}
-body.workspace26.workspace-v2.concise-mode-on #conciseChatPicker{flex:1 1 0;min-width:0;height:26px;padding:0 3px;font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--line)}
-body.workspace26.workspace-v2.concise-mode-on :is(#conciseChatNew,#conciseChatDelete){flex:0 0 auto;height:26px;font-size:11px;white-space:nowrap;color:var(--muted);background:transparent}
-body.workspace26.workspace-v2.concise-mode-on #conciseChatDelete:not(:disabled):hover{border-color:var(--danger);color:var(--danger);background:var(--error-bg)}
-body.workspace26.workspace-v2.concise-mode-on .concise-prompt-feed{display:flex;flex-direction:column;flex:1 1 0;min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--concise-surface);color:var(--text)}
+body.workspace26.workspace-v2.concise-mode-on{
+  & .concise-chat-bar{display:flex;align-items:center;flex-shrink:0;min-width:0}
+  & #conciseChatPicker{flex:1 1 0;min-width:0;height:26px;padding:0 3px;font-size:11px;color:var(--muted);background:transparent;border:1px solid var(--line)}
+  & :is(#conciseChatNew,#conciseChatDelete){flex:0 0 auto;height:26px;font-size:11px;white-space:nowrap;color:var(--muted);background:transparent}
+  & #conciseChatDelete:not(:disabled):hover{border-color:var(--danger);color:var(--danger);background:var(--error-bg)}
+  & .concise-prompt-feed{display:flex;flex-direction:column;flex:1 1 0;min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--concise-surface);color:var(--text)}
+}
 .concise-prompt-feed>header{display:flex;flex-direction:column;gap:3px;flex-shrink:0;min-width:0;padding:9px 10px;border-bottom:1px solid var(--line);font-size:12px}
 #concisePromptContext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
 #concisePromptList{flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:8px;overscroll-behavior:contain}
@@ -247,32 +251,34 @@ body.workspace26.workspace-v2.concise-mode-on .concise-prompt-feed{display:flex;
 .concise-prompt-feed button:hover{border-color:var(--gold-line)}
 .concise-prompt-feed button:focus-visible{outline:2px solid var(--gold-line);outline-offset:2px}
 .concise-audit-row,.concise-quick-options{display:none}
-body.workspace26.workspace-v2.concise-mode-on .concise-audit-row{display:flex;gap:6px;flex-shrink:0;min-width:0}
-body.workspace26.workspace-v2.concise-mode-on .concise-quick-options{display:grid;flex-shrink:0;min-width:0}
-body.workspace26.workspace-v2.concise-mode-on .concise-audit-toggle,body.workspace26.workspace-v2.concise-mode-on .concise-mini-toggle{display:flex!important;align-items:center;justify-content:center;flex:1;min-width:0;min-height:28px;padding:3px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line);background:var(--concise-surface);color:var(--muted);flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.workspace26.workspace-v2.concise-mode-on :is(.concise-audit-toggle,.concise-mini-toggle).is-on{border-color:var(--line);color:var(--text);background:var(--panel-2)}
-body.workspace26.workspace-v2.concise-mode-on .concise-mini-toggle.is-standby{opacity:.72}
-body.workspace26.workspace-v2.concise-mode-on #chatStatus{margin:0}
-body.workspace26.workspace-v2.concise-mode-on:not(.workflow-on) :is(.base-section,.character-section){display:flex!important;flex-direction:column}
-body.workspace26.workspace-v2.concise-mode-on .editor-scroll{display:flex!important;padding:10px 12px;gap:10px;min-width:0}
-body.workspace26.workspace-v2.concise-mode-on :is(.prompt-grid,.prompt-parts,.parameter-top,.parameter-bottom,.generate-bar,.parameters,.character-name){min-width:0}
-body.workspace26.workspace-v2.concise-mode-on .prompt-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px}
-body.workspace26.workspace-v2.concise-mode-on .parameter-top{display:grid;grid-template-columns:minmax(0,1fr) 32px 32px;gap:6px}
-body.workspace26.workspace-v2.concise-mode-on .parameter-top>label:first-child{grid-column:1/-1}
-body.workspace26.workspace-v2.concise-mode-on .parameter-bottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-body.workspace26.workspace-v2.concise-mode-on .parameter-bottom>.seed{grid-column:1/-1}
-body.workspace26.workspace-v2.concise-mode-on .parameters :is(label,input,select){min-width:0;max-width:100%}
-body.workspace26.workspace-v2.concise-mode-on .editor-footer{grid-template-columns:minmax(0,1fr);grid-template-areas:'dest' 'cost' 'gen' 'status' 'failed';padding:8px 10px;gap:6px}
-body.workspace26.workspace-v2.concise-mode-on .generate-bar{flex-wrap:wrap;gap:6px}
-body.workspace26.workspace-v2.concise-mode-on .generate-bar>#generateBtn{flex:1 1 130px;min-width:0;padding:0 8px;font-size:12px;letter-spacing:0}
-body.workspace26.workspace-v2.concise-mode-on .generate-bar .batch input{width:42px}
-body.workspace26.workspace-v2.concise-mode-on .generate-bar>#generateBtn span{padding:2px 3px}
-body.workspace26.workspace-v2.concise-mode-on .left-sidebar{padding:8px;gap:8px}
-body.workspace26.workspace-v2.concise-mode-on :is(.ai-connect-card,.ai-source-row,.chat-model-select,.api-model-row,.ai-connect-card select){min-width:0;max-width:100%}
-body.workspace26.workspace-v2.concise-mode-on :is(.concise-audit-toggle,.concise-mini-toggle){white-space:normal;line-height:1.35;overflow-wrap:anywhere}
-body.workspace26.workspace-v2.concise-mode-on .prompt-parts>.prompt:not(.core-inline){border:1px solid var(--line);border-radius:10px;overflow:hidden}
-body.workspace26.workspace-v2.concise-mode-on .image-toolbar{flex-wrap:nowrap;gap:4px}
-body.workspace26.workspace-v2.concise-mode-on #imageSummary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.workspace26.workspace-v2.concise-mode-on{
+  & .concise-audit-row{display:flex;gap:6px;flex-shrink:0;min-width:0}
+  & .concise-quick-options{display:grid;flex-shrink:0;min-width:0}
+  & .concise-audit-toggle,& .concise-mini-toggle{display:flex!important;align-items:center;justify-content:center;flex:1;min-width:0;min-height:28px;padding:3px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line);background:var(--concise-surface);color:var(--muted);flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  & :is(.concise-audit-toggle,.concise-mini-toggle).is-on{border-color:var(--line);color:var(--text);background:var(--panel-2)}
+  & .concise-mini-toggle.is-standby{opacity:.72}
+  & #chatStatus{margin:0}
+  &:not(.workflow-on) :is(.base-section,.character-section){display:flex!important;flex-direction:column}
+  & .editor-scroll{display:flex!important;padding:10px 12px;gap:10px;min-width:0}
+  & :is(.prompt-grid,.prompt-parts,.parameter-top,.parameter-bottom,.generate-bar,.parameters,.character-name){min-width:0}
+  & .prompt-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px}
+  & .parameter-top{display:grid;grid-template-columns:minmax(0,1fr) 32px 32px;gap:6px}
+  & .parameter-top>label:first-child{grid-column:1/-1}
+  & .parameter-bottom{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  & .parameter-bottom>.seed{grid-column:1/-1}
+  & .parameters :is(label,input,select){min-width:0;max-width:100%}
+  & .editor-footer{grid-template-columns:minmax(0,1fr);grid-template-areas:'dest' 'cost' 'gen' 'status' 'failed';padding:8px 10px;gap:6px}
+  & .generate-bar{flex-wrap:wrap;gap:6px}
+  & .generate-bar>#generateBtn{flex:1 1 130px;min-width:0;padding:0 8px;font-size:12px;letter-spacing:0}
+  & .generate-bar .batch input{width:42px}
+  & .generate-bar>#generateBtn span{padding:2px 3px}
+  & .left-sidebar{padding:8px;gap:8px}
+  & :is(.ai-connect-card,.ai-source-row,.chat-model-select,.api-model-row,.ai-connect-card select){min-width:0;max-width:100%}
+  & :is(.concise-audit-toggle,.concise-mini-toggle){white-space:normal;line-height:1.35;overflow-wrap:anywhere}
+  & .prompt-parts>.prompt:not(.core-inline){border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  & .image-toolbar{flex-wrap:nowrap;gap:4px}
+  & #imageSummary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
 .workspace26.workspace-v2.ui-polish{
   & .workspace-pane-handle{position:relative;height:8px;min-height:8px;flex:0 0 8px;border-radius:4px}
   & .workspace-pane-handle:is(:hover,:focus-visible),& :is(.pane-drag-source,.pane-drop-target)>.workspace-pane-handle{z-index:2;height:18px;flex-basis:18px;margin-bottom:-10px;background:var(--field);border-color:var(--line);color:var(--text);opacity:1}
@@ -297,7 +303,6 @@ body.workspace26.workspace-v2.concise-mode-on #imageSummary{flex:1 1 0}
 .top-send-filter-group{display:flex;align-items:center;gap:3px;flex-shrink:0}
 .workspace26.workspace-v2.ui-polish .top-send-filter-group:has(input:checked){background:var(--gold-soft)}
 #topSendFilterSettingsBtn{font-size:11px;padding:3px 8px;color:var(--text);border:1px solid var(--gold-line);background:var(--panel)}
-#topSendFilterSettingsBtn[hidden]{display:none}
 #sendFilterDialog{box-sizing:border-box;width:min(880px,calc(100vw - 40px));max-width:calc(100vw - 40px);max-height:calc(100dvh - 48px);padding:18px;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px}
 #sendFilterDialog::backdrop{background:var(--backdrop)}
 .send-filter-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -330,10 +335,12 @@ body.workspace26.workspace-v2.concise-mode-on .editor.artist-browser-open>.edito
   & #v2ReplaceCleanToggle.is-on{color:var(--text);background:var(--panel-2);border-color:var(--line);font-weight:650}
   & #v2ReplaceCleanToggle:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 }
-body.workspace26.workspace-v2.concise-mode-on #batchBar:not([hidden]){display:flex!important}
-body.workspace26.workspace-v2.concise-mode-on #galleryBrowseDialog{min-width:min(400px,calc(100vw - 8px))}
-body.workspace26.workspace-v2.concise-mode-on .concise-chat-bar{flex-wrap:nowrap;gap:2px;padding:0}
-body.workspace26.workspace-v2.concise-mode-on :is(#conciseChatNew,#conciseChatDelete){padding:0 3px}
+body.workspace26.workspace-v2.concise-mode-on{
+  & #batchBar:not([hidden]){display:flex!important}
+  & #galleryBrowseDialog{min-width:min(400px,calc(100vw - 8px))}
+  & .concise-chat-bar{flex-wrap:nowrap;gap:2px;padding:0}
+  & :is(#conciseChatNew,#conciseChatDelete){padding:0 3px}
+}
 .workspace26.workspace-v2.ui-polish{
   & .chat-new-replace-toggle{flex:0 0 auto;min-width:30px;padding:0 3px;white-space:nowrap;font-size:10px;height:26px;color:var(--text);background:var(--panel-2);border:1px solid var(--line)}
   & .chat-new-replace-toggle.is-on{color:var(--text);background:var(--panel-2);border-color:var(--line)}
@@ -346,24 +353,28 @@ body:not(.concise-mode-on) #chatPanel>.v2-ai-composer:has(#aiReferenceCards:not(
 body:not(.concise-mode-on) #chatPanel>.v2-ai-composer{gap:5px;padding-top:6px}
 }
 .workspace26.workspace-v2.ui-polish #chatNewReplaceOldToggle{height:32px}
-body.workspace26.workspace-v2.concise-mode-on #chatInput{height:clamp(112px,12vh,128px);min-height:112px}
-body.workspace26.workspace-v2.concise-mode-on .concise-prompt-feed{min-height:160px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel{gap:6px}
-body.workspace26.workspace-v2.concise-mode-on .v2-ai-composer{gap:4px}
-body.workspace26.workspace-v2.concise-mode-on #aiReferenceCards{max-height:min(25vh,200px)}
-body.workspace26.workspace-v2.concise-mode-on .ai-reference-card{background:var(--concise-surface)}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(#aiReferenceCards:not([hidden])) .concise-prompt-feed{min-height:80px}
+body.workspace26.workspace-v2.concise-mode-on{
+  & #chatInput{height:clamp(112px,12vh,128px);min-height:112px}
+  & .concise-prompt-feed{min-height:160px}
+  & #chatPanel{gap:6px}
+  & .v2-ai-composer{gap:4px}
+  & #aiReferenceCards{max-height:min(25vh,200px)}
+  & .ai-reference-card{background:var(--concise-surface)}
+  & #chatPanel:has(#aiReferenceCards:not([hidden])) .concise-prompt-feed{min-height:80px}
+}
 body.workspace26.workspace-v2.ui-polish:not(.concise-mode-on) .v2-ai-composer:has(.ai-image-card){gap:4px;padding-top:5px}
 body.workspace26.workspace-v2.ui-polish:not(.concise-mode-on) #chatPanel:has(.ai-image-card) #chatInput{height:74px;min-height:64px}
-body.workspace26.workspace-v2.concise-mode-on .ai-image-card{padding:4px 5px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card){gap:4px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) #aiConnectCard{padding-block:3px;gap:3px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) #chatInput{height:clamp(62px,8vh,88px);min-height:62px;padding-block:6px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) #aiReferenceCards{max-height:min(24vh,180px)}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) .v2-ai-composer{gap:3px;padding-top:2px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) .concise-prompt-feed{min-height:68px}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) .concise-prompt-feed>header{padding:4px 6px;flex-direction:row;align-items:center}
-body.workspace26.workspace-v2.concise-mode-on #chatPanel:has(.ai-image-card) .concise-prompt-feed>header strong{flex:none}
+body.workspace26.workspace-v2.concise-mode-on{
+  & .ai-image-card{padding:4px 5px}
+  & #chatPanel:has(.ai-image-card){gap:4px}
+  & #chatPanel:has(.ai-image-card) #aiConnectCard{padding-block:3px;gap:3px}
+  & #chatPanel:has(.ai-image-card) #chatInput{height:clamp(62px,8vh,88px);min-height:62px;padding-block:6px}
+  & #chatPanel:has(.ai-image-card) #aiReferenceCards{max-height:min(24vh,180px)}
+  & #chatPanel:has(.ai-image-card) .v2-ai-composer{gap:3px;padding-top:2px}
+  & #chatPanel:has(.ai-image-card) .concise-prompt-feed{min-height:68px}
+  & #chatPanel:has(.ai-image-card) .concise-prompt-feed>header{padding:4px 6px;flex-direction:row;align-items:center}
+  & #chatPanel:has(.ai-image-card) .concise-prompt-feed>header strong{flex:none}
+}
 body.workspace26.workspace-v2{
   & #chatPanel:has(.ai-image-card) .ai-attachments{max-height:40px}
   & #chatPanel:has(.ai-image-card):has(#aiAttachments:not([hidden])) #aiReferenceCards{max-height:clamp(120px,24vh - 48px,180px)}
@@ -641,3 +652,71 @@ body.workspace26.workspace-v2.ui-polish #toast.billing-receipt{max-width:calc(10
     & .relay-product-price{font-size:21px}
   }
 }
+
+/* One-shot modes: change paint only; keep the compact grid and hit areas stable. */
+#chatPanel #chatQuickActions button[data-v2-ai-action].is-on {
+  color:#482905; border-color:#96601e; background:#ffdf9e;
+  box-shadow:inset 0 0 0 1px #fff2ce,0 1px 5px #9a602426;
+  opacity:1;
+}
+:root[data-theme=dark] #chatPanel #chatQuickActions button[data-v2-ai-action].is-on {
+  color:#fff0c9; border-color:#eeb960; background:#694118;
+  box-shadow:inset 0 0 0 1px #ffe1a22b,0 1px 6px #f9b34230;
+}
+
+/* Guided tour: paint the mask on the spot itself; no blur of the full viewport. */
+.walkthrough-entry{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.walkthrough-entry label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer}
+.walkthrough-entry input{accent-color:var(--gold)}
+#appGuidePopover #walkthroughStart,#walkthrough #walkthroughNext{
+  color:#fffaf1;background:linear-gradient(115deg,#a06a2b,#86521b);border:1px solid #955c20;
+  border-radius:10px;font-weight:650;box-shadow:inset 0 1px #ffffff36,0 2px 7px #7b4d171f}
+#appGuidePopover #walkthroughStart{flex:1 0 auto;max-width:100%;white-space:normal;padding:9px 12px;font-size:13px}
+#appGuidePopover #walkthroughStart:hover,#walkthrough #walkthroughNext:hover{filter:brightness(1.08)}
+body.workspace26.workspace-v2.ui-polish dialog#walkthrough[open]{
+  position:fixed;z-index:100001;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;margin:0;
+  border:0;border-radius:0;overflow:hidden;box-shadow:none;background:transparent;backdrop-filter:none;
+  opacity:0;overscroll-behavior:contain;color:#31271b;
+  --tour-accent:#8b541b;--tour-ink:#655746;--tour-line:#e8d8be;--tour-paper:#fffaf0;
+  &.walkthrough-ready{opacity:1}
+}
+:root[data-theme=dark] body.workspace26.workspace-v2.ui-polish #walkthrough{
+  color:#fff3df;--tour-accent:#f1c47c;--tour-ink:#ddcdb7;--tour-line:#5c4934;--tour-paper:#2b241e}
+#walkthroughSpot,#walkthroughCard{position:absolute;left:0;top:0;box-sizing:border-box;will-change:transform}
+#walkthroughSpot{
+  border:2px solid #f7c66f;border-radius:14px;pointer-events:none;
+  box-shadow:0 0 0 150vmax rgb(18 13 10 / 64%),inset 0 0 10px #d19a3430;
+  &::after{content:"";position:absolute;inset:-2px;border-radius:inherit;box-shadow:0 0 20px 3px #ffc85fa1}
+}
+#walkthroughCard{
+  width:min(362px,100vw - 24px);max-height:calc(100dvh - 24px);overflow:auto;
+  padding:20px 22px 14px;border-radius:20px;background:linear-gradient(135deg,#edba5b12,transparent 48%),var(--tour-paper);
+  border:1px solid var(--tour-line);box-shadow:0 24px 70px #180e0442,0 4px 12px #180e0421;text-align:left;
+  & .walkthrough-meter{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--tour-accent);font-size:12px;font-weight:600}
+  & strong{font-variant-numeric:tabular-nums}
+  & .walkthrough-track{height:3px;background:var(--tour-line);margin:10px 0 18px;border-radius:8px;overflow:hidden}
+  & #walkthroughProgress{height:100%;transform-origin:left;background:var(--tour-accent)}
+  & h2{margin:0;font-size:21px;line-height:1.32;font-weight:680;letter-spacing:-.02em;color:inherit}
+  & p{margin:9px 0 20px;font-size:14px;line-height:1.68;color:var(--tour-ink)}
+  & .walkthrough-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  & button{min-height:34px;padding:6px 11px;font-size:13px;color:inherit;background:none;border:1px solid var(--tour-line);border-radius:10px;box-shadow:none}
+  & button:enabled:hover{color:var(--tour-accent);background:#dba74716}
+  & button:focus-visible{outline:2px solid var(--tour-accent);outline-offset:2px}
+  & #walkthroughSkip,& #walkthroughNever{border:0;color:var(--tour-ink);padding-inline:3px}
+  & #walkthroughSkip{margin-right:auto}
+  & #walkthroughNever{margin:8px 0 0;font-size:11px;min-height:24px;padding-block:2px}
+}
+
+#walkthrough[data-step="7"] #walkthroughCard{width:min(clamp(300px,29vw,362px),100vw - 24px)}
+@media(prefers-reduced-motion:no-preference){
+  #walkthrough.walkthrough-ready{animation:walkthrough-in .14s ease-out}
+  #walkthrough.walkthrough-ready:not([data-step="1"]) :is(#walkthroughCard,#walkthroughProgress){transition:transform .18s cubic-bezier(.2,.75,.3,1)}
+  #walkthroughSpot::after{animation:walkthrough-breathe 2.3s ease-in-out infinite alternate}
+}
+@keyframes walkthrough-in{from{opacity:.35}}
+@keyframes walkthrough-breathe{from{opacity:.35}to{opacity:1}}
+/* The guide presents existing controls without modifying stored panel preferences. */
+body.workspace26.workspace-v2.ui-polish .viewer.walkthrough-gallery.gallery-collapsed #gallerySection{display:flex!important}
+body.workspace26.workspace-v2.ui-polish #liveMangaBoard.walkthrough-preview #mangaStudioDialog{display:grid}
+#liveMangaBoard.walkthrough-preview #mangaPage{display:none}
+#walkthroughPage{height:100%;max-width:min(100%,34vw);flex:none;margin:auto;color:var(--gold);background:var(--panel);box-shadow:0 12px 28px #180e0426}

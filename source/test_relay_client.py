@@ -643,6 +643,18 @@ class DesktopTests(Offline):
             rpc('open_pricing', {})
             launch.assert_called_once_with(self.base + '/pricing')
 
+    def test_open_pricing_anchor_is_a_fragment_only(self):
+        base = self.api.relay('state', {})['base_url']
+        with patch('app.webbrowser.open', return_value=True) as launch:
+            for anchor in ('cloud-seats', 'A_0-' * 16):
+                self.api.relay('open_pricing', {'anchor': anchor})
+                launch.assert_called_once_with(base + '/pricing#' + anchor)
+                launch.reset_mock()
+            for anchor in ('', None, 4, 'a' * 65, 'x\n', '站', '#x', '/x', '?x', '%23', 'https://other.invalid'):
+                with self.subTest(anchor=anchor), self.assertRaises(ValueError):
+                    self.api.relay('open_pricing', {'anchor': anchor})
+            launch.assert_not_called()
+
     def test_public_products_never_use_credentials(self):
         rpc = self.api.relay
         rpc('set_base_url', {'base_url': self.base})
@@ -882,7 +894,7 @@ class DesktopTests(Offline):
         self.assertIsNone(run['approval'])
 
     def test_director_budget_preserved_across_channel_change(self):
-        self.assertEqual(app.VERSION, '2.0.162')
+        self.assertEqual(app.VERSION, '2.0.163')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.api.save_director_budget_mode('original')
         self.login()
@@ -1447,12 +1459,21 @@ class UIInvariants(unittest.TestCase):
   assert.equal($('relayAiPaid').textContent,'充值 27 点');
   assert.equal($('relayBalance').textContent,97);
   assert.match($('accountBtn').title,/97 积分/);
+  input.focus=noop;
+  document.querySelectorAll=()=>[];
+  globalThis.syncReferenceStyleChoice=noop;
+  stageV2AIInstruction('polish');
+  assert.equal(input.value,'');
+  await send.onclick();
+  assert.equal(calls[2][1],v2AIInstruction('polish'));
+  assert.equal(calls[2][20],true);
+  assert.equal(v2AIModes.size,0);
   toggle.checked=false;
   await toggle.onchange({target:toggle});
   assert.ok(send.hidden&&!$('chatSend').hidden&&$('chatSend').disabled);
   shangAILogin(false);
   assert.ok($('relayAiCard').hidden);
-""")
+""", 'v2-ai-composer.js')
 
     def check_checkout(self, scenario):
         check_ui(self, r"""
@@ -1571,6 +1592,68 @@ class UIInvariants(unittest.TestCase):
   assert.equal($('relayOfficial').hidden,false);
   assert.equal($('relayShang').hidden,true);
 """)
+
+    def test_web_seats_never_enter_checkout(self):
+        self.check_checkout(r"""
+  assert.doesNotMatch(grid.innerHTML,/cloud-seats/);
+  const seat={sku:'cloud',name:'Shang 图像工作台 · Pro <1>',price_fen:4900,
+    seat_monthly_anlas:1500,seat_daily_v5_full:15,remaining_seats:6};
+  const catalog={items:[items[0],{...seat,sku:'units',seat_units:1,remaining_seats:0},
+    {...seat,sku:'web',web_only:true,sold_out:true},items[1],{...items[0],sku:seat.sku}],
+    seats:[seat],channels:{afdian_enabled:true,seat_support_qq:'513978792'}};
+  const relay=api.relay;
+  api.relay=async(action,data)=>{
+    if(action==='products')return catalog;
+    if(action==='open_pricing'){calls.push([action,data]);return true;}
+    return relay(action,data);
+  };
+  await click({relay:'products'});
+  for(const field of [legacy,select])assert.deepEqual(field.options.map(x=>x.value),['trial','other']);
+  assert.equal(grid.innerHTML.match(/data-product-index=/g).length,2);
+  assert.ok(grid.innerHTML.lastIndexOf('data-product-index')<grid.innerHTML.indexOf('月度云端席位'));
+  for(const text of ['仅限微信支付 · 加 Q 群 513978792 核销','Pro &lt;1&gt;','¥49/月',
+      '1,500 Anlas/月 · 每日 15 次 V5 · V4.5 无限','剩 6 席','已售罄','前往官网购买 ↗'])
+    assert.ok(grid.innerHTML.includes(text),text);
+  assert.doesNotMatch(grid.innerHTML,/Shang 图像工作台|NaN/);
+  async function visit(){
+    const buttons=grid.innerHTML.match(/<button[^>]+data-anchor="cloud-seats"[^>]*>/g);
+    assert.equal(buttons.length,3);
+    for(const button of buttons){
+      assert.doesNotMatch(button,/data-product-index/);
+      const before=calls.length;
+      await click({relay:button.match(/data-relay="([^"]+)"/)[1],anchor:'cloud-seats'});
+      assert.deepEqual(calls.slice(before),[['open_pricing',{anchor:'cloud-seats'}]]);
+      assert.equal(count('order'),0);
+      assert.notEqual($('relayPending').hidden,false);
+    }
+  }
+  await visit();
+  await $('relayResetDefault').onclick();await flush();
+  assert.equal($('relayMember').hidden,true);
+  await visit();
+  $('relayUser').focus=noop;
+  await click({productIndex:'0'});
+  assert.equal($('relayPending').hidden,false);
+  assert.match($('relayPendingText').textContent,/爱发电/);
+  catalog.seats.push({...items[0],web_only:true});
+  await click({relay:'products'});
+  assert.equal($('relayPending').hidden,true);
+  assert.equal(count('order'),0);
+  catalog.seats=[];catalog.items=items;
+  await click({relay:'products'});
+  assert.doesNotMatch(grid.innerHTML,/cloud-seats/);
+""")
+
+    def test_cloud_seat_catalogue(self):
+        path = Path(__file__).parent / 'ui/i18n.js'
+        messages = json.loads(path.read_text('utf-8').strip().removeprefix('DeskI18n.add(').removesuffix(');'))
+        for key in ('月度云端席位 · 官网微信购买 ↗', '仅限微信支付 · 加 Q 群 {0} 核销', '{0}/月',
+                    '{0} Anlas/月', '每日 {0} 次 V5', 'V4.5 无限', '剩 {0} 席', '已售罄', '前往官网购买 ↗'):
+            en, ja = messages[key]
+            for text in (en, ja):
+                self.assertTrue(text.strip())
+                self.assertEqual(text.count('{0}'), key.count('{0}'))
+                self.assertNotEqual(text, key)
 
     def test_checkout_cards_pricing_selection_and_default_server(self):
         self.check_checkout(r"""

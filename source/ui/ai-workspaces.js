@@ -49,9 +49,10 @@ function saveAIWorkspaceSelection(id,pid,entry,remember){
   // the basis of the next queued write or a fast switch back to this image.
   const choice=remember?++aiChoiceRevision:0;
   const save=async()=>{
-    const state=aiWorkspaceStates.get(id),snapshot=clone(state);
-    snapshot.active=pid;snapshot.profiles[pid]={...snapshot.profiles[pid],...entry};
-    if(!remember&&savedAIWorkspaceStates.has(state)&&JSON.stringify(snapshot)===JSON.stringify(state))return state;
+    const state=aiWorkspaceStates.get(id),previous=state.profiles[pid],profile={...previous,...entry};
+    if(!remember&&state.active===pid&&savedAIWorkspaceStates.has(state)&&JSON.stringify(profile)===JSON.stringify(previous))return state;
+    const snapshot=clone(state);
+    snapshot.active=pid;snapshot.profiles[pid]=profile;
     const result=await api.save_ai_workspace(id,snapshot,remember);
     savedAIWorkspaceStates.add(result);
     if(aiWorkspaceStates.get(id)===state)aiWorkspaceStates.set(id,result);

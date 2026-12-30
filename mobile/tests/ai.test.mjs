@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PRESETS, PROTOCOLS, askAI, buildAIRequest, listModels, modelCapabilities, modelOptions,
+  PRESETS, PROTOCOLS, askAI, quickInstruction, buildAIRequest, listModels, modelCapabilities, modelOptions,
   rememberModelCapabilities, forgetModelCapabilities,
   DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, PURE_CHAT_SYSTEM_PROMPT,
   parseSystemPromptImport, exportSystemPromptPayload,
@@ -246,6 +246,13 @@ test('AI: keep gallery organization without exposing single-image naming', async
   assert.equal(typeof client.organizeImage, 'function');
   assert.ok(!('namingInput' in client));
   assert.ok(!('nameImage' in client));
+});
+
+test('AI: combined shortcuts keep text, remove old camera conflicts and isolate style references', () => {
+  const text = quickInstruction(['optimize','angle','style'],'night snow');
+  assert.match(text,/Refine the prompt.*\nChoose.*conflicting viewpoints.*\nChange.*never copy reference characters.*\nnight snow$/);
+  assert.equal(quickInstruction([], 'intact'), 'intact');
+  assert.match(quickInstruction(['angle'], ''), /^Choose a different camera angle/);
 });
 
 test('AI: offline write, optimize, angle, style and structured character extraction', async t => {

@@ -1,8 +1,6 @@
 import { t } from './i18n.js'
-import { icon } from './icons.js'
+import { $, icon, syncCards } from './icons.js'
 import { haptic } from './gestures.js'
-
-const $ = id => document.getElementById(id)
 
 function openLibrary() {
   return new Promise((resolve,reject) => {
@@ -116,16 +114,21 @@ export function initPrompts({readDraft,loadDraft,fillAI,notify,exportJSON}) {
     render()
   })
 
+  const keywords = new WeakMap()
+  function searchText(row) {
+    if (!keywords.has(row)) keywords.set(row,[row.title,row.prompt,row.negative,
+      ...row.characters.flatMap(c => [c.name,c.prompt,c.negative])].join(' ').toLowerCase())
+    return keywords.get(row)
+  }
   function render() {
     const q = search.value.trim().toLowerCase()
-    const matches = items.filter(row => (favorites.ariaPressed !== 'true' || row.favorite) &&
-      (!q || [row.title,row.prompt,row.negative,...row.characters.flatMap(c => [c.name,c.prompt,c.negative])]
-        .join(' ').toLowerCase().includes(q)))
+    const starred = favorites.ariaPressed === 'true'
+    const matches = items.filter(row => (!starred || row.favorite) && (!q || searchText(row).includes(q)))
     $('promptTotal').textContent = items.length
     $('promptWelcome').hidden = !!items.length
     $('promptExport').disabled = !items.length
     $('promptNoMatch').hidden = !items.length || !!matches.length
-    grid.replaceChildren(...matches.map(card))
+    syncCards(grid,matches,card)
   }
 
   function card(item) {
@@ -299,7 +302,7 @@ export function initPrompts({readDraft,loadDraft,fillAI,notify,exportJSON}) {
     notify(t('imported') + ' · ' + rows.length)
   }
   $('promptExport').onclick = () => exportJSON(JSON.stringify(items.map(({id,...row}) => row),null,2),'SHANG-prompts.json')
-  return {ready,translate:render,detach() {
+  return {ready,translate() { grid.replaceChildren(); render() },detach() {
     const previous = loadedId
     loadedId = undefined
     return () => { loadedId = previous }

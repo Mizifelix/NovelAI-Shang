@@ -436,6 +436,7 @@ function bindAIQuickSwitcher(){
     recentBar.scrollBy({left:event.deltaY,behavior:'instant'});
   };
   const expanded=new Set();
+  let compactView;
   let selectedIndex=0,choices=[],working=false,filter='all';
   const button=(label,action)=>{
     const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=action;return b;
@@ -557,17 +558,28 @@ function bindAIQuickSwitcher(){
     search.setAttribute('aria-activedescendant',active.id);
   }
   function render(){
-    const words=search.value.trim().toLowerCase().split(/\s+/);
-    const matches=text=>words.every(word=>text.toLowerCase().includes(word));
-    const fragment=document.createDocumentFragment(),active=activeAISelectionKey();
+    const query=search.value.trim().toLowerCase(),words=query.split(/\s+/);
+    const matches=text=>!query||words.every(word=>text.toLowerCase().includes(word));
+    const active=activeAISelectionKey(),pidNow=currentAI(),modelNow=currentAIModel();
     const allowed=new Set([...$('aiProvider').options].map(option=>option.value));
+    const ordered=aiPlatformCatalogs().sort((a,b)=>Number(b.pid===pidNow)-Number(a.pid===pidNow));
+    // Catalogs are replaced on refresh. Keep only the mounted compact view, never a detached tree.
+    const sources=ordered.map(c=>c.models?.length?c.models:null);
+    const key=filter==='all'&&!query&&!expanded.size&&JSON.stringify([pidNow,modelNow,active,chatState.active,
+      chatState.sharing,[...allowed],aiRecentModels,aiPinnedModels,ordered.map(c=>[c.pid,c.account,c.title,c.ready,
+        c.configured,c.models?.length,aiProfile(c.pid)?.provider,c.ready&&aiWorkspaceProfile(c.pid)])]);
+    if(key&&compactView?.key===key&&compactView.pins===aiPinnedModels&&sources.every((v,i)=>v===compactView.sources[i])){
+      highlight(0,false);renderOptions();return;
+    }
+    compactView=null;
+    const fragment=document.createDocumentFragment();
     const pins=new Map(aiPinnedModels.map(item=>[aiSelectionKey(item.pid,item),item]));
     const platforms=new Map(),catalogs=[],empty=[];
     choices=[];selectedIndex=0;search.removeAttribute('aria-activedescendant');
     function group(title,rows,provider,account){
       const section=document.createElement('section'),head=document.createElement('header');
       const key=JSON.stringify([provider,account]);
-      const compact=provider&&filter==='all'&&!search.value.trim()&&rows.length>6;
+      const compact=provider&&filter==='all'&&!query&&rows.length>6;
       const heading=document.createElement('strong');
       heading.translate=!provider||!!localAIProfiles[provider];
       heading.textContent=title;head.append(heading);
@@ -617,7 +629,6 @@ function bindAIQuickSwitcher(){
       fragment.append(section);
     }
     // Read only local catalogs on open/search. A refresh is always explicit and scoped to one connection.
-    const ordered=aiPlatformCatalogs().sort((a,b)=>Number(b.pid===currentAI())-Number(a.pid===currentAI()));
     for(const {pid,account,title,models,configured,ready} of ordered){
       if(!ready){empty.push({pid,account,title});continue;}
       const saved=aiWorkspaceProfile(pid);
@@ -640,7 +651,7 @@ function bindAIQuickSwitcher(){
       const recent=aiRecentModels.filter(item=>item.pid===pid&&item.entry.profile_id===account);
       const rows=Array.from(ids,([model,name])=>{
         const star=pinned.findIndex(p=>p.model===model),last=recent.findIndex(item=>item.entry.model===model);
-        const current=pid===currentAI()&&model===currentAIModel()&&(pid!=='chatgpt'||account===chatState.active);
+        const current=pid===pidNow&&model===modelNow&&(pid!=='chatgpt'||account===chatState.active);
         const options=current&&aiOptionsReady()&&!aiOptions.invalid?aiOptions.selected:
           star>=0?pinned[star].options:last>=0?recent[last].entry.options:
           saved?.model===model&&saved.profile_id===account?saved.options:{};
@@ -668,12 +679,15 @@ function bindAIQuickSwitcher(){
     }
     if(!fragment.childElementCount)fragment.append(filter==='favorites'&&!pins.size?'点击模型旁的 ☆ 添加收藏':'没有匹配的模型，试试平台名或刷新连接');
     list.replaceChildren(fragment);highlight(0,false);renderOptions();
+    if(key)compactView={key,sources,pins:aiPinnedModels};
   }
   trigger.onclick=()=>{
     if(dialog.open){dialog.close();return;}
     if(working||switchingImage||aiQuickApplying||document.querySelector('dialog[open]:not(#mangaStudioDialog)'))return;
-    search.value=status.textContent='';filter='all';expanded.clear();list.replaceChildren();
-    dialog.showModal();render();list.scrollTop=filters.scrollTop=0;search.focus();
+    search.value=status.textContent='';filter='all';expanded.clear();
+    const fold=list.querySelector('details[open]');
+    if(fold)fold.open=false;
+    render();dialog.showModal();list.scrollTop=filters.scrollTop=0;search.focus();
   };
   dialog.onbeforetoggle=event=>trigger.setAttribute('aria-expanded',String(event.newState==='open'));
   $('aiQuickClose').onclick=()=>dialog.close();
@@ -695,15 +709,17 @@ function bindAIQuickSwitcher(){
     else highlight(selectedIndex+(event.key==='ArrowDown'?1:-1));
   };
 }
-function renderAIControls(){
-  if(!aiState)return;
-  const external=currentAI()!=='chatgpt',local=localAIProfiles[currentAI()],busy=chatActionsBusy();
-  $('aiProvider').innerHTML='<option value="chatgpt">ChatGPT · 订阅</option>'+aiState.profiles.map(p=>'<option value="'+escapeHTML(p.id)+'">'+escapeHTML(p.name)+' · API</option>').join('');
-  if(isPureChat()||!currentAIWorkspace().startsWith('workflow:')||local){
+function renderAIProviders(local){
+  const picker=$('aiProvider'),showLocal=isPureChat()||!currentAIWorkspace().startsWith('workflow:')||!!local;
+  const key=JSON.stringify([showLocal,aiChatMode,aiState.profiles.map(p=>[p.id,p.name,p.provider])]);
+  if(picker.providerKey===key&&picker.presets===aiState.presets&&!document.body.classList.contains('remote-web-client'))return;
+  picker.providerKey=key;picker.presets=aiState.presets;
+  picker.innerHTML='<option value="chatgpt">ChatGPT · 订阅</option>'+aiState.profiles.map(p=>'<option value="'+escapeHTML(p.id)+'">'+escapeHTML(p.name)+' · API</option>').join('');
+  if(showLocal){
     const option=new Option(isPureChat()?'本机 Codex · 纯净对话':aiChatMode==='strict'?'本机 Codex · 专注执行':'本机 Codex · 提示词','local_codex');
     option.title='使用已登录的 Codex CLI 写提示词，消耗模型额度；图片仍由 NovelAI 生成';
-    $('aiProvider').add(option,1);
-    $('aiProvider').add(new Option(isPureChat()?'本机 Antigravity · 纯净对话':'本机 Antigravity · Google 订阅','local_agy'),2);
+    picker.add(option,1);
+    picker.add(new Option(isPureChat()?'本机 Antigravity · 纯净对话':'本机 Antigravity · Google 订阅','local_agy'),2);
   }
   for(const [label,providers] of AI_PRESET_GROUPS){
     const group=document.createElement('optgroup');group.label='新连接 · '+label;
@@ -711,13 +727,15 @@ function renderAIControls(){
       if(aiState.presets[provider]&&!aiState.profiles.some(p=>p.provider===provider))
         group.append(new Option('＋ 连接 '+aiState.presets[provider].label,'setup:'+provider));
     }
-    if(group.childElementCount)$('aiProvider').append(group);
+    if(group.childElementCount)picker.append(group);
   }
+}
+function renderAIControls(){
+  if(!aiState)return;
+  const external=currentAI()!=='chatgpt',local=localAIProfiles[currentAI()],busy=chatActionsBusy();
+  renderAIProviders(local);
   $('aiProvider').value=currentAI();
-  for(const selector of ['.chat-accounts','#chatSignIn','#chatCancelLogin','#chatPlan']){
-    const item=document.querySelector(selector);
-    if(external)item.hidden=true;
-  }
+  if(external)for(const selector of ['.chat-accounts','#chatSignIn','#chatCancelLogin','#chatPlan'])document.querySelector(selector).hidden=true;
   $('chatModelControls').hidden=external;
   $('apiModelControls').hidden=!external;$('apiBilling').hidden=!external;
   $('apiBilling').textContent=currentAI()==='local_agy'?'使用本机 Antigravity 订阅额度'+(isPureChat()?'':' · NovelAI 负责出图'):
@@ -1323,7 +1341,7 @@ function adoptStyleHit(card,side,hit,changeStyle){
 function syncReferenceStyleChoice(){
   const boxes=$('aiReferenceCards').querySelectorAll('input[data-auto-artist]');
   if(boxes.length){
-    const requested=requestsReferenceStyle($('chatInput').value);
+    const requested=requestsReferenceStyle(v2AIMessage($('chatInput').value));
     boxes.forEach(box=>{box.checked=requested;});
   }
 }
@@ -1369,7 +1387,7 @@ function referenceSnapshots(cards,context,draft,settings,instructionText){
 function renderReferenceChoices(host,card){
   host.replaceChildren();
   if(card.purpose==='style'){
-    const settings=effectiveSendFilter(),changeStyle=requestsReferenceStyle($('chatInput').value);
+    const settings=effectiveSendFilter(),changeStyle=requestsReferenceStyle(v2AIMessage($('chatInput').value));
     for(const side of ['positive','negative'])for(const hit of referenceStyleHits(card,side,settings)){
       const line=document.createElement('label'),box=document.createElement('input');
       const automatic=settings.filter_artist_references===false&&side==='positive'&&/^artist\s*[:：]/i.test(hit.raw);

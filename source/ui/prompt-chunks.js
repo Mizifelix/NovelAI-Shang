@@ -1,6 +1,5 @@
 'use strict';
 let promptChunkLibrary={categories:[],chunks:[]}, chunksReady=false, chunkTarget=null, chunkEdit=null, chunkSuggestion=null, chunkLibraryBusy=false, chunkClickTimer=null;
-const CHUNK_ICON='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 17.5h7M17.5 14v7"/></svg>';
 function emptyPromptChunks(){return {positive:[],negative:[]};}
 function ensureChunkOwner(owner){owner.prompt_chunks??=emptyPromptChunks();return owner;}
 function ownerChunks(owner,side){return owner.prompt_chunks?owner.prompt_chunks[side]:[];}
@@ -97,10 +96,11 @@ function insertPromptChunk(sourceId,target=chunkTarget){
   chunkEdited(entry);hideChunkSuggestions();
   chunkTarget={id:entry.id,identity:chunkTargetIdentity(entry),field:entry.field,start:promptEntryText(entry).length,end:promptEntryText(entry).length,value:promptEntryText(entry)};
 }
-function renderChunkTargets(){
-  if(!chunksReady)return;
-  const entries=promptEntries(),id=chunkTarget&&entries.some(e=>e.id===chunkTarget.id)?chunkTarget.id:(workflowActive?'scene:positive':'base:positive');
-  $('chunkTarget').innerHTML=entries.map(e=>'<option value="'+escapeHTML(e.id)+'">'+escapeHTML(e.title)+(e.readOnly?' · 已锁定':'')+'</option>').join('');$('chunkTarget').value=id;
+function renderChunkTargets(entries){
+  const id=chunkTarget&&entries.some(e=>e.id===chunkTarget.id)?chunkTarget.id:(workflowActive?'scene:positive':'base:positive');
+  const select=$('chunkTarget'),options=entries.map(e=>'<option value="'+escapeHTML(e.id)+'">'+escapeHTML(e.title)+(e.readOnly?' · 已锁定':'')+'</option>').join('');
+  if(select.chunkOptions!==options){select.innerHTML=options;select.chunkOptions=options;}
+  if(select.value!==id)select.value=id;
 }
 function chunkChip(entry,chunk){
   const blocked=entry.readOnly;
@@ -112,17 +112,20 @@ function chunkChip(entry,chunk){
 function renderChunkInstances(){
   if(!chunksReady)return;
   const entries=promptEntries();
-  document.querySelectorAll('[data-chunk-strip]').forEach(strip=>{
-    const entry=entries.find(e=>e.field===strip.dataset.chunkStrip);
-    strip.innerHTML=entry?ownerChunks(chunkOwner(entry),entry.side).map(c=>chunkChip(entry,c)).join(''):'';
-    strip.hidden=!strip.innerHTML;
-    const group=strip.closest('.prompt-parts');if(group)group.classList.toggle('has-chunks',!!strip.innerHTML);
-  });
+  function update(strip,entry){
+    const html=entry?ownerChunks(chunkOwner(entry),entry.side).map(c=>chunkChip(entry,c)).join(''):'';
+    if(strip.chunkMarkup!==html){
+      strip.innerHTML=html;strip.chunkMarkup=html;
+      strip.hidden=!html;
+    }
+    const group=strip.closest('.prompt-parts');if(group)group.classList.toggle('has-chunks',!!html);
+  }
+  for(const strip of document.querySelectorAll('[data-chunk-strip]'))
+    update(strip,entries.find(e=>e.field===strip.dataset.chunkStrip));
   document.querySelectorAll('.base-section,.character-section,.workflow-scene-input,.workflow-action-input,.workflow-editor').forEach(section=>section.classList.toggle('with-chunks',!!section.querySelector('.prompt-parts.has-chunks')));
   const expanded=entries.find(e=>e.id===promptEditorId);
-  $('expandedChunkStrip').innerHTML=expanded&&!expanded.isCore&&!expanded.isChunk?ownerChunks(chunkOwner(expanded),expanded.side).map(c=>chunkChip(expanded,c)).join(''):'';
-  $('expandedChunkStrip').hidden=!$('expandedChunkStrip').innerHTML;
-  renderChunkTargets();
+  update($('expandedChunkStrip'),expanded&&!expanded.isCore&&!expanded.isChunk?expanded:null);
+  renderChunkTargets(entries);
 }
 function currentChunkInstance(){
   const entry=chunkEntry(chunkEdit.entry),owner=chunkOwner(entry),chunk=ownerChunks(owner,entry.side).find(c=>c.id===chunkEdit.id);
@@ -315,7 +318,7 @@ function bindPromptChunks(){
       list.splice(b,0,list.splice(a,1)[0]);chunkEdited(entry);
     }
   },true);
-  renderChunkTargets();renderChunkLibrary();renderChunkInstances();
+  renderChunkLibrary();renderChunkInstances();
 }
 
 function appendChunkPromptEntries(entries,workspace){

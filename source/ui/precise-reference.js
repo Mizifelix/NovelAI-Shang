@@ -193,10 +193,12 @@ function renderPreciseReferences(){
   syncReferenceStrengthReset(busy);
   resetReferenceClear();
   const serial=++preciseReferenceRenderSerial;
+  syncPreciseReferenceSource();
+  // The panel's open hook always paints the latest draft before showing its controls.
+  if(!open&&switchingImage&&draftImageId!==null)return;
   $('preciseReferenceList').innerHTML=references.map((reference,index)=>preciseReferenceCard(reference,index,v5,busy)).join('');
   syncReferenceStars();
   syncMountedReferences();
-  syncPreciseReferenceSource();
   if(open&&!busy&&references.some(r=>!preciseReferenceThumbnails.has(r.id)))void refreshPreciseReferenceThumbnails(references,serial);
 }
 
@@ -458,6 +460,7 @@ async function addPreciseReferences(fromImage=false){
 }
 let referenceFavorites=[],referenceFavoriteRead=0;
 function syncReferenceStars(){
+  if(!$('preciseReferencePanel').open)return;
   for(const button of $('preciseReferenceList').querySelectorAll('[data-reference-favorite]')){
     const ref=preciseReferences()[button.dataset.referenceFavorite],saved=referenceFavorites.find(item=>item.id===ref.id);
     const changed=saved&&['name','type','strength','fidelity','prefer_same_outfit'].some(key=>saved[key]!==ref[key]);

@@ -11,8 +11,8 @@ android {
         applicationId = "com.mizifelix.novelaishang"
         minSdk = 26
         targetSdk = 35
-        versionCode = 200162
-        versionName = "2.0.162"
+        versionCode = 200163
+        versionName = "2.0.163"
     }
 
     buildFeatures { buildConfig = true }

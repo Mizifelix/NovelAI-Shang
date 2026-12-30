@@ -22,7 +22,7 @@
 #artistEmpty {padding:28px; text-align:center}
 #artistGrid .artist-card {
   display:grid; position:relative; padding:0; margin:0; border-radius:var(--card); overflow:hidden;
-  border:1px solid var(--line); background:var(--surface); contain:layout paint style; box-shadow:var(--shade)
+  content-visibility:auto; contain-intrinsic-block-size:auto 210px
 }
 .artist-card button:where(:not(.primary)) {border:none; box-shadow:none; background:none; padding:0}
 .artist-card [data-action=edit] {
@@ -128,7 +128,7 @@ dialog .artist-thumb img {object-fit:contain}
 #promptNoMatch {text-align:center; padding:24px}
 #prompts [aria-pressed=true] svg {stroke:var(--accent); fill:var(--accent)}
 #promptImport,#promptExport {background:var(--tint); color:var(--selected-ink)}
-.prompt-card {display:grid; grid-template-columns:1fr 48px; padding:0; margin:0; overflow:hidden}
+.prompt-card {content-visibility:auto; contain-intrinsic-block-size:auto 140px; display:grid; grid-template-columns:1fr 48px; padding:0; margin:0; overflow:hidden}
 .prompt-card button {background:none; border:none; border-radius:0}
 #promptGrid [data-prompt-action=load] {
   display:grid; justify-content:stretch; text-align:left; padding:15px 0 15px 16px; gap:5px

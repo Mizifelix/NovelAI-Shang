@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { withChrome } from './chrome.mjs'
@@ -90,7 +91,7 @@ async function installRelay({ota,quickTopup} = {}) {
       if (url === station+'/v1/products' || url === station+'/v1/pricing') {
         check(method === 'GET' && !body && !Object.keys(headers).some(k => k.toLowerCase() === 'authorization'),
           'Anonymous catalog and rates only')
-        return send(url.endsWith('/products') ? {items:state.products,channels:state.channels} : {rates:state.rates})
+        return send(url.endsWith('/products') ? {items:state.products,seats:state.seats,channels:state.channels} : {rates:state.rates})
       }
       check(origin === (quickTopup ? DEFAULT_RELAY : 'https://relay.invalid'),'Only the selected station')
       if (pathname.endsWith('/result')) {
@@ -583,6 +584,101 @@ test('Relay UI: channel isolation, OTP, wallet, checkout, keys, cloud, signed OT
     }
   }))
 
+test('Cloud seats: all labels have matching slots and Android ships the exact web files', async () => {
+  const {t} = await import('../web/i18n.js')
+  for (const file of ['app.js','i18n.js']) {
+    assert.deepEqual(readFileSync(new URL('../web/'+file,import.meta.url)),
+      readFileSync(new URL('../android/app/src/main/assets/web/'+file,import.meta.url)))
+  }
+  const saved = globalThis.document
+  try {
+    for (const suffix of ['Title','Support','Price','Anlas','Daily','Unlimited','Left','SoldOut','Buy']) {
+      const texts = ['zh-CN','en','ja'].map(lang => {
+        globalThis.document = {documentElement:{lang}}
+        return t('relaySeat'+suffix)
+      })
+      for (const text of texts) {
+        assert.ok(text.trim())
+        assert.deepEqual(text.match(/\{\w+\}/g),texts[0].match(/\{\w+\}/g))
+      }
+    }
+  } finally {
+    if (saved) globalThis.document = saved
+    else delete globalThis.document
+  }
+})
+
+async function cloudSeats() {
+  const {getRelayConfig} = await import('./relay-client.js')
+  const packs = () => [...document.querySelectorAll('#relayOrderList > .relay-product')]
+  const seats = () => [...document.querySelectorAll('#relayOrderList section button')]
+  const refresh = async () => {
+    click('#relayProducts')
+    await wait(() => !$('#relayProducts').disabled,'Updated catalog')
+  }
+  await wait(() => packs().length === 3,'Legacy catalog')
+  check(!seats().length,'No seat group when omitted')
+  const pack = {...state.products[0],afdian_ready:true}
+  const seat = {sku:'cloud',name:'Shang 图像工作台 · Pro',price_fen:4900,seat_monthly_anlas:1500,
+    seat_daily_v5_full:15,remaining_seats:6,purchase_url:'/pricing#pro'}
+  state.products = [pack,{...seat,sku:'units',seat_units:1,remaining_seats:0,purchase_url:''},
+    {...seat,sku:'web',web_only:true,sold_out:true,purchase_url:''},{...pack,sku:seat.sku}]
+  state.seats = [seat]
+  Object.assign(state.channels,{seat_portal_url:'/pricing#portal',seat_support_qq:'513978792',manual_pay_enabled:false})
+  await refresh()
+  check(packs().length === 1 && seats().length === 3 && $('#relayPayment').value === 'afdian','Separated SKUs and Afdian')
+  for (const lang of ['en','ja','zh-CN']) {
+    click('#language [lang="' + lang + '"]')
+    const group = $('#relayOrderList section')
+    check(group.textContent.includes(t('relaySeatTitle')) && group.textContent.includes('513978792') &&
+      seats()[0].textContent.includes(t('relaySeatLeft').replace('{n}',6)) &&
+      seats().slice(1).every(card => card.textContent.includes(t('relaySeatSoldOut'))),lang + ' stock and support')
+    check(group.scrollWidth <= group.clientWidth + 1,lang + ' narrow layout')
+  }
+  for (const text of ['Pro','¥49/月','1,500 Anlas/月','每日 15 次 V5','V4.5 无限','前往官网购买 ↗']) {
+    check(seats()[0].textContent.includes(text),text)
+  }
+  check(!seats()[0].textContent.includes('图像工作台'),'Display name')
+  const visit = (card,path) => {
+    state.opened = ''
+    const count = state.calls.length
+    card.click()
+    check(state.opened === getRelayConfig().relayUrl + path && state.calls.length === count &&
+      $('#relayPendingTopup').hidden && !state.orders.length && !state.dialogs.length,'External only: '+path)
+  }
+  visit(seats()[0],'/pricing#pro')
+  visit(seats()[1],'/pricing#portal')
+  visit(seats()[2],'/pricing#portal')
+  state.channels = {}
+  state.products = []
+  state.seats = [{...seat,purchase_url:''}]
+  await refresh()
+  visit(seats()[0],'/pricing#cloud-seats')
+  state.channels = {afdian_enabled:true}
+  state.products = [pack]
+  state.seats = []
+  await refresh()
+  check(!seats().length,'Empty group removed')
+  packs()[0].click()
+  check(!$('#relayPendingTopup').hidden,'Afdian intent')
+  state.products[0].web_only = true
+  state.opened = ''
+  input('#relayUser','studio')
+  input('#relayPassword',password)
+  click('#relaySignIn')
+  await wait(() => $('#toast').textContent === t('relayPlanChanged') && seats().length,'Reject reclassified SKU')
+  check(!state.opened && !state.calls.includes('POST /v1/orders'),'Never submit a seat order')
+  visit(seats()[0],'/pricing#cloud-seats')
+}
+
+test('Cloud seats: website only before and after login, including legacy products', () =>
+  withChrome(async browser => {
+    await browser.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,mobile:true,deviceScaleFactor:2})
+    await openRelay(browser,{quickTopup:true})
+    await browser.evalJS('(' + cloudSeats + ')()')
+    assert.deepEqual(browser.errors,[])
+  }))
+
 async function quickTopup() {
   const catalog = () => [...document.querySelectorAll('#relayOrderList > .relay-product')]
   const ready = () => $('#relayShop').open && catalog().length === 3 && catalog()[2].offsetWidth
@@ -909,8 +1005,12 @@ async function hostedWriting() {
   click('[data-chat-mode=strict]')
   for (const lang of ['en','ja','zh-CN']) {
     click('#language [lang="' + lang + '"]')
+    const before = state.calls.length
     click('[data-ai=optimize]')
+    check(state.calls.length === before && $('[data-ai=optimize]').ariaPressed === 'true','Selecting is free')
+    click('[data-ai=write]')
     await wait(() => state.chat.language === lang && $('#prompt').value.includes('moonlight'),'Optimize in editor')
+    check($('[data-ai=optimize]').ariaPressed === 'false' && state.chat.text.includes('Refine the prompt'),'One-shot task in strict mode')
     const amount = t('hostedReceipt').replace('{cost}',3).replace('{balance}',state.ai.ai_paid_credits)
     const line = document.createRange()
     line.selectNodeContents($('#taskAlertMeta'))
@@ -961,6 +1061,7 @@ async function hostedModels() {
   check(!$(panel + 'input').checked && $(panel + 'input').disabled,'Model switch gates stored thinking')
   state.onQuote = () => click(panel + '[data-value="v4-pro"]')
   click('[data-ai=optimize]')
+  click('[data-ai=write]')
   await wait(() => state.chat.model === 'flash','Flash request')
   delete state.onQuote
   check(state.chat.thinking === false && $('#hostedReceipt').textContent === 'Flash · 实扣 3 点 · 充值余额 101 点',
@@ -968,6 +1069,7 @@ async function hostedModels() {
   click('#undoFill')
   click('[data-for=ai]')
   click('[data-ai=optimize]')
+  click('[data-ai=write]')
   click(panel + '[data-value=flash]')
   await wait(() => state.chat.model === 'v4-pro' && $('#relayCredits').textContent === String(state.credits),'Refresh wallet')
   check(state.chat.thinking === true && state.ai.ai_paid_credits === 97 &&

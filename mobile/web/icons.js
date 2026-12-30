@@ -56,3 +56,42 @@ export function icon(el, name) {
   el.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[name] + '"/></svg>'
 }
 document.querySelectorAll('i[data-icon]').forEach(el => icon(el, el.dataset.icon))
+
+export const $ = id => document.getElementById(id)
+export function pressed(button,selected) {
+  button.classList.toggle('active',selected)
+  if (button.getAttribute('aria-pressed') !== String(selected)) button.setAttribute('aria-pressed',selected)
+}
+export function el(tag,text) {
+  const node = document.createElement(tag)
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+// Saves replace records, so identity also invalidates action closures. Only
+// mounted nodes survive searches; locale changes rebuild translated controls.
+const owners = new WeakMap()
+export function syncCards(grid,items,create) {
+  const wanted = new Set(items)
+  const nodes = new Map()
+  for (const child of [...grid.children]) {
+    const item = owners.get(child)
+    if (wanted.has(item)) nodes.set(item,child)
+    else child.remove()
+  }
+  const added = document.createDocumentFragment()
+  let cursor = grid.firstElementChild
+  for (const item of items) {
+    const card = nodes.get(item)
+    if (!card) {
+      const node = create(item)
+      owners.set(node,item)
+      added.append(node)
+    } else {
+      if (added.firstChild) grid.insertBefore(added,cursor)
+      if (cursor === card) cursor = card.nextElementSibling
+      else grid.insertBefore(card,cursor)
+    }
+  }
+  if (added.firstChild) grid.insertBefore(added,cursor)
+}

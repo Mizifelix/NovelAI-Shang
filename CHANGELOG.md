@@ -1,3 +1,29 @@
+# 2.0.163-public.1
+
+## 简体中文
+
+- **DeepSeek 专属优化路由**：新增独立可一键关闭的 `apply_deepseek_optimization()` / `applyDeepSeekOptimization()` 预处理链路，仅当模型名包含 `deepseek`（忽略大小写）且执行普通画词时生效——自动注入 Danbooru 英文标签 + 自然语言混合写词系统指令、轻量 V5 上下文映射、`temperature <= 0.6` 与本地 V5 语法速查卡；GPT / Gemini / Claude 等其他模型请求体原样透传零改动，手机端支持在设置内一键开关。
+- **内置快捷模式开关**：桌面与手机端快捷指令（优化提示词、调整构图、延展画面、只换画风、只留角色重画、换视角、细化光影）改为点击高亮内置开关，不再向输入框塞入长段指令；支持空输入框直接发送或手写补充，再点关闭、发完自动复位。
+- **交互式自动切换新手引导**：桌面端 8 步、手机端 7 步聚光灯互动引导，点击「下一步」自动切换展示真实面板与页面，随时支持「上一步」「跳过」与从帮助/设置重开。
+- **双端毫秒级流畅重构**：优化桌面 HTML 单次组装、画师卡/词块/时间线/漫画导航 DOM 复用、SQLite 目录窗口缓存与索引、缩略图缓存及 rAF 拖动合批；优化手机端 Tab 切换、模型快切节点复用与图库 ObjectURL 分区回收，零删减全部功能与三语词条。
+- **独立 Android**：`2.0.163`（`versionCode = 200163`），同步全量 Web 资源与互动新手引导。
+
+## 日本語
+
+- **DeepSeek 専用最適化ルート**：独立したオン／オフ切替可能な `apply_deepseek_optimization()` / `applyDeepSeekOptimization()` を追加。モデル名に `deepseek`（大文字・小文字を区別しない）を含む通常のプロンプト作成時のみ適用され、英語 Danbooru タグ＋自然言語のシステム指示、軽量 V5 文脈補完、`temperature <= 0.6`、ローカル V5 構文リファレンスを注入します。GPT / Gemini / Claude など他モデルのリクエスト本文は一切変更されません。Android 版では設定から切り替え可能です。
+- **内蔵クイック切替スイッチ**：デスクトップ版・モバイル版のクイック操作ボタンを長文貼り付けではなく内蔵トグル方式へ変更。入力欄を汚さず空欄のまま送信でき、補足入力も併用できます。
+- **自動切替インタラクティブガイド**：デスクトップ 8 ステップ・モバイル 7 ステップのスポットライト形式ガイドを搭載。「次へ」で各パネル・タブへ自動切替し、戻る・スキップ・再表示に対応します。
+- **高速化リファクタリング**：デスクトップの HTML 組み立て、カード／タグ／タイムライン／マンガ画面の DOM 再利用、SQLite ウィンドウキャッシュ、およびモバイルのタブ切替・モデル一覧再利用・ObjectURL 回収を全面最適化。機能・三言語表記の削減はありません。
+- **Android 単体版**：`2.0.163`（`versionCode = 200163`）。最新の Web リソースとガイドを同梱しました。
+
+## English
+
+- **Dedicated DeepSeek routing pipeline.** Added a standalone, toggleable `apply_deepseek_optimization()` / `applyDeepSeekOptimization()` layer triggered only when the model ID contains `deepseek` (case-insensitive) for normal prompt writing. It injects Danbooru-tag + natural-language prompt engineering guidance, lightweight V5 context annotations, `temperature <= 0.6`, and on-demand local V5 syntax hints while leaving GPT, Gemini, Claude, and other models byte-for-byte untouched. Mobile settings include a direct toggle.
+- **Built-in quick-action toggles.** Desktop and mobile quick-action buttons now toggle built-in active states instead of pasting verbose rules into the prompt input box. Send with an empty input or add a short note; active toggles reset automatically after sending.
+- **Interactive auto-switching onboarding tour.** Added an 8-step desktop and 7-step mobile spotlight walkthrough that automatically switches between real views and tabs, with Back, Next, Skip, and one-click replay from Help/Settings.
+- **Millisecond-level performance refactoring.** Added single-pass HTML assembly, DOM reuse for artist cards/tags/timelines/manga navigation, versioned SQLite gallery window caching, rAF drag batching, and partitioned mobile gallery ObjectURL cleanup with zero feature or localization regressions.
+- **Standalone Android.** `2.0.163` (`versionCode = 200163`) with fully synced web assets and the interactive guided tour.
+
 # 2.0.162-public.1
 
 ## 简体中文

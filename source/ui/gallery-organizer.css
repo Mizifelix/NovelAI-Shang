@@ -53,14 +53,13 @@
 .theater-date-header::after{content:'';height:1px;flex:1;background:var(--line)}
 #theaterGrid .theater-date-header button{color:var(--gold);font-size:12px;padding:2px 9px;min-height:24px}
 #theaterCullBar{font-size:13px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted)}
-#theaterCullBar[hidden]{display:none}
 #theaterCullCount{margin-left:auto;color:var(--text)}
 #theaterCullDelete{min-width:9em}
 #theaterSearch{min-width:100px;flex:1}
 #theaterSize{width:clamp(80px,10vw,180px);padding:0;accent-color:var(--gold)}
 #theaterGrid .thumb-delete{top:10px;right:10px}
 #theaterGrid{display:grid;gap:12px;align-content:start;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--theater-size,240px)),1fr));overflow:auto;overscroll-behavior:contain;padding:16px;background:var(--bg)}
-.theater-card{position:relative;min-width:0}
+.theater-card{position:relative;min-width:0;contain:layout style}
 #theaterGrid .theater-image{width:100%;height:auto;min-width:0;display:block;padding:5px;overflow:hidden;text-align:left;color:var(--text);background:var(--panel);border:1px solid var(--line-soft);border-radius:12px}
 #theaterGrid .theater-image:hover{border-color:var(--gold-line);background:var(--panel-2)}
 #theaterGrid .theater-image[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-line);background:var(--accent-soft)}

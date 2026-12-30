@@ -7,7 +7,8 @@ function renderCharacterStrip(){
   for(const card of galleryCards.values())syncGalleryFolderJump(card);
   const strip=$('galleryCharacterStrip'),pins=galleryFolderPreferences.pinned;
   const parent=galleryFolder?.split('/')[0],value=JSON.stringify(galleryFolder);
-  const source=JSON.stringify([folders,pins,galleryFolderPreferences.sort,galleryFolderOrder,parent,hideManga]);
+  const expanded=parent&&folders.some(f=>f.name.startsWith(parent+'/'))?parent:null;
+  const source=JSON.stringify([folders,pins,galleryFolderPreferences.sort,galleryFolderOrder,expanded,hideManga]);
   const changed=strip.dataset.current!==value;
   if(!changed&&stripSource===source)return;
   if(stripSource!==source){
@@ -48,11 +49,18 @@ function renderCharacterStrip(){
     const active=b.dataset.value===value;
     b.setAttribute('aria-pressed',String(active));
     if(active&&changed){
-      const box=strip.getBoundingClientRect(),tab=b.getBoundingClientRect();
-      const next=b.nextElementSibling;
-      const right=next?.classList.contains('folder-child-option')?next.getBoundingClientRect().right:tab.right;
-      const space=box.width-(right-tab.left);
-      if(tab.left<box.left||right>box.right)strip.scrollLeft+=tab.left-box.left-Math.max(0,space/2);
+      // Measure once after layout, not in the click handler or a later stale frame.
+      strip.reveal?.disconnect();
+      strip.reveal=new ResizeObserver(()=>{
+        strip.reveal.disconnect();
+        if(!b.isConnected||strip.dataset.current!==value)return;
+        const box=strip.getBoundingClientRect(),tab=b.getBoundingClientRect();
+        const next=b.nextElementSibling;
+        const right=next?.classList.contains('folder-child-option')?next.getBoundingClientRect().right:tab.right;
+        const space=box.width-(right-tab.left);
+        if(tab.left<box.left||right>box.right)strip.scrollLeft+=tab.left-box.left-Math.max(0,space/2);
+      });
+      strip.reveal.observe(b);
     }
   }
 }
@@ -126,7 +134,7 @@ async function jumpToImageFolder(id){
 
 function bindCharacterStrip(){
   const strip=$('galleryCharacterStrip'),section=$('gallerySection');
-  $('previewFolderBtn').onclick=()=>jumpToImageFolder(selected?.id).catch(error=>toast(error.message,true));
+  $('previewFolderBtn').onclick=()=>jumpToImageFolder(selected?.id).catch(toastError);
   strip.onwheel=event=>{
     event.preventDefault();event.stopPropagation();
     const delta=Math.abs(event.deltaX)>Math.abs(event.deltaY)?event.deltaX:event.deltaY;
@@ -158,7 +166,7 @@ function bindCharacterStrip(){
     const b=e.target.closest('button');
     if(scrolled){scrolled=false;return;}
     if(!b||galleryDrag||deletingImage||e.detail&&performance.now()<galleryIgnoreClickUntil)return;
-    return quickBrowseFolder(JSON.parse(b.dataset.value)).catch(error=>toast(error.message,true));
+    return quickBrowseFolder(JSON.parse(b.dataset.value)).catch(toastError);
   };
   section.addEventListener('keydown',e=>{
     if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.repeat||e.defaultPrevented||
@@ -171,7 +179,7 @@ function bindCharacterStrip(){
     if(!target)return;
     // A thumbnail can disappear during the refresh. Keep subsequent shortcuts in the gallery.
     target.focus({preventScroll:true});
-    void quickBrowseFolder(JSON.parse(target.dataset.value)).catch(error=>toast(error.message,true));
+    void quickBrowseFolder(JSON.parse(target.dataset.value)).catch(toastError);
   });
 }
 
@@ -195,8 +203,11 @@ function dialogThumbnails(root,status){
     reading=true;
     try{
       while(waiting.size){
-        const batch=[...waiting].slice(0,24);
-        batch.forEach(node=>waiting.delete(node));
+        const batch=[];
+        for(const node of waiting){
+          waiting.delete(node);
+          if(batch.push(node)===24)break;
+        }
         const result=await api.image_lineage_thumbnails(batch.map(node=>node.dataset.thumb));
         for(const node of batch){
           const src=result[node.dataset.thumb];
@@ -208,7 +219,7 @@ function dialogThumbnails(root,status){
   }
   return {
     observe(node,id){
-      node.dataset.thumb=id;observer.observe(node);
+      node.decoding='async';node.dataset.thumb=id;observer.observe(node);
       if(root.id==='theaterGrid')galleryDetail.watch(node,id);
     },
     remove(node){
@@ -369,7 +380,7 @@ function galleryMangaItems(){
   const rows=inTheater?theater.visible:galleryDisplayImages(),selection=inTheater?theater.chosen:batchSelection;
   return selection.size?selectedGalleryRows(rows,selection):rows.slice(0,4);
 }
-function theaterSyncSelection(){
+function theaterSyncSelection(cards=theater.cards){
   const count=theater.chosen.size;
   $('theaterCount').textContent=theater.visible.length+' 张'+(theater.multiple?' · 已选 '+count:'');
   $('theaterSelect').textContent=theater.multiple?'取消多选':'多选';
@@ -382,7 +393,7 @@ function theaterSyncSelection(){
   for(const id of ['theaterClear','theaterMove','theaterDelete'])$(id).disabled=!count;
   syncBatchDeleteLabel($('theaterDelete'),theater.chosen);
   $('theaterGrid').classList.toggle('selecting',theater.multiple);
-  for(const b of theater.cards){
+  for(const b of cards){
     const pressed=String(theater.chosen.has(b.dataset.viewImage));
     if(b.ariaPressed!==pressed)b.ariaPressed=pressed;
   }
@@ -563,9 +574,11 @@ function renderTheaterGrid(reset=false){
   theater.cards.length=0;
   theaterThumbs.clear();
   if(!ids.size)grid.innerHTML='<p class="empty-small">没有符合条件的图片</p>';
-  else do{appendTheaterCards();}while(theater.cards.length<ids.size&&
-    (theater.cards.length<keep||grid.scrollHeight<=grid.clientHeight));
-  grid.scrollTop=top;theaterSyncSelection();syncTheaterCull();
+  else{
+    appendTheaterCards(Math.max(96,keep));
+    while(theater.cards.length<ids.size&&grid.scrollHeight<=grid.clientHeight)appendTheaterCards();
+  }
+  grid.scrollTop=top;theaterSyncSelection([]);syncTheaterCull();
 }
 // Keep unaffected cards, their decoded thumbnails and the scroll anchor mounted.
 function removeTheaterImages(ids){
@@ -805,10 +818,10 @@ function clearTheaterDrag(){
 function focusTheaterCard(index,reveal){
   if(!theater.visible[index])return;
   const {cards}=theater;
-  cards[theater.cursor]?.removeAttribute('aria-current');
+  if(theater.cursor!==index)cards[theater.cursor]?.removeAttribute('aria-current');
   theater.cursor=index;
-  while(index>=cards.length)appendTheaterCards();
-  cards[index].setAttribute('aria-current','true');
+  if(index>=cards.length)appendTheaterCards(index+96);
+  if(!cards[index].hasAttribute('aria-current'))cards[index].setAttribute('aria-current','true');
   if(reveal){
     cards[index].focus({preventScroll:true});
     cards[index].scrollIntoView({block:'nearest'});
@@ -930,7 +943,7 @@ function bindTheater(){
       if(theater.culling&&!theater.multiple&&e.detail<2)return;
       if(!theater.multiple)return theaterZoom(id);
       if(theater.chosen.has(id))theater.chosen.delete(id);else theater.chosen.add(id);
-      theaterSyncSelection();
+      theaterSyncSelection([b]);
     }
   };
   $('theaterSelect').onclick=()=>{
