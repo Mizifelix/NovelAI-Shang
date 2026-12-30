@@ -4362,12 +4362,15 @@ for (const button of all('[data-out]')) button.onclick = () =>
 const tour = $('walkthrough'), card = $('tourCard'), ring = tour.querySelector('.tour-focus')
 const tourSteps = [
   ['tourCanvas','studio','#preview'],
-  ['tourWrite','write','#instruction,#quick'],
+  ['tourWrite','write','#aiChatMode,#instruction,#quick'],
   ['tourTags','write','#polarity,#modes'],
-  ['tourArtists','palette','#sources,#openQuicktagBtn'],
+  ['tourModel','params','#model,#sizeGroup,#sizes:not([hidden])'],
+  ['tourSteps','params','#advanced .compact-group'],
+  ['tourScale','params','#advanced .param-inputs,#advanced .param-hints'],
+  ['tourArtists','palette','#artistSites,#artistAuto,#openQuicktagBtn'],
   ['tourGallery','gallery','#gallery .filters'],
   ['tourEdit','studio','#tourTools'],
-  ['tourAccount','params','#config .tour-start,#channels']
+  ['tourAccount','params','#config .tour-start,#channels,#relayCheck']
 ]
 let savedView, step, frame, targets
 const tourPrefs = all('[data-tour-auto]')
@@ -4416,6 +4419,7 @@ function leaveStep() {
   }
   if ($('config').open) {
     $('config').close()
+    $('relayPricingShortcut').before($('relayCheck'))
     delete $('config').dataset.tourPreview
   }
 }
@@ -4424,6 +4428,7 @@ function tourStep(index) {
   step = index
   const [key,tab,selector] = tourSteps[step]
   if (key === 'tourWrite' || key === 'tourTags') selectPolarity(key === 'tourWrite' ? 'ai' : 'positive')
+  if (key === 'tourSteps' || key === 'tourScale') $('advanced').open = true
   if (key === 'tourArtists') selectSource(document.querySelector('#sources [data-source=artists]'))
   showPage(tab)
   if (key === 'tourEdit') {
@@ -4432,9 +4437,10 @@ function tourStep(index) {
     $('tourTools').hidden = false
   }
   if (key === 'tourAccount') {
-    // Preview only the routing controls. Do not load the shop or touch credentials.
+    // Show the real routing and update buttons without loading the shop or credentials.
     active('#channels button',document.querySelector('[data-channel="' + channel + '"]'))
     $('config').dataset.tourPreview = ''
+    $('channels').after($('relayCheck'))
     $('config').show()
   }
   targets = all(selector)
@@ -4443,20 +4449,22 @@ function tourStep(index) {
   $('tourCount').textContent = (step + 1) + ' / ' + count
   $('tourProgress').style.transform = 'scaleX(' + ((step + 1) / count) + ')'
   $('tourTitle').textContent = t(key)
-  $('tourTip').textContent = t(key + 'Tip')
+  $('tourGoal').textContent = t(key + 'Goal')
+  $('tourRecommend').textContent = t(key + 'Recommend')
+  $('tourHint').textContent = t(key + 'Tip')
+  card.scrollTop = 0
   $('tourBack').disabled = step === 0
   $('tourNext').textContent = t(step === count - 1 ? 'tourFinish' : 'tourNext')
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
-    const reduce = $('powerSave').checked || matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (key !== 'tourAccount') targets.at(-1).scrollIntoView({block:'nearest',behavior:reduce ? 'instant' : 'smooth'})
+    if (key !== 'tourAccount') targets[0].scrollIntoView({block:'start',behavior:'instant'})
     for (const node of [card,...targets]) tourResize.observe(node)
     frame = requestAnimationFrame(placeTour)
   })
 }
 function startTour() {
   if (task) return notify(t('working'))
-  savedView = {polarity:document.querySelector('#polarity .active').dataset.for,
+  savedView = {polarity:document.querySelector('#polarity .active').dataset.for, advanced:$('advanced').open,
     studio:$('studioPolarity').value, source:document.querySelector('#sources .active')}
   tour.showModal()
   tourStep(0)
@@ -4471,6 +4479,7 @@ function endTour(status) {
   leaveStep()
   tour.close()
   tour.classList.remove('positioned')
+  $('advanced').open = savedView.advanced
   selectSource(savedView.source)
   selectPolarity(savedView.polarity)
   studioMode(savedView.studio)

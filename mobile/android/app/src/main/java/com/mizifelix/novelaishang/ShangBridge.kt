@@ -64,11 +64,20 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.SSLException
 
+internal data class CodexSite(val id: String, val url: String, val label: Int)
+internal val codexSites = listOf(
+    CodexSite("quicktag", "https://novelai.quicktagcloud.com/?c=artist_nai5_personal", R.string.codex_title),
+    CodexSite("tags_gallery", "https://tags.gallery/", R.string.codex_tags_gallery),
+    CodexSite("nai_bot", "https://nai-bot.pages.dev/", R.string.codex_nai_bot),
+    CodexSite("taste_universe", "https://taste-universe.vercel.app/", R.string.codex_taste_universe),
+    CodexSite("prompt_vault", "https://prompt-vault-gallery.pages.dev/", R.string.codex_prompt_vault)
+)
 // Match the complete encoded authority; credentials, suffixes and alternate ports are not origins.
-private val codexHosts = setOf("novelai.quicktagcloud.com", "prompt-vault-gallery.pages.dev")
-internal fun isCodexPage(url: String): Boolean =
-    url.startsWith("https://") && url.none { it == '\\' || it.isWhitespace() || it.isISOControl() } &&
-        Uri.parse(url).encodedAuthority in codexHosts
+private val codexHosts = codexSites.associateBy { Uri.parse(it.url).encodedAuthority }
+internal fun codexSite(url: String): CodexSite? =
+    if (url.startsWith("https://") && url.none { it == '\\' || it.isWhitespace() || it.isISOControl() })
+        codexHosts[Uri.parse(url).encodedAuthority] else null
+internal fun isCodexPage(url: String): Boolean = codexSite(url) != null
 
 private object MobileDns : Dns {
     override fun lookup(hostname: String): List<InetAddress> =

@@ -2,9 +2,12 @@
 .artist-sections{display:flex;flex-wrap:wrap;gap:5px;flex-shrink:0;max-height:150px;overflow:auto}
 .artist-sections button{font-size:11px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--text);box-shadow:var(--shadow-1)}
 .artist-sections button.is-empty:not([aria-pressed=true]){background:var(--panel-2);border-style:dashed}
-.artist-sections [data-artist-toggle-empty]{border-radius:14px;color:var(--gold)}
+.artist-sections :is([data-artist-toggle-empty],#artistFavoriteFilter){border-radius:14px;color:var(--gold)}
 .artist-sections button:is(:hover,:focus-visible){border-color:var(--gold-line)}
 .artist-sections button:is([aria-pressed=true],[aria-expanded=true]){border-color:var(--gold);background:var(--accent-soft);color:var(--gold);font-weight:600}
+.artist-atlas{display:flex}
+#artistQuicktag{border-radius:9px 0 0 9px;padding-inline:4px}
+#artistSitePicker{width:5.6em;padding:0;font-size:11px;color:var(--gold);background:var(--field);border-radius:0 9px 9px 0}
 .artist-search-row{display:flex;gap:6px;flex-shrink:0;align-items:center}
 .artist-search-row input{min-width:0;flex:1}
 .artist-search-row button{white-space:nowrap}
@@ -39,6 +42,9 @@
 .artist-card{display:flex;flex-direction:column;contain:layout paint;min-width:0;border:1px solid var(--line);overflow:hidden}
 .artist-card:hover{border-color:var(--gold-line);box-shadow:0 8px 18px -10px #3c2d1440}
 .artist-card button{border:0;border-radius:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+#artistList [data-artist-favorite]{position:absolute;z-index:1;top:4px;left:4px;width:26px;height:26px;text-align:center;border-radius:50%;background:#211b15de;color:white;font:19px/1 system-ui;
+  &:is([aria-pressed=true],:hover,:focus-visible){color:#ffda78}
+}
 .artist-thumb{display:block;aspect-ratio:4/5;width:100%;background-color:var(--panel-2);background-image:conic-gradient(var(--field) 25%,transparent 0 50%,var(--field) 0 75%,transparent 0);background-size:16px 16px;overflow:hidden}
 .artist-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .artist-thumb span{display:grid;place-items:center;height:100%;font-size:11px;color:var(--muted)}

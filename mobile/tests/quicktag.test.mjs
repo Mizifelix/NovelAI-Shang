@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import test from 'node:test'
 import {setTimeout as sleep} from 'node:timers/promises'
-import {parseImageUrl, resolveQuicktag, sourceKey, SITE_URL} from '../web/quicktag-client.js'
+import {ARTIST_SITES, parseArtistText, parseImageUrl, resolveQuicktag, sourceKey, SITE_URL, webSourceKey} from '../web/quicktag-client.js'
 import {withChrome} from './chrome.mjs'
 
 const host = 'https://assets.quicktagcloud.com'
@@ -21,6 +22,29 @@ const files = {
   ]}
 }
 const card = host + '/cards/artist_nai5_personal/sample.webp?v=2'
+
+test('Five gallery origins, localized labels, desktop-compatible keys and opt-in prompt validation', async () => {
+  assert.deepEqual(ARTIST_SITES.map(({id,url,labels}) => [id,url,...labels]),[
+    ['quicktag','https://novelai.quicktagcloud.com/?c=artist_nai5_personal','法典图鉴','Codex Gallery','法典図鑑'],
+    ['tags_gallery','https://tags.gallery/','TAGs 见本帐','TAGs Gallery','TAGs 見本帳'],
+    ['nai_bot','https://nai-bot.pages.dev/','NAI-Bot 法典','NAI-Bot Codex','NAI-Bot 法典'],
+    ['taste_universe','https://taste-universe.vercel.app/','品味宇宙','Taste Universe','嗜好の宇宙'],
+    ['prompt_vault','https://prompt-vault-gallery.pages.dev/','PromptVault','PromptVault','PromptVault']
+  ])
+  const hash = createHash('sha256').update('artist:ink,sea').digest('hex').slice(0,16)
+  for (const {id} of ARTIST_SITES)
+    assert.equal(await webSourceKey(id,' Artist:INK ，  sea, '),'web:' + id + ':' + hash)
+  assert.deepEqual(parseArtistText('Prompt: 1.2::artist:ink::, sky\nNegative prompt: fog',true),
+    {prompt:'1.2::artist:ink::, sky',negative:'fog'})
+  assert.equal(parseArtistText(JSON.stringify({positive:'artist:blue'}),true).positive,'artist:blue')
+  assert.equal(parseArtistText(card).url,card)
+  await assert.rejects(resolveQuicktag({prompt:'artist:ink',negative:'token: invalid'}),/fields/)
+  await assert.rejects(resolveQuicktag({prompt:'artist:ink',title:'https://example.invalid/'}),/fields/)
+  for (const text of [card,'not a prompt','artist:ink, api_key=invalid','artist:ink, https://example.invalid/',
+    'artist:ink, authorization: invalid',JSON.stringify({prompt:'artist:ink',url:card}),
+    JSON.stringify({prompt:'artist:ink',password:'invalid'}),'artist:' + 'a'.repeat(32000)])
+    assert.throws(() => parseArtistText(text,true))
+})
 
 // Fixed v1 database fixture, independent from the current migration code.
 const legacy = [
@@ -325,3 +349,118 @@ test('QuickTag: browser and native picks, IndexedDB, delayed WebP, failed previe
     assert.deepEqual(errors,[])
   })
 })
+
+async function galleryFlow(sites) {
+  const $ = selector => document.querySelector(selector)
+  const click = selector => $(selector).click()
+  const check = (ok,label) => { if (!ok) throw new Error(label) }
+  const until = async (fn,label) => {
+    for (let i=0;i<150;i++) {
+      if (fn()) return
+      await new Promise(done => setTimeout(done,10))
+    }
+    throw new Error(label)
+  }
+  click('#artistBadge')
+  const pills = () => [...document.querySelectorAll('#artistSites button')]
+  for (const [i,lang] of ['zh-CN','en','ja'].entries()) {
+    click('#language [lang="' + lang + '"]')
+    check(pills().length === 5 && pills().every((button,j) => button.dataset.site === sites[j].id &&
+      button.textContent === sites[j].labels[i] && button.scrollWidth <= button.clientWidth),lang + ' gallery pills')
+    check($('#artistAuto span').textContent === ['⚡ 复制自动收藏','⚡ Auto-save on copy','⚡ コピーで自動保存'][i],
+      lang + ' copy toggle')
+    check($('#artistSites').scrollWidth <= $('#artistSites').clientWidth,lang + ' rail fits')
+  }
+  click('#language [lang="zh-CN"]')
+  const sheet = $('#quicktagSheet')
+  const input = $('#quicktagInput')
+  let opened,reads = 0,clip = 'artist:sea, ink'
+  window.open = (...args) => { opened = args }
+  Object.defineProperty(navigator,'clipboard',{value:{readText:async () => { reads++; return clip }}})
+  for (const pill of pills()) {
+    pill.click()
+    const site = sites.find(site => site.id === pill.dataset.site)
+    check(sheet.open && opened[0] === site.url && opened[1] === '_blank' && opened[2] === 'noopener,noreferrer' &&
+      $('#quicktagTitle').textContent === site.labels[0],'Open isolated gallery ' + site.id)
+    window.dispatchEvent(new Event('focus'))
+    sheet.close()
+  }
+  check(!reads && !$('#codexAutoSave').checked,'No unsolicited clipboard access')
+  click('#codexAutoSave')
+  click('[data-site=tags_gallery]')
+  check($('#quicktagAutoSave').checked,'Copy switch mirrors the shelf')
+  window.dispatchEvent(new Event('focus'))
+  await until(() => $('.artist-origin'),'Preview copy saved')
+  window.dispatchEvent(new Event('focus'))
+  check(reads === 1 && input.value === clip && $('.artist-origin').textContent === '⚡ TAGs 见本帐',
+    'Only the return from the selected gallery imports')
+  sheet.close()
+  click('[data-site=nai_bot]')
+  clip = 'artist:dark, password: invalid'
+  window.dispatchEvent(new Event('focus'))
+  await until(() => $('#toast').textContent.includes('无法解析'),'Reject unrelated clipboard')
+  check(!input.value,'No private data in the paste field')
+  const transfer = new DataTransfer()
+  transfer.setData('text/plain','artist:moon, sky')
+  input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,cancelable:true}))
+  const count = () => document.querySelectorAll('.artist-card').length
+  await until(() => count() === 2,'Explicit browser paste auto-saved')
+  sheet.close()
+  let state
+  window.ShangAndroid = {
+    syncCodexState(json) { state = JSON.parse(json) },
+    openCodexBrowser(url) { opened = url; return true }
+  }
+  for (const pill of pills()) {
+    await pill.onclick()
+    check(opened === sites.find(site => site.id === pill.dataset.site).url,'Native site shortcut')
+    check(state.autoSave && !state.keys.length,'Do not broadcast local prompt fingerprints')
+  }
+  const pick = (site,clipboard,auto=true) => __shangCodexPick(JSON.stringify({site,clipboard,auto,action:'save'}))
+  await pick('unknown','artist:unknown')
+  await pick('quicktag','non-prompt')
+  await pick('taste_universe','artist:sky, token: invalid')
+  __shangCodexAutoSave(false)
+  await pick('taste_universe','artist:quiet')
+  check(count() === 2 && !$('#codexAutoSave').checked,'Reject invalid, private or disabled captures')
+  await pick('prompt_vault','artist:manual',false)
+  check(count() === 3 && $('.artist-origin').textContent === 'PromptVault','Manual capture remains available')
+  __shangCodexAutoSave(true)
+  await Promise.all([pick('taste_universe','artist:river, blue'),pick('taste_universe','Artist:River ， BLUE')])
+  const star = () => $('.artist-card [data-action=favorite]')
+  check(count() === 4 && star().textContent === '★','Concurrent copies deduplicated and starred')
+  await star().onclick()
+  check(star().textContent === '☆','Unstarred')
+  click('[data-filter=favorites]')
+  check(count() === 3 && $('[data-filter=favorites]').textContent === '⭐ 收藏','Favorites only')
+  await pick('taste_universe','artist:river,blue')
+  check(count() === 4 && star().textContent === '★','Re-copy restores a star without a duplicate')
+  await star().onclick()
+}
+
+test('Five galleries: localized controls, browser return and Android copy, deduplication and persistent stars', () =>
+  withChrome(async ({send,url,evalJS,errors}) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:320,height:740,mobile:true,deviceScaleFactor:2})
+    const ready = async () => {
+      for (let i=0;i<150;i++) {
+        await sleep(20)
+        if (await evalJS('document.body?.dataset.ready && !window.ShangAndroid')) return
+        assert.deepEqual(errors,[])
+      }
+      assert.fail('Studio did not load')
+    }
+    await send('Page.navigate',{url})
+    await ready()
+    await evalJS('(' + galleryFlow + ')(' + JSON.stringify(ARTIST_SITES) + ')')
+    await send('Page.reload')
+    await ready()
+    assert.deepEqual(await evalJS(`(() => {
+      document.querySelector('#artistBadge').click()
+      const list = () => [...document.querySelectorAll('.artist-origin')].map(el => el.textContent)
+      const all = list()
+      document.querySelector('[data-filter=favorites]').click()
+      return [document.querySelector('#codexAutoSave').checked, all, list()]
+    })()`),[true,['⚡ 品味宇宙','PromptVault','⚡ NAI-Bot 法典','⚡ TAGs 见本帐'],
+      ['PromptVault','⚡ NAI-Bot 法典','⚡ TAGs 见本帐']])
+    assert.deepEqual(errors,[])
+  }))

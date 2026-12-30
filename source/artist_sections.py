@@ -5,7 +5,7 @@ CATEGORIES = (
     ('v5_artist', 'V5 · 画师'), ('v5_clothing', 'V5 · 服饰'), ('v5_character', 'V5 · 角色'),
     ('v5_scene', 'V5 · 场景'), ('v5_style', 'V5 · 风格'), ('v5_adult', 'V5 · 成人向'),
     ('v5_r18g', 'V5 · R18G'), ('v5_community', 'V5 · 社区图包'), ('v5_other', 'V5 · 其他'),
-    ('legacy', '其他版本'), ('pending', '待分类'),
+    ('v45_artist', 'V4.5 · 画师'), ('legacy', '其他版本'), ('pending', '待分类'),
 )
 CATEGORY_IDS = {key for key, _ in CATEGORIES}
 SECTIONS_KEY = 'artist_style_sections_v1'

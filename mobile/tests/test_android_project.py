@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.165"
+        version = "2.0.166"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200165", "versionName": f'"{version}"',
+            "versionCode": "200166", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -368,10 +368,18 @@ class AndroidProject(unittest.TestCase):
 
     def test_codex_browser(self):
         bridge = read(KOTLIN / "ShangBridge.kt")
-        hosts = re.search(r"private val codexHosts = setOf\(([^)]+)\)", bridge)
-        self.assertIsNotNone(hosts)
-        self.assertEqual(hosts[1], '"novelai.quicktagcloud.com", "prompt-vault-gallery.pages.dev"')
-        for entry in ('url.startsWith("https://")', 'Uri.parse(url).encodedAuthority in codexHosts',
+        sites = re.findall(r'CodexSite\("(\w+)", "([^"]+)", R.string.(\w+)\)', bridge)
+        self.assertEqual(sites, [
+            ("quicktag", "https://novelai.quicktagcloud.com/?c=artist_nai5_personal", "codex_title"),
+            ("tags_gallery", "https://tags.gallery/", "codex_tags_gallery"),
+            ("nai_bot", "https://nai-bot.pages.dev/", "codex_nai_bot"),
+            ("taste_universe", "https://taste-universe.vercel.app/", "codex_taste_universe"),
+            ("prompt_vault", "https://prompt-vault-gallery.pages.dev/", "codex_prompt_vault"),
+        ])
+        for entry in ('url.startsWith("https://")', 'codexHosts[Uri.parse(url).encodedAuthority]',
+                      'codexSites.associateBy { Uri.parse(it.url).encodedAuthority }',
+                      'url.none { it == \'\\\\\' || it.isWhitespace() || it.isISOControl() }',
+                      'isCodexPage(url: String): Boolean = codexSite(url) != null',
                       'if (!isCodexPage(url)) return false', 'showCodex(url, dark)'):
             self.assertIn(entry, bridge)
         activity = read(KOTLIN / "MainActivity.kt")
@@ -410,15 +418,41 @@ class AndroidProject(unittest.TestCase):
         activity = read(KOTLIN / "MainActivity.kt")
         for entry in ('override fun onNewIntent(intent: Intent)', 'uri.scheme == "novelaishang"',
                       'uri.encodedAuthority in setOf("return", "quicktag")', 'override fun onResume()',
-                      'if (!codexReturnPending || !homeReady) return', 'window.__shangCodexReturn()'):
+                      'if (!codexReturnPending || !homeReady) return', 'window.__shangCodexReturn($argument)'):
             self.assertIn(entry, activity)
         self.assertEqual(activity.count('webView.loadUrl(HOME)'), 1)
-        self.assertNotIn('primaryClip', activity)
+        self.assertNotRegex(activity, r'\.primaryClip\b')
+        returning = activity.split('private fun deliverCodexReturn()', 1)[1].split('\n    }', 1)[0]
+        self.assertNotIn('readCodexClipboard', returning)
+        self.assertIn('codexView?.url?.let(::codexSite)?.id', returning)
         self.assertIn('clipboard.primaryClip', read(KOTLIN / "ShangBridge.kt"))
         web = read(MOBILE / "web/artist-store.js")
         self.assertIn("← 返回创作", web)
         self.assertIn('window.__shangCodexReturn', web)
         self.assertLess(web.index('paste.onclick'), web.index('readCodexClipboard()'))
+
+    def test_codex_copy_scope_and_source(self):
+        activity = read(KOTLIN / "MainActivity.kt")
+        for entry in ('codexSites.associateWith', 'browser.loadUrl(site.url)', 'selectSite(site)',
+                      'clipboard::addPrimaryClipChangedListener', 'clipboard::removePrimaryClipChangedListener',
+                      'isChecked = codexState.optBoolean("autoSave")', 'if (autoSave.isChecked) watchCopies(listener)',
+                      'watchCopies(if (enabled) listener else null)', 'window.__shangCodexAutoSave($enabled)',
+                      'ClipboardManager.OnPrimaryClipChangedListener { importClipboard(true) }',
+                      'item(R.string.codex_paste, actions) { importClipboard(false) }',
+                      'if (pick.has("clipboard") && !pick.optBoolean("auto")) return'):
+            self.assertIn(entry, activity)
+        collect = activity.split('fun importClipboard(auto: Boolean)', 1)[1].split('val actions =', 1)[0]
+        self.assertEqual(activity.count('readCodexClipboard()'), 1)
+        for check in ('browser !== codexView', '!browser.hasWindowFocus()', 'codexReturnPending',
+                      'browser.url?.let(::isCodexPage) != true', 'ClipDescription.EXTRA_IS_SENSITIVE'):
+            self.assertLess(collect.index(check), collect.index('bridge.readCodexClipboard()'))
+        self.assertNotIn('browser.evaluateJavascript', collect)
+        delivery = activity.split('private fun deliverPick(', 1)[1].split('private fun closeCodex()', 1)[0]
+        for check in ('val site = browser.url?.let(::codexSite) ?: return', 'copyListener == null',
+                      'text.length !in 1..32000', 'hash == key && now - time < 2500L', 'pick.put("site", site.id)'):
+            self.assertLess(delivery.index(check), delivery.index('JSONObject.quote(pick.toString())'))
+        self.assertNotIn('browser.evaluateJavascript', delivery)
+        self.assertIn('watchCopies(null)', activity.split('private fun closeCodex()', 1)[1])
 
     def test_codex_picker(self):
         self.assertIn('assets.open("codex-picker.js")', read(KOTLIN / "MainActivity.kt"))
@@ -430,9 +464,16 @@ class AndroidProject(unittest.TestCase):
                       'window.ShangCodex.closeBrowser(nonce)'):
             self.assertIn(entry, picker)
         self.assertNotIn('ShangAndroid', picker)
-        for locale in ('values', 'values-zh-rCN', 'values-ja'):
+        self.assertNotIn('readText(', picker)
+        for locale, names in (
+            ('values', ['Codex Gallery', 'TAGs Gallery', 'NAI-Bot Codex', 'Taste Universe', 'PromptVault']),
+            ('values-zh-rCN', ['法典图鉴', 'TAGs 见本帐', 'NAI-Bot 法典', '品味宇宙', 'PromptVault']),
+            ('values-ja', ['法典図鑑', 'TAGs 見本帳', 'NAI-Bot 法典', '嗜好の宇宙', 'PromptVault']),
+        ):
             strings = ET.parse(MAIN / "res" / locale / "strings.xml")
-            for key in ('back', 'title', 'reload', 'external', 'save', 'saving', 'ai', 'toggle'):
+            sites = ('title', 'tags_gallery', 'nai_bot', 'taste_universe', 'prompt_vault')
+            self.assertEqual([strings.findtext(f"string[@name='codex_{key}']") for key in sites], names)
+            for key in ('back', 'title', 'reload', 'external', 'save', 'saving', 'ai', 'toggle', 'auto', 'paste', 'empty'):
                 self.assertTrue(strings.findtext(f"string[@name='codex_{key}']"))
         for label in ('← 返回 App', '法典图鉴', '刷新', '外开', '收藏到画师串', 'AI 填入'):
             self.assertIn(label, read(MAIN / "res/values-zh-rCN/strings.xml"))

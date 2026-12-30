@@ -3,6 +3,13 @@
     <string name="app_name">NovelAI-Shang スタジオ</string>
     <string name="codex_back">← アプリに戻る</string>
     <string name="codex_title">法典図鑑</string>
+    <string name="codex_tags_gallery">TAGs 見本帳</string>
+    <string name="codex_nai_bot">NAI-Bot 法典</string>
+    <string name="codex_taste_universe">嗜好の宇宙</string>
+    <string name="codex_prompt_vault">PromptVault</string>
+    <string name="codex_auto">⚡ コピーで自動登録</string>
+    <string name="codex_paste">★ 貼り付けて保存</string>
+    <string name="codex_empty">画師タグを先にコピーしてください</string>
     <string name="codex_reload">更新</string>
     <string name="codex_external">外部で開く</string>
     <string name="codex_unavailable">ブラウザがありません</string>

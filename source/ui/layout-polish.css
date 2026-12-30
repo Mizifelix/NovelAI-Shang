@@ -693,11 +693,11 @@ body.workspace26.workspace-v2.ui-polish dialog#walkthrough[open]{
   padding:20px 22px 14px;border-radius:20px;background:linear-gradient(135deg,#edba5b12,transparent 48%),var(--tour-paper);
   border:1px solid var(--tour-line);box-shadow:0 24px 70px #180e0442,0 4px 12px #180e0421;text-align:left;
   & .walkthrough-meter{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--tour-accent);font-size:12px;font-weight:600}
-  & strong{font-variant-numeric:tabular-nums}
+  & strong{font-variant-numeric:tabular-nums;color:var(--tour-accent)}
   & .walkthrough-track{height:3px;background:var(--tour-line);margin:10px 0 18px;border-radius:8px;overflow:hidden}
   & #walkthroughProgress{height:100%;transform-origin:left;background:var(--tour-accent)}
   & h2{margin:0;font-size:21px;line-height:1.32;font-weight:680;letter-spacing:-.02em;color:inherit}
-  & p{margin:9px 0 20px;font-size:14px;line-height:1.68;color:var(--tour-ink)}
+  & p{margin:9px 0 20px;font-size:14px;line-height:1.68;color:var(--tour-ink);white-space:pre-line}
   & .walkthrough-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
   & button{min-height:34px;padding:6px 11px;font-size:13px;color:inherit;background:none;border:1px solid var(--tour-line);border-radius:10px;box-shadow:none}
   & button:enabled:hover{color:var(--tour-accent);background:#dba74716}
@@ -707,7 +707,7 @@ body.workspace26.workspace-v2.ui-polish dialog#walkthrough[open]{
   & #walkthroughNever{margin:8px 0 0;font-size:11px;min-height:24px;padding-block:2px}
 }
 
-#walkthrough[data-step="7"] #walkthroughCard{width:min(clamp(300px,29vw,362px),100vw - 24px)}
+#walkthrough[data-step="8"] #walkthroughCard{width:min(clamp(300px,29vw,362px),100vw - 24px)}
 @media(prefers-reduced-motion:no-preference){
   #walkthrough.walkthrough-ready{animation:walkthrough-in .14s ease-out}
   #walkthrough.walkthrough-ready:not([data-step="1"]) :is(#walkthroughCard,#walkthroughProgress){transition:transform .18s cubic-bezier(.2,.75,.3,1)}

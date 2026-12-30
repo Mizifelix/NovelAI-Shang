@@ -5,6 +5,71 @@ import { withChrome } from './chrome.mjs'
 
 const script = readFileSync(new URL('../android/app/src/main/assets/codex-picker.js',import.meta.url),'utf8')
 
+test('Five galleries: pick the tapped card, observe opt-in copies without reading the clipboard', async () => {
+  await withChrome(async ({ send, evalJS, errors }) => {
+    const fixtures = [
+      ['quicktag', '<article data-positive="artist:ink"><img></article>', 'artist:ink'],
+      ['tags_gallery', '<figure><img alt="「mist」 — sample"></figure>', 'artist:mist'],
+      ['nai_bot', '<p><img></p><div><pre>artist:water, sky\nNegative: rain</pre></div>', 'artist:water, sky'],
+      ['taste_universe', '<div class="style-card"><img><i data-artist="sea" data-weight="1.3"></i><span class="artist-name">sun</span></div>',
+        '1.3::artist:sea::, artist:sun'],
+      ['prompt_vault', '<article><img data-src="https://prompt-vault-gallery.pages.dev/images/cloud.png"><code data-copy="artist:cloud"></code></article>',
+        'artist:cloud']
+    ]
+    const tap = async expression => {
+      const [x,y] = await evalJS(`(() => {
+        const rect = ${expression}.getBoundingClientRect()
+        return [rect.x + rect.width/2, rect.y + rect.height/2]
+      })()`)
+      for (const type of ['mousePressed','mouseReleased'])
+        await send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1})
+    }
+    for (const [site,card,prompt] of fixtures) {
+      const page = '<style>img { width:160px; height:130px }</style>' + card +
+        '<article data-positive="artist:other"></article><input type="password">'
+      const url = 'data:text/html;charset=UTF-8,' + encodeURIComponent(page)
+      await send('Page.navigate',{url})
+      // Page.navigate can resolve before the new document has parsed the card.
+      await evalJS(`new Promise(resolve => {
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',() => resolve(),{once:true})
+        else resolve()
+      })`)
+      assert.equal(await evalJS('location.href'),url)
+      await evalJS(`
+        window.picks = []
+        window.writes = []
+        Object.defineProperty(navigator,'clipboard',{value:{
+          writeText:async text => { if (text === 'denied') throw new Error('denied'); writes.push(text) },
+          readText:() => { throw new Error('unexpected clipboard read') }
+        }})
+        window.ShangCodex = {sendPick:json => picks.push(JSON.parse(json))}
+      `)
+      const options = {site,nonce:'offline',origin:'null',state:{keys:[],autoSave:false,save:'★ Save'}}
+      await evalJS(`(${script})(${JSON.stringify(options)})`)
+      await tap('document.querySelector("img")')
+      await tap('document.querySelector("#shangCodexBar").shadowRoot.querySelector("[data-action=save]")')
+      const pick = await evalJS('picks[0]')
+      assert.equal(pick.action,'save',site)
+      assert.equal(pick.prompt,prompt,site)
+      assert.equal(pick.negative,site === 'nai_bot' ? 'rain' : '',site)
+      assert.equal(pick.url,site === 'prompt_vault' ? 'https://prompt-vault-gallery.pages.dev/images/cloud.png' : '',site)
+      await evalJS('navigator.clipboard.writeText("artist:disabled")')
+      await evalJS('__shangCodexSync({keys:[],autoSave:true})')
+      await evalJS('navigator.clipboard.writeText("denied").catch(e => e.message)')
+      await evalJS('document.dispatchEvent(new ClipboardEvent("copy"))')
+      assert.equal(await evalJS('picks.length'),1)
+      const copied = site === 'tags_gallery' ? 'mist' : prompt
+      await evalJS(`navigator.clipboard.writeText(${JSON.stringify(copied)})`)
+      assert.deepEqual(await evalJS('picks[1]'),{action:'save',nonce:'offline',auto:true,clipboard:prompt})
+      await evalJS('document.querySelector("input").focus(); navigator.clipboard.writeText("artist:private")')
+      await evalJS('__shangCodexSync({keys:[],autoSave:false}); document.activeElement.blur(); navigator.clipboard.writeText("artist:off")')
+      assert.equal(await evalJS('picks.length'),2)
+      assert.deepEqual(await evalJS('writes'),['artist:disabled',copied,'artist:private','artist:off'])
+    }
+    assert.deepEqual(errors,[])
+  })
+})
+
 test('QuickTag: persistent return, zoom-safe fold, repeated saves, AI and external return', async () => {
   await withChrome(async ({ send, evalJS, errors, url:home }) => {
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true})

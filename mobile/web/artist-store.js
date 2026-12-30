@@ -3,22 +3,23 @@ import { haptic, paintRange } from './gestures.js'
 import { t as ui } from './i18n.js'
 import { asDataUrl } from './http.js'
 import { getImageBlob, listImages } from './gallery-store.js'
-import { SITE_URL, parseImageUrl, resolveQuicktag, quicktagThumbnail, sourceKey } from './quicktag-client.js'
+import { ARTIST_SITES, SITE_URL, parseArtistText, resolveQuicktag, quicktagThumbnail, sourceKey, webSourceKey } from './quicktag-client.js'
 
 const words = {
-  all:['全部','All','全て'], favorites:['我的收藏','Saved','お気に入り'], artist:['画师','Artist','作家'],
+  all:['全部','All','全て'], favorites:['⭐ 收藏','⭐ Saved','⭐ お気に入り'], artist:['画师','Artist','作家'],
   style:['风格','Style','画風'], scene:['场景','Scene','背景'], outfit:['服饰','Outfit','衣装'],
   search:['搜索画师、画风或词条','Search names or tags','作家・画風・タグを検索'],
-  codex:['法典图鉴','QuickTag','法典図鑑'],
+  codex:ARTIST_SITES[0].labels,
   backToWrite:['← 返回创作','← Create','← 作成に戻る'],
-  website:['打开法典图鉴官网','Open QuickTag','法典図鑑を開く'],
-  pasteCodex:['粘贴刚才复制的法典链接/词条','Paste QuickTag link or entry','法典のリンク・項目を貼り付け'],
+  website:['打开 {site}','Open {site}','{site}を開く'],
+  pasteCodex:['粘贴刚才复制的链接或词条','Paste link or entry','リンク・項目を貼り付け'],
   pasteManually:['无法读取剪贴板，请长按输入框粘贴','Clipboard unavailable. Paste in the field.','入力欄を長押しして貼り付けてください'],
   collected:['已收藏到画师串，可继续浏览','Style saved. Keep browsing!','画風に保存しました。続けて閲覧できます'],
-  paste:['粘贴法典例图链接或复制的词条','Paste an image link or copied entry','例画像の URL または項目を貼り付け'],
+  paste:['粘贴图鉴词条或法典例图链接','Paste a prompt or Codex image link','項目または法典の例画像 URL を貼り付け'],
+  autoSaved:['⚡ 已自动收藏到画师串','⚡ Style auto-saved','⚡ 画風を自動保存しました'],
   collect:['收藏到画师串','Save style','作家タグに保存'],
   attached:['已填入 AI 写词','Attached to AI','AI に追加しました'],
-  reading:['正在读取法典词条…','Reading QuickTag…','項目を読込中…'],
+  reading:['正在读取图鉴词条…','Reading entry…','項目を読込中…'],
   noEntry:['无法解析词条，请核对例图链接或粘贴完整提示词','Check the image link or paste the full prompt','リンクを確認するかプロンプトを貼り付けてください'],
   unverified:['目录不可用，已使用选中的词条文字','Catalog unavailable. Used selected text.','目録が利用できないため、選択したテキストを使用しました'],
   noCover:['已保存提示词，例图不可用','Prompt saved. Preview unavailable.','プロンプトを保存しました。画像は取得できませんでした'],
@@ -31,6 +32,7 @@ const words = {
   remove:['删除','Delete','削除'], confirm:['确认删除','Delete now','削除する'], close:['关闭','Close','閉じる'],
   empty:['没有匹配的画师串','No matching styles','該当する画風はありません'], more:['显示更多','Show more','もっと見る'],
   favorite:['星标收藏','Favorite','お気に入り'], ai:['AI 填入','To AI','AI へ'], draft:['入画稿','Draft','下書き'],
+  unfavorite:['取消星标','Unstar','お気に入りを解除'],
   append:['追加画风词','Append style','画風を追加'], replace:['替换画风词','Replace style','画風を置換'],
   full:['恢复完整画稿（含负面与角色）','Restore draft, negatives & cast','下書き全体を復元（負の指定・キャラ含む）'],
   mix:['混搭','Mix','追加'], mixer:['随机混搭调音台','Style mixer','ランダムミックス'],
@@ -41,6 +43,7 @@ const words = {
 }
 const lang = () => ['zh-CN','en','ja'].indexOf(document.documentElement.lang)
 const t = key => words[key][lang()]
+const siteById = id => ARTIST_SITES.find(site => site.id === id)
 const categories = ['artist','style','scene','outfit']
 const desktopCategories = new Map([['v5_style','style'],['v5_clothing','outfit'],['v5_scene','scene']])
 const fusion = '-3::artist collaboration::, -3::artist collaboration::'
@@ -71,7 +74,7 @@ function artistTags(prompt) {
   return result.join(', ')
 }
 
-const validKey = key => typeof key === 'string' && /^(?:codex|community|external):[\w-]+\/[\w.-]+$/.test(key)
+const imageKey = key => typeof key === 'string' && /^(?:codex|community|external):[\w-]+\/[\w.-]+$/.test(key)
 const sourceKeys = row => row.sourceKey ? [row.sourceKey,...(row.sourceAliases || [])] : []
 const signature = ({name,prompt,negative,characters}) => JSON.stringify([name,prompt,negative,characters])
 
@@ -104,9 +107,15 @@ function importRecords(data) {
     if (cover && !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(cover)) throw new Error()
     const item = {name,category,text,prompt,negative,characters,favorite,cover}
     const key = row.sourceKey ?? row.source_key
-    if (validKey(key)) {
+    const webKey = typeof key === 'string' && /^web:(\w+):[a-f0-9]{16}$/.exec(key)
+    const site = siteById(row.sourceSite ?? row.source_site ?? webKey?.[1])
+    if (site) {
+      item.sourceSite = site.id
+      item.autoCaptured = (row.autoCaptured ?? row.auto_captured) === true
+    }
+    if (imageKey(key) || (site && webKey?.[1] === site.id)) {
       item.sourceKey = key
-      item.sourceAliases = (row.sourceAliases ?? []).filter(validKey)
+      item.sourceAliases = (row.sourceAliases ?? []).filter(imageKey)
     }
     return item
   })
@@ -323,14 +332,15 @@ function createPanel() {
   sheet.innerHTML = `
     <div class="row spread">
       <button id="quicktagBack" class="primary" data-at="backToWrite"></button>
-      <h2 id="quicktagTitle" data-at="codex"></h2>
+      <h2 id="quicktagTitle"></h2>
       <button class="icon" data-at-tip="close"><i data-at-icon="close"></i></button>
     </div>
     <div class="stack">
       <a id="quicktagExternal" href="${SITE_URL}" target="_blank" rel="noopener noreferrer">
-        <i data-at-icon="globe"></i><span data-at="website"></span><i data-at-icon="arrow"></i>
+        <i data-at-icon="globe"></i><span></span><i data-at-icon="arrow"></i>
       </a>
       <button id="quicktagPaste" data-at="pasteCodex"></button>
+      <label class="row spread"><span data-i="codexAutoSave"></span><input id="quicktagAutoSave" type="checkbox" role="switch"></label>
       <label><span data-at="paste"></span><textarea id="quicktagInput" rows="4" spellcheck="false"></textarea></label>
       <div class="cols">
         <button id="quicktagSave" class="primary"><i data-at-icon="bookmark"></i><span data-at="collect"></span></button>
@@ -440,10 +450,14 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       cover.setAttribute('aria-label',t(action) + ' · ' + name.textContent)
       cover.append(name)
       cover.onclick = () => edit(editable)
-      const favorite = button('favorite','star',true)
+      const starred = item.favorite || (recommended && saved.has(signature(item)))
+      const favorite = button(starred ? 'unfavorite' : 'favorite',null,true)
       favorite.dataset.action = 'favorite'
-      favorite.disabled = recommended && saved.has(signature(item))
-      favorite.setAttribute('aria-pressed',favorite.disabled || item.favorite)
+      favorite.disabled = recommended && starred
+      favorite.setAttribute('aria-pressed',starred)
+      const star = document.createElement('span')
+      star.textContent = starred ? '★' : '☆'
+      favorite.append(star)
       favorite.onclick = () => {
         favorite.disabled = true
         return save({...editable, favorite:!item.favorite})
@@ -459,6 +473,12 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
         tools.append(b)
       }
       card.append(cover,favorite,tools)
+      if (item.sourceSite) {
+        const source = document.createElement('small')
+        source.className = 'artist-origin'
+        source.textContent = (item.autoCaptured ? '⚡ ' : '') + siteById(item.sourceSite).labels[lang()]
+        card.append(source)
+      }
       return card
     })
     const empty = !items.length && !cloud.length
@@ -495,9 +515,17 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       el.setAttribute('aria-label',el.title)
     }
     $('artistSearch').placeholder = t('search')
+    $('artistSites').replaceChildren(...ARTIST_SITES.map(site => {
+      const pill = document.createElement('button')
+      pill.dataset.site = site.id
+      pill.textContent = site.labels[lang()]
+      pill.onclick = () => openGallery(site,true)
+      return pill
+    }))
+    labelSite()
     filterBar.replaceChildren()
     for (const key of ['all','favorites',...categories]) {
-      const b = button(key,key === 'favorites' ? 'star' : '')
+      const b = button(key)
       b.dataset.filter = key
       b.onclick = () => selectFilter(key)
       filterBar.append(b)
@@ -672,31 +700,45 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     }
   }
 
+  const autoSave = $('codexAutoSave')
+  function setAutoSave(enabled) {
+    autoSave.checked = $('quicktagAutoSave').checked = enabled
+    localStorage.codexAutoSave = enabled
+  }
+  autoSave.checked = $('quicktagAutoSave').checked = localStorage.codexAutoSave === 'true'
+  autoSave.onchange = $('quicktagAutoSave').onchange = event => setAutoSave(event.target.checked)
+  window.__shangCodexAutoSave = setAutoSave
+
   function syncCodex(done) {
     // Only public gallery keys and UI labels may cross into the remote WebView.
     window.ShangAndroid?.syncCodexState?.(JSON.stringify({
-      keys:items.flatMap(sourceKeys), done,
+      keys:items.filter(item => item.favorite).flatMap(sourceKeys).filter(imageKey), done, autoSave:autoSave.checked,
       save:ui('codexSave'), saved:ui('codexSaved'), draft:ui('codexDraft'),
       badge:ui('codexBadge'), badgeSaved:ui('codexBadgeSaved')
     }))
   }
   const saving = new Map()
-  async function pickQuicktag(input,action) {
+  async function markSaved(item) {
+    if (!item.favorite) await save({...item,favorite:true})
+    return ui('codexSaved')
+  }
+  async function pickQuicktag(input,action,site,auto = false) {
     await ready
     if (action === 'save' && input.url) {
       const key = sourceKey(input.url)
-      if (items.some(row => sourceKeys(row).includes(key))) return ui('codexSaved')
+      const saved = items.find(row => sourceKeys(row).includes(key))
+      if (saved) return markSaved(saved)
     }
-    const pick = await resolveQuicktag(input)
-    const [item] = importRecords({...pick,favorite:true})
+    const pick = await resolveQuicktag(input,auto)
+    const [item] = importRecords({...pick,favorite:true,sourceSite:site.id,autoCaptured:auto})
     if (action === 'draft') {
       apply(item,'full')
       return ui('codexFilled')
     }
-    const key = item.sourceKey || signature(item)
-    const existing = items.find(row => item.sourceKey
-      ? sourceKeys(row).some(value => sourceKeys(item).includes(value))
-      : signature(row) === key)
+    if (action === 'save' && !item.sourceKey) item.sourceKey = await webSourceKey(site.id,item.prompt)
+    const key = item.sourceKey
+    const existing = items.find(row => sourceKeys(row).some(value => sourceKeys(item).includes(value)) ||
+      (!row.sourceKey && !pick.preview && signature(row) === signature(item)))
     if (action === 'ai') {
       if (pick.preview) {
         try {
@@ -708,11 +750,11 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       }
       fill(item,'ai')
     } else {
-      if (existing) return ui('codexSaved')
+      if (existing) return markSaved(existing)
       if (saving.has(key)) return saving.get(key)
       const task = save(item).then(id => {
         if (pick.preview) attachCover(id,pick.preview).catch(() => notify(t('noCover')))
-        return t(pick.unverified ? 'unverified' : 'collected')
+        return t(pick.unverified ? 'unverified' : auto ? 'autoSaved' : 'collected')
       }).finally(() => saving.delete(key))
       saving.set(key,task)
       return task
@@ -721,46 +763,81 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
   }
 
   const paste = $('quicktagPaste')
-  let hidePaste
+  const external = $('quicktagExternal')
+  const input = $('quicktagInput')
+  let hidePaste, lastAuto, currentSite = ARTIST_SITES[0]
+  function labelSite() {
+    const name = currentSite.labels[lang()]
+    $('quicktagTitle').textContent = name
+    external.href = currentSite.url
+    external.querySelector('span').textContent = t('website').replace('{site}',name)
+  }
   function openSheet() {
     clearTimeout(hidePaste)
-    $('quicktagExternal').after(paste)
+    labelSite()
+    external.after(paste)
     paste.hidden = false
     sheet.showModal()
   }
-  function openCodex() {
-    syncCodex()
-    window.ShangAndroid.openCodexBrowser(SITE_URL)
-  }
-  $('openQuicktagBtn').onclick = $('quicktagShortcut').onclick = async () => {
+  async function openGallery(site,launch) {
+    currentSite = site
     if (window.ShangAndroid?.openCodexBrowser) {
       await ready
-      openCodex()
+      syncCodex()
+      window.ShangAndroid.openCodexBrowser(site.url)
+    } else {
+      openSheet()
+      if (launch) external.click()
     }
-    else openSheet()
   }
+  $('openQuicktagBtn').onclick = $('quicktagShortcut').onclick = () => openGallery(ARTIST_SITES[0],false)
   $('quicktagBack').onclick = () => {
     sheet.close()
     document.querySelector('nav [data-page="write"]').click()
   }
-  // In preview the sheet stays open under the external tab. On Android the
-  // bundled WebView cannot navigate off-site; reopen the isolated browser.
-  $('quicktagExternal').onclick = event => {
-    if (window.ShangAndroid?.openCodexBrowser) {
-      event.preventDefault()
-      sheet.close()
-      openCodex()
-    }
+  // The preview can only read a copy after the user returns to the local tab.
+  // Arm a single opt-in read, never a page-wide clipboard watcher.
+  function onGalleryReturn() {
+    if (sheet.open && autoSave.checked && !input.value) readPaste(true)
   }
-  window.__shangCodexReturn = () => {
+  sheet.onclose = () => {
+    if (!sheet.open) window.removeEventListener('focus',onGalleryReturn)
+  }
+  external.onclick = event => {
+    event.preventDefault()
+    if (window.ShangAndroid?.openCodexBrowser) {
+      sheet.close()
+      return openGallery(currentSite,true)
+    }
+    if (lastAuto === input.value) input.value = ''
+    if (autoSave.checked) window.addEventListener('focus',onGalleryReturn,{once:true})
+    window.open(currentSite.url,'_blank','noopener,noreferrer')
+  }
+  window.__shangCodexReturn = site => {
     if (sheet.open) return
+    const origin = siteById(site)
+    if (origin) currentSite = origin
     document.body.append(paste)
     paste.hidden = false
     clearTimeout(hidePaste)
     hidePaste = setTimeout(() => paste.hidden = true, 12000)
   }
-  paste.onclick = async () => {
+  async function acceptPaste(text,site,fromFocus) {
+    try {
+      const entry = parseArtistText(text,fromFocus)
+      input.value = text.trim()
+      if (autoSave.checked && !entry.url) {
+        notify(await pickQuicktag(entry,'save',site,true))
+        lastAuto = text.trim()
+      }
+    } catch {
+      notify(t('noEntry'))
+    }
+  }
+  paste.onclick = () => readPaste(false)
+  async function readPaste(fromFocus) {
     if (!sheet.open) openSheet()
+    const site = currentSite
     let text
     try {
       text = window.ShangAndroid?.readCodexClipboard
@@ -768,31 +845,32 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     } catch {
       return notify(t('pasteManually'))
     }
+    if (!sheet.open || currentSite !== site || (fromFocus && (!autoSave.checked || input.value))) return
     if (!text?.trim()) return notify(t('pasteManually'))
-    text = text.trim()
-    // Validate links locally. Look up the catalog only on an explicit action.
-    try {
-      if (/^\{\s*"/.test(text)) {
-        const entry = JSON.parse(text)
-        if (entry.url) parseImageUrl(entry.url)
-        else if (!(entry.prompt || entry.positive || entry.tags || entry.artist || entry.text)) throw new Error()
-      } else if (/^(?:[a-z][\w+.-]*:)?\/\//i.test(text)) parseImageUrl(text)
-    } catch {
-      return notify(t('noEntry'))
-    }
-    $('quicktagInput').value = text
+    await acceptPaste(text,site,fromFocus)
+  }
+  input.onpaste = event => {
+    if (!autoSave.checked || (input.value && input.selectionEnd - input.selectionStart !== input.value.length)) return
+    event.preventDefault()
+    acceptPaste(event.clipboardData.getData('text/plain'),currentSite,false)
   }
   window.__shangCodexPick = async json => {
-    let message
+    let message,entry
     const pick = JSON.parse(json)
+    if (pick.auto && (!autoSave.checked || pick.action !== 'save' || typeof pick.clipboard !== 'string')) return
     if (pick.action !== 'save') notify(t('reading'))
     try {
       if (!['save','ai','draft'].includes(pick.action)) throw new Error('Invalid QuickTag action')
-      message = await pickQuicktag(pick,pick.action)
+      const site = pick.site === undefined ? currentSite : siteById(pick.site)
+      if (!site) throw new Error('Unknown artist gallery')
+      entry = pick.clipboard === undefined ? pick : parseArtistText(pick.clipboard,pick.auto)
+      message = await pickQuicktag(entry,pick.action,site,pick.auto)
     } catch {
+      // The native clipboard can also report plain site labels, not just tags.
+      if (pick.auto && !entry) return
       message = t('noEntry')
     }
-    if (pick.action === 'save') syncCodex(pick.url || '')
+    if (pick.action === 'save') syncCodex(typeof pick.url === 'string' ? pick.url.split('?')[0] : '')
     if (pick.action === 'save' && window.ShangAndroid?.showCodexToast) window.ShangAndroid.showCodexToast(message)
     else notify(message)
   }
@@ -801,9 +879,9 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
       $('quicktagSave').disabled = $('quicktagAI').disabled = $('quicktagDraft').disabled = true
       notify(t('reading'))
       try {
-        const message = await pickQuicktag($('quicktagInput').value,action)
+        const message = await pickQuicktag(input.value,action,currentSite)
         sheet.close()
-        $('quicktagInput').value = ''
+        input.value = ''
         notify(message)
       } catch {
         notify(t('noEntry'))

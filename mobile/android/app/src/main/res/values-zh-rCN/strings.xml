@@ -3,6 +3,13 @@
     <string name="app_name">NovelAI-Shang 工作台</string>
     <string name="codex_back">← 返回 App</string>
     <string name="codex_title">法典图鉴</string>
+    <string name="codex_tags_gallery">TAGs 见本帐</string>
+    <string name="codex_nai_bot">NAI-Bot 法典</string>
+    <string name="codex_taste_universe">品味宇宙</string>
+    <string name="codex_prompt_vault">PromptVault</string>
+    <string name="codex_auto">⚡ 复制自动收藏</string>
+    <string name="codex_paste">★ 粘贴收藏</string>
+    <string name="codex_empty">请先复制画师串</string>
     <string name="codex_reload">刷新</string>
     <string name="codex_external">外开</string>
     <string name="codex_unavailable">未安装外部浏览器</string>

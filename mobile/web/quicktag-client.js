@@ -3,6 +3,13 @@ import { asDataUrl, request } from './http.js'
 export const SITE_URL = 'https://novelai.quicktagcloud.com/?c=artist_nai5_personal'
 const ASSETS = 'https://assets.quicktagcloud.com'
 const EXTERNAL = 'https://prompt-vault-gallery.pages.dev'
+export const ARTIST_SITES = [
+  {id:'quicktag', url:SITE_URL, labels:['法典图鉴','Codex Gallery','法典図鑑']},
+  {id:'tags_gallery', url:'https://tags.gallery/', labels:['TAGs 见本帐','TAGs Gallery','TAGs 見本帳']},
+  {id:'nai_bot', url:'https://nai-bot.pages.dev/', labels:['NAI-Bot 法典','NAI-Bot Codex','NAI-Bot 法典']},
+  {id:'taste_universe', url:'https://taste-universe.vercel.app/', labels:['品味宇宙','Taste Universe','嗜好の宇宙']},
+  {id:'prompt_vault', url:EXTERNAL + '/', labels:['PromptVault','PromptVault','PromptVault']}
+]
 const COMMUNITY = 'https://novelai.quicktagcloud.com/api/community'
 const STRINGS = 'https://pub-a66b6b5ffa0d44a89eb7dd6fa1070b58.r2.dev/images/strings/'
 const IMAGE_RE = /^https:\/\/assets\.quicktagcloud\.com\/(images|cards|originals)\/([A-Za-z0-9_-]{1,80})\/([A-Za-z0-9_.-]{1,160}\.(?:jpe?g|png|webp))(?:\?[^#\s]*)?$/
@@ -179,13 +186,49 @@ function bundle(entry,image,preview) {
   }
 }
 
-export async function resolveQuicktag(input) {
-  let pick = input
-  if (typeof input === 'string') {
-    const text = input.trim()
-    pick = /^\{\s*"/.test(text) ? JSON.parse(text) :
-      /^(?:[a-z][\w+.-]*:)?\/\//i.test(text) ? {url:text} : {prompt:text}
+// Match desktop gallery keys without retaining copied page URLs or credentials.
+export async function webSourceKey(site,prompt) {
+  const normalized = prompt.trim().toLowerCase().replace(/\s+/g,' ').replace(/ *[,，] */g,',').replace(/^,+/,'').replace(/([^,]),+$/,'$1')
+  if (!normalized) throw new Error('Empty gallery prompt')
+  const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(normalized))
+  const key = Array.from(new Uint8Array(hash,0,8),byte => byte.toString(16).padStart(2,'0')).join('')
+  return 'web:' + site + ':' + key
+}
+
+const privateText = /(?:api[_ -]?(?:key|token)|access[_ -]?token|secret|password|authorization|bearer|token)["']?\s*[:=： ]|\b(?:sk-|pst-|gh[pousr]_)[\w-]{12,}|-----BEGIN [\w ]*PRIVATE KEY/i
+const promptText = /(?:artist\s*[:：]|::|\{[^{}]+\}|[a-z0-9_)'-]\s*[,，]\s*[\d(]*[a-z]|\b(?:masterpiece|illustration|watercolou?r|anime|manga|sketch|painting|art style|lineart)\b|画风|画師)/i
+function checkedEntry(entry,auto) {
+  const {url,...data} = entry
+  const fields = JSON.stringify(data)
+  if (privateText.test(fields) || /(?:\b\w{1,32}:\/\/|\b(?:data|blob|mailto|file):|www\.|[\w.+-]{1,64}@[\w.-]+\.[a-z]+)/i.test(fields))
+    throw new Error('Invalid gallery fields')
+  if (url && !auto) {
+    parseImageUrl(url)
+    return entry
   }
+  // Never trigger a network lookup or save arbitrary clipboard contents on focus.
+  const prompt = entry.tags || entry.prompt || entry.positive || entry.text || entry.artist
+  if (url || typeof prompt !== 'string' || !prompt.trim() || (auto && !promptText.test(prompt)))
+    throw new Error('Expected an artist prompt')
+  return entry
+}
+
+export function parseArtistText(raw,auto = false) {
+  const text = raw.trim()
+  if (!text || text.length > 32000) throw new Error('Invalid gallery text')
+  let entry
+  if (/^\{\s*"/.test(text)) entry = JSON.parse(text)
+  else if (/^(?:[a-z][\w+.-]*:)?\/\//i.test(text)) entry = {url:text}
+  else {
+    const [prompt,negative] = text.replace(/^(?:positive(?: prompt)?|prompt|正面(?:提示词)?|画师串)\s*[:：]\s*/i,'')
+      .split(/\n\s*(?:negative(?: prompt)?|反面|负面(?:提示词)?|ネガティブ)\s*[:：]\s*/i)
+    entry = {prompt:prompt.trim(),negative:negative?.trim()}
+  }
+  return checkedEntry(entry,auto)
+}
+
+export async function resolveQuicktag(input,auto = false) {
+  const pick = typeof input === 'string' ? parseArtistText(input,auto) : checkedEntry(input,auto)
   if (!pick.url) return bundle(pick,{})
   const info = parseImageUrl(pick.url)
   let found

@@ -244,8 +244,9 @@
           <strong id="sizeLabel" data-i="resolution"></strong>
           <small id="pixelInfo" role="status"></small>
         </div>
-        <div id="sizeGroup" role="group" aria-labelledby="sizeLabel" class="seg row"></div>
+        <div id="sizeGroup" role="group" aria-labelledby="sizeLabel" aria-describedby="sizeHint" class="seg row"></div>
         <div id="sizes" role="group" aria-labelledby="sizeLabel" class="row sizes"></div>
+        <small id="sizeHint" data-i="sizeHint"></small>
         <small id="adjustHint" data-i="adjustSize" hidden></small>
         <div class="row dimensions">
           <div><label for="width" data-i="width"></label><div class="row adjust"><button data-dimension="width" data-delta="-64">−64</button><input id="width" type="number" inputmode="numeric" min="64" max="2048" step="64" value="832"><button data-dimension="width" data-delta="64">+64</button></div></div>
@@ -266,21 +267,27 @@
                 <button type="button" data-step="35">35</button>
                 <button type="button" data-step="50">50</button>
               </div>
-              <input id="steps" type="number" inputmode="numeric" min="1" max="50" value="28" required>
+              <input id="steps" type="number" inputmode="numeric" min="1" max="50" value="28" required aria-describedby="stepsHint">
             </div>
+            <small id="stepsHint" data-i="stepsHint"></small>
             <small id="stepsNotice" data-i="paidSteps" hidden></small>
           </div>
           <strong id="samplerLabel" data-i="sampler"></strong>
-          <div id="sampler" role="group" aria-labelledby="samplerLabel" class="choices"></div>
+          <div id="sampler" role="group" aria-labelledby="samplerLabel" aria-describedby="samplerHint" class="choices"></div>
+          <small id="samplerHint" data-i="samplerHint"></small>
           <strong id="scheduleLabel" data-i="noiseSchedule"></strong>
           <div id="noise_schedule" role="group" aria-labelledby="scheduleLabel" class="choices"></div>
           <div class="row param-inputs">
-            <label><span data-i="scaleLabel"></span><input id="scale" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="5"></label>
+            <label><span data-i="scaleLabel"></span><input id="scale" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="5" aria-describedby="scaleHint"></label>
             <div class="seed-field">
               <label for="seed" data-i="seedLabel"></label>
-              <div class="row"><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" data-p="random">
+              <div class="row"><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" data-p="random" aria-describedby="seedHint">
                 <button id="randomSeed" data-i="randomSeed"></button></div>
             </div>
+          </div>
+          <div class="param-hints">
+            <small id="scaleHint" data-i="scaleHint"></small>
+            <small id="seedHint" data-i="seedHint"></small>
           </div>
         </article>
       </details>
@@ -293,6 +300,8 @@
         <button data-source="references"><i data-icon="bookmark"></i><span data-i="refs"></span></button>
       </div>
       <div id="artists">
+        <div id="artistSites" class="rail" data-hscroll></div>
+        <label class="row spread" id="artistAuto"><span data-i="codexAutoSave"></span><input type="checkbox" id="codexAutoSave" role="switch"></label>
         <button id="openQuicktagBtn" class="primary"><i data-icon="library"></i><span data-at="codex"></span></button>
       </div>
       <div id="prompts" hidden></div>
@@ -557,7 +566,14 @@
         <button id="tourSkip" data-i="tourSkip"></button>
       </div>
       <div class="tour-track"><div id="tourProgress"></div></div>
-      <div aria-live="polite" aria-atomic="true"><h2 id="tourTitle"></h2><p id="tourTip"></p></div>
+      <div aria-live="polite" aria-atomic="true">
+        <h2 id="tourTitle"></h2>
+        <div id="tourTip">
+          <p><b data-i="tourGoal"></b><span id="tourGoal"></span></p>
+          <p><b data-i="tourRecommend"></b><span id="tourRecommend"></span></p>
+          <p><b data-i="tourHint"></b><span id="tourHint"></span></p>
+        </div>
+      </div>
       <div class="row">
         <button id="tourBack" data-i="tourBack"></button>
         <button id="tourNext" class="primary" autofocus></button>

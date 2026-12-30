@@ -644,7 +644,7 @@ DeskI18n.add({
   "复制完整": ["Copy all","すべてコピー"],
   "填入完整": ["Insert all","すべて挿入"],
   "右侧图片": ["Right gallery","右の画像欄"],
-  "法典图鉴": ["QuickTag","QuickTag"],
+  "法典图鉴": ["Codex Gallery","法典図鑑"],
   "刷新模型": ["Refresh models","モデル更新"],
   "首图起点": ["Starting image","開始画像"],
   "第 {0} 张": ["Frame {0}","{0} 枚目"],

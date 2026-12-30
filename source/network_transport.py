@@ -218,11 +218,14 @@ class _ThirdHTTPSConnection(http.client.HTTPSConnection):
         raise failure
 
 
-@contextmanager
 def open_third_response(request, timeout):
+    return _public_response(request, timeout, validate_third_url(request.full_url))
+
+
+@contextmanager
+def _public_response(request, timeout, url):
     # Direct HTTPS: no proxy resolution, redirect handler or request replay.
     deadline = time.monotonic() + timeout
-    url = validate_third_url(request.full_url)
     context = _tls_context()
     context.sslsocket_class = _DeadlineSocket
     reading = False
@@ -230,6 +233,8 @@ def open_third_response(request, timeout):
         with closing(_ThirdHTTPSConnection(url.hostname, url.port or 443, timeout=_remaining(deadline),
                                           context=context)) as connection:
             path = urllib.parse.quote(url.path or '/', safe="/%:@!$&'()*+,;=")
+            if url.query:
+                path += '?' + urllib.parse.quote(url.query, safe="/%:@!$&'()*+,;=?")
             connection.request(request.get_method(), path, request.data, dict(request.header_items()))
             reading = True
             with connection.getresponse() as response:
@@ -331,7 +336,15 @@ def read_generation_response(response):
 
 
 @contextmanager
-def open_response(request, timeout, redirect_handler=None):
+def open_response(request, timeout, redirect_handler=None, *, public_only=False):
+    if public_only:
+        # CDN signatures live in the query, not the authority. Keep relay URL
+        # validation strict and pin the complete DNS answer for untrusted images.
+        base, _, query = request.full_url.partition('?')
+        url = validate_third_url(base)._replace(query=query)
+        with _public_response(request, timeout, url) as response:
+            yield response
+        return
     for attempt in range(2):
         opener = _opener(redirect_handler)
         try:

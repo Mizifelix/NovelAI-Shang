@@ -887,5 +887,20 @@ DeskI18n.add({
   "用手机相机扫码，或在浏览器输入地址和 6 位配对码。": ["Scan the QR code with your phone, or open the address in a browser and enter the six-digit pairing code.","スマホで QR コードを読み取るか、ブラウザーでアドレスを開いて 6 桁のペアリングコードを入力します。"],
   "在浏览器菜单选「添加到主屏幕」。独立安装可能需要 HTTPS。": ["Choose “Add to Home Screen” in the browser menu. Installing as a standalone app may require HTTPS.","ブラウザーのメニューで「ホーム画面に追加」を選びます。単独アプリとしてのインストールには HTTPS が必要な場合があります。"],
   "HTTP 传输未加密。配对后可查看、修改图库并使用付费额度。": ["HTTP is not encrypted. Paired devices can view and edit your gallery and spend paid credits. ","HTTP 通信は暗号化されません。ペアリングした端末からギャラリーの閲覧・変更や有料枠の利用ができます。"],
-  "请勿分享二维码或配对码；重置配对码会断开所有设备。": ["Do not share the QR code or pairing code. Resetting the code disconnects all devices.","QR コードやペアリングコードは共有しないでください。コードをリセットすると全端末の接続が切れます。"]
+  "请勿分享二维码或配对码；重置配对码会断开所有设备。": ["Do not share the QR code or pairing code. Resetting the code disconnects all devices.","QR コードやペアリングコードは共有しないでください。コードをリセットすると全端末の接続が切れます。"],
+  "模型决定画图风格和理解能力。V4.5 Full 省心，复杂描述试 V5 Full，留意额度。": ["The model affects style and understanding. Start with V4.5 Full. For complex scenes try V5 Full and check the remaining allowance.","モデルによって画風と理解力が変わります。まずは V4.5 Full、複雑な描写は V5 Full で残り枠を確認。"],
+  "尺寸决定画幅和像素总量。1MP 以内最省点：人物选 832×1216，风景选 1216×832，方图选 1024×1024。": ["Size controls the aspect ratio and pixel count. Stay within 1 MP: 832×1216 portrait, 1216×832 landscape, 1024×1024 square.","サイズで縦横比と画素数を指定します。節約するなら 1 MP 以内。人物は 832×1216、風景は 1216×832、正方形は 1024×1024。"],
+  "步数（Steps）是 AI 反复打磨一张图的次数，不是张数。推荐 23–28 步；超过 28 步会超出 Opus 免费上限。": ["Steps refine a single image, not the image count. Try 23–28. Above 28 exceeds the free Opus limit.","ステップ数は 1 枚を描き込む回数で、画像枚数ではありません。推奨は 23～28。28 を超えると Opus の無料枠外です。"],
+  "引导度（Scale / CFG）决定 AI 有多听提示词的话。推荐 5.0–6.5，太低容易漏词，太高容易发灰或过饱和。": ["Scale (CFG) controls prompt strength. Try 5.0–6.5. Too low may omit details; too high can dull or oversaturate colors.","ガイダンス（Scale / CFG）は指示の強さです。推奨は 5.0～6.5。低すぎると描き漏れ、高すぎると色のくすみや飽和が起こります。"],
+  "随机种子（Seed）是构图的起点。留空或按 ↻ 每次抽新图；填回喜欢的编号，方便只改细节。0 也是固定编号。": ["The seed is a starting point for composition. Leave blank or press ↻ for random results. Reuse a seed for small changes. Zero is fixed too.","シードは構図の起点です。空欄か ↻ でランダム。同じ値で細部を微調整できます。0 も固定値です。"],
+  "采样器（Sampler）像画笔，影响线条和上色质感。新手先用默认 Euler Ancestral。": ["The sampler affects linework and color texture. Start with Euler Ancestral.","サンプラーで線や塗りの質感が変わります。まずは既定の Euler Ancestral を使いましょう。"],
+  "噪声计划（Noise Schedule）决定每一步去掉多少噪点，初次保持默认即可。": ["The noise schedule sets how much noise each step removes. Start with the default.","ノイズスケジュールは各ステップで除去するノイズ量を決めます。最初は既定のままにします。"],
+  "噪声计划（Noise Schedule）决定每一步去掉多少噪点，初次保持默认即可。Native 为原生调度；噪声调度没有关闭选项。": ["The noise schedule sets how much noise each step removes. Start with the default. Native uses the model’s own schedule; it does not turn scheduling off.","ノイズスケジュールは各ステップで除去するノイズ量を決めます。最初は既定のままにします。Native はモデル本来の設定で、オフにはできません。"],
+  "打开法典图鉴：悬停例图按 S 保存、D 分区填入，或开启「⚡ 复制自动收藏」": ["Open Codex Gallery. Hover and press S to save or D to fill fields, or enable “⚡ Favorite on copy”.","法典図鑑を開きます。例画像にカーソルを置き S で保存、D で各欄に入力。または「⚡ コピーで自動保存・お気に入り」をオン。"],
+  "✦ 法典图鉴": ["✦ Codex Gallery","✦ 法典図鑑"],
+  "打开画师图鉴网站": ["Open artist gallery","作家図鑑を開く"],
+  "一键切换 5 大画师图鉴": ["Switch between five artist galleries","5 つの作家図鑑を切り替え"],
+  "5 站": ["5 sites","5 サイト"],
+  "只看已标星的本地画师串": ["Show only starred local mixes","星付きのローカル作家タグのみを表示"],
+  "⭐ 仅看收藏": ["⭐ Favorites only","⭐ お気に入りのみ"]
 });

@@ -2,7 +2,14 @@
     <string name="ota_trust_key">Trust this custom update key? The signer can replace the app interface and access your data. Verify the key independently first.\n\n%1$s</string>
     <string name="app_name">NovelAI-Shang Studio</string>
     <string name="codex_back">← Back to App</string>
-    <string name="codex_title">QuickTag</string>
+    <string name="codex_title">Codex Gallery</string>
+    <string name="codex_tags_gallery">TAGs Gallery</string>
+    <string name="codex_nai_bot">NAI-Bot Codex</string>
+    <string name="codex_taste_universe">Taste Universe</string>
+    <string name="codex_prompt_vault">PromptVault</string>
+    <string name="codex_auto">⚡ Auto-star on copy</string>
+    <string name="codex_paste">★ Paste &amp; save</string>
+    <string name="codex_empty">Copy an artist prompt first</string>
     <string name="codex_reload">Reload</string>
     <string name="codex_external">Browser</string>
     <string name="codex_unavailable">No browser installed</string>

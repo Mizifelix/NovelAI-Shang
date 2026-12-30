@@ -894,7 +894,7 @@ class DesktopTests(Offline):
         self.assertIsNone(run['approval'])
 
     def test_director_budget_preserved_across_channel_change(self):
-        self.assertEqual(app.VERSION, '2.0.165')
+        self.assertEqual(app.VERSION, '2.0.166')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.api.save_director_budget_mode('original')
         self.login()
@@ -2090,7 +2090,11 @@ class UIInvariants(unittest.TestCase):
         self.assertIn('<select id="relayProducts"', html)
         self.assertRegex(html, r'id="relayBaseURL"[^>]+placeholder="留空使用 Shang 云端，或输入 HTTPS 地址"')
         self.assertNotIn('nai.shangworlds.com', html)
-        self.assertEqual(len(parser.ids), 1280)
+        atlas = {'artistSitePicker', 'artistFavoriteFilter', 'artistFavoriteCount', 'noiseSchedule'}
+        self.assertTrue(atlas.issubset(parser.ids))
+        self.assertEqual(len(parser.ids), 1284)
+        prior = set(parser.ids) - atlas
+        self.assertEqual(len(prior), 1280)
         self.assertIn('>恢复默认</button>', html)
         checkout = {'relayResetDefault', 'relayAiPrincipal', 'relayProductSelect', 'relayProductGrid',
                     'relayWaiting', 'relaySuccess', 'relaySuccessTitle', 'relayStartDrawing', 'relayEnableDeepSeek'}
@@ -2100,11 +2104,11 @@ class UIInvariants(unittest.TestCase):
                'relayCopyConfig', 'relayHideConfig', 'relayRedeemRow', 'relayCatalogStatus', 'relayOrderHeading',
                'relayPending', 'relayPendingText', 'relayCancelTopup'}
         self.assertTrue(new.issubset(parser.ids))
-        retained_ids = sorted(set(parser.ids) - new)
+        retained_ids = sorted(prior - new)
         self.assertEqual(len(retained_ids), 1262)
         self.assertEqual(sha('\n'.join(retained_ids).encode()),
                          '44a74aefd2aa95ec233d79c86ad2a56d85a4bed0a2a3cec5cab7b4b4165c3ce7')
-        previous = sorted(set(parser.ids) - new - checkout)
+        previous = sorted(prior - new - checkout)
         self.assertEqual(len(previous), 1253)
         self.assertEqual(sha('\n'.join(previous).encode()),
                          '802f181430755e4759176c76ac3b87846a83867edfe9efea0ae6aaa0f2b0bf85')
@@ -2122,7 +2126,7 @@ class UIInvariants(unittest.TestCase):
         self.assertEqual(sha('\n'.join(baseline).encode()),
                          '1811371237de0ccda5e32c3b593ca15a575855a094765f96f65aca3a7566cf49')
         # Public 2.0.153 (all public IDs plus the eight resolution controls): hash of sorted, LF-separated IDs, not their positions.
-        original = sorted(i for i in parser.ids if not i.startswith('relay'))
+        original = sorted(i for i in prior if not i.startswith('relay'))
         self.assertEqual(len(original), 1195)
         self.assertEqual(sha('\n'.join(original).encode()),
                          '62dc3ae4084e45f479e92109d1885b9c8eacefed18d1ec3345ccfd31f0b84433')

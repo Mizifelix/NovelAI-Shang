@@ -2,6 +2,8 @@ package com.mizifelix.novelaishang
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -14,6 +16,7 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.view.Gravity
@@ -28,7 +31,9 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -58,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bridge: ShangBridge
     private var codexView: WebView? = null
     private var codexState = JSONObject()
+    private val clipboard by lazy { getSystemService(CLIPBOARD_SERVICE) as ClipboardManager }
+    private var copyListener: ClipboardManager.OnPrimaryClipChangedListener? = null
+    private var recentCopy: Pair<Int, Long>? = null
     private var homeReady = false
     private var codexReturnPending = false
     private val pickerScript by lazy { assets.open("codex-picker.js").bufferedReader().use { it.readText() } }
@@ -271,8 +279,16 @@ class MainActivity : AppCompatActivity() {
     private fun deliverCodexReturn() {
         if (!codexReturnPending || !homeReady) return
         codexReturnPending = false
+        val site = codexView?.url?.let(::codexSite)?.id
         closeCodex()
-        webView.evaluateJavascript("window.__shangCodexReturn()", null)
+        val argument = site?.let { JSONObject.quote(it) }.orEmpty()
+        webView.evaluateJavascript("window.__shangCodexReturn($argument)", null)
+    }
+
+    private fun watchCopies(listener: ClipboardManager.OnPrimaryClipChangedListener?) {
+        copyListener?.let(clipboard::removePrimaryClipChangedListener)
+        copyListener = listener
+        listener?.let(clipboard::addPrimaryClipChangedListener)
     }
 
     private fun syncCodex(state: JSONObject) {
@@ -314,7 +330,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(surface)
             gravity = Gravity.CENTER_VERTICAL
         }
-        fun item(label: Int, action: (() -> Unit)? = null) {
+        fun item(label: Int, row: LinearLayout = toolbar, action: (() -> Unit)? = null): TextView {
             val title = action == null
             val back = label == R.string.codex_back
             val cell = TextView(this).apply {
@@ -341,12 +357,13 @@ class MainActivity : AppCompatActivity() {
                 val pad = dp(if (back) 14 else 8)
                 setPadding(pad, 0, pad, 0)
             }
-            toolbar.addView(cell, LinearLayout.LayoutParams(if (title) 0 else -2, dp(44), if (title) 1f else 0f).apply {
+            row.addView(cell, LinearLayout.LayoutParams(if (title) 0 else -2, dp(44), if (title) 1f else 0f).apply {
                 if (back) marginStart = dp(6)
             })
+            return cell
         }
         item(R.string.codex_back) { closeCodex() }
-        item(R.string.codex_title)
+        val title = item(R.string.codex_title)
         item(R.string.codex_reload) { browser.reload() }
         item(R.string.codex_external) {
             val target = browser.url ?: url
@@ -359,6 +376,53 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        val sites = LinearLayout(this)
+        val rail = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(sites)
+        }
+        val chips = codexSites.associateWith { site -> item(site.label, sites) { browser.loadUrl(site.url) } }
+        fun selectSite(site: CodexSite) {
+            title.text = labels.getString(site.label)
+            for ((entry, cell) in chips) {
+                cell.isSelected = entry == site
+                cell.setTextColor(if (cell.isSelected) surface else ink)
+                cell.background = GradientDrawable().apply {
+                    cornerRadius = dp(22).toFloat()
+                    setColor(if (cell.isSelected) ink else Color.TRANSPARENT)
+                }
+                if (cell.isSelected) rail.post { rail.smoothScrollTo(cell.left - (rail.width - cell.width) / 2, 0) }
+            }
+        }
+
+        // Clipboard text goes directly to the local library, never into a web page.
+        fun importClipboard(auto: Boolean) {
+            if (browser !== codexView || !browser.hasWindowFocus() || codexReturnPending ||
+                browser.url?.let(::isCodexPage) != true) return
+            if (auto && clipboard.primaryClipDescription?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) return
+            val text = bridge.readCodexClipboard()?.trim()
+            if (text.isNullOrEmpty() || text.length > 32000) {
+                if (!auto) Toast.makeText(this, labels.getString(R.string.codex_empty), Toast.LENGTH_SHORT).show()
+                return
+            }
+            deliverPick(browser, JSONObject().put("action", "save").put("clipboard", text).put("auto", auto))
+        }
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val listener = ClipboardManager.OnPrimaryClipChangedListener { importClipboard(true) }
+        val autoSave = CheckBox(this).apply {
+            text = labels.getString(R.string.codex_auto)
+            setTextColor(ink)
+            textSize = 13f
+            isChecked = codexState.optBoolean("autoSave")
+            setOnCheckedChangeListener { _, enabled ->
+                watchCopies(if (enabled) listener else null)
+                syncCodex(codexState.put("autoSave", enabled))
+                webView.evaluateJavascript("window.__shangCodexAutoSave($enabled)", null)
+            }
+        }
+        actions.addView(autoSave, LinearLayout.LayoutParams(0, dp(48), 1f))
+        item(R.string.codex_paste, actions) { importClipboard(false) }
 
         // Three-button navigation has no system edge gesture. Leave scrolling,
         // pinching and swipes that start inside the gallery to the page.
@@ -404,7 +468,9 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                if (view === codexView && !isCodexPage(url)) closeCodex()
+                if (view !== codexView) return
+                val site = codexSite(url) ?: return closeCodex()
+                selectSite(site)
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) = installPicker(view, url)
@@ -413,16 +479,23 @@ class MainActivity : AppCompatActivity() {
             private fun installPicker(view: WebView, url: String) {
                 if (view === codexView && view.url == url && isCodexPage(url)) {
                     options.put("origin", "https://" + Uri.parse(url).encodedAuthority)
+                    options.put("site", codexSite(url)?.id)
                     options.put("state", codexState)
                     view.evaluateJavascript("($pickerScript)($options)", null)
                 }
             }
         }
         codexView = browser
+        if (autoSave.isChecked) watchCopies(listener)
         overlay.addView(toolbar, FrameLayout.LayoutParams(-1, dp(48)))
+        overlay.addView(rail, FrameLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(48) })
         overlay.addView(View(this).apply { setBackgroundColor(line) },
-            FrameLayout.LayoutParams(-1, 1).apply { topMargin = dp(48) - 1 })
-        overlay.addView(browser, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(48) })
+            FrameLayout.LayoutParams(-1, 1).apply { topMargin = dp(92) - 1 })
+        overlay.addView(browser, FrameLayout.LayoutParams(-1, -1).apply {
+            topMargin = dp(92)
+            bottomMargin = dp(48)
+        })
+        overlay.addView(actions, FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM))
         webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         root.addView(overlay)
         browser.requestFocus()
@@ -447,19 +520,37 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             if (pick.remove("nonce") != nonce || pick.optString("action") !in setOf("save", "ai", "draft")) return
-            val argument = JSONObject.quote(pick.toString())
-            webView.post {
-                if (browser !== codexView || browser.url?.let(::isCodexPage) != true) return@post
-                browser.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                if (pick.getString("action") != "save") closeCodex()
-                webView.evaluateJavascript("window.__shangCodexPick($argument)", null)
-            }
+            if (pick.has("clipboard") && !pick.optBoolean("auto")) return
+            webView.post { deliverPick(browser, pick) }
         }
+    }
+
+    private fun deliverPick(browser: WebView, pick: JSONObject) {
+        if (browser !== codexView || !browser.hasWindowFocus() || codexReturnPending) return
+        val site = browser.url?.let(::codexSite) ?: return
+        if (pick.optBoolean("auto")) {
+            if (copyListener == null || pick.optString("action") != "save") return
+            // The same copy can arrive as a DOM event and a native clipboard change.
+            val text = pick.optString("clipboard").trim()
+            if (text.length !in 1..32000) return
+            val key = 31 * site.id.hashCode() + text.hashCode()
+            val now = SystemClock.elapsedRealtime()
+            recentCopy?.let { (hash, time) -> if (hash == key && now - time < 2500L) return }
+            recentCopy = key to now
+        } else {
+            browser.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        pick.put("site", site.id)
+        val argument = JSONObject.quote(pick.toString())
+        if (pick.getString("action") != "save") closeCodex()
+        webView.evaluateJavascript("window.__shangCodexPick($argument)", null)
     }
 
     private fun closeCodex() {
         val browser = codexView ?: return
         codexView = null
+        watchCopies(null)
+        recentCopy = null
         browser.removeJavascriptInterface("ShangCodex")
         browser.stopLoading()
         val overlay = browser.parent as FrameLayout

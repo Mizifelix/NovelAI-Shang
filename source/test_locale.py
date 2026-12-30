@@ -257,3 +257,35 @@ class LocaleTests(unittest.TestCase):
                 for name in re.findall(r'Studio|Starter|SERVER_ERROR|HTTP|\d+', source):
                     self.assertIn(name, en)
                     self.assertIn(name, ja)
+
+    def test_atlas_parameter_route_and_all_walkthrough_rows(self):
+        from quicktag import ARTIST_SITES
+
+        for site in ARTIST_SITES:
+            for i, key in enumerate(('name', 'description')):
+                if site[key] != 'PromptVault':
+                    self.assertEqual(self.messages[site[key]], [site['en'][i], site['ja'][i]])
+        guide = (UI / 'app-guide.js').read_text('utf-8')
+        result = subprocess.run(['node', '-'], input=guide + '\nconsole.log(JSON.stringify(walkthroughSteps));',
+                                capture_output=True, encoding='utf-8', check=True)
+        walkthrough = json.loads(result.stdout)
+        self.assertEqual(len(walkthrough), 13)
+        labels = ['⭐ 仅看收藏', '5 站', '标星收藏', '取消收藏', '✦ 法典图鉴', '只看已标星的本地画师串']
+        for title, *rows in walkthrough:
+            self.assertEqual(len(rows), 3)
+            labels.append(title)
+            for label, text in rows:
+                self.assertTrue(label and text)
+                labels.extend([label, text])
+        route = guide.split('    params:[', 1)[1].split(']]],', 1)[0]
+        labels.extend(re.findall(r"'([^'\n]+)'", route))
+        page = (UI / 'index.html').read_text('utf-8')
+        for control in ('model', 'size', 'steps', 'scale', 'seed', 'sampler', 'noise_schedule', 'noiseSchedule',
+                        'artistSitePicker', 'artistQuicktag'):
+            labels.append(re.search(fr'id="{control}"[^>]*title="([^"]+)"', page)[1])
+        for label in labels:
+            if re.search('[一-鿿]', label):
+                with self.subTest(label=label):
+                    en, ja = self.messages[label]
+                    self.assertNotRegex(en, '[一-鿿]')
+                    self.assertRegex(ja, '[ぁ-んァ-ヿ一-鿿]')

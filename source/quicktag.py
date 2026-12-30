@@ -1,7 +1,8 @@
-"""法典图鉴（novelai.quicktagcloud.com）对接：按例图地址查出画师串并下载例图。
+"""五站画师图鉴：按例图目录或当前卡片的公开字段保存画师串。
 
 只读取站点公开发布的数据与图片；数据按发布版本缓存在 data/quicktag-cache。
 """
+import hashlib
 import json
 import re
 import threading
@@ -14,12 +15,34 @@ from prompt_bundle import artist_tags, prompt_bundle
 from network_transport import open_response
 from artist_sections import classify_entry, V5_CODEXES
 
-SITE_TITLES = {'zh-CN': '法典图鉴 · 画师串', 'en': 'QuickTag · Artist mixes', 'ja': 'QuickTag · 作家タグ'}
+SITE_TITLES = {'zh-CN': '法典图鉴 · 画师串', 'en': 'Codex Gallery · Artist mixes', 'ja': '法典図鑑 · 作家タグ'}
 SITE_URL = 'https://novelai.quicktagcloud.com/?c=artist_nai5_personal'
 ASSET_BASE = 'https://assets.quicktagcloud.com'
 IMAGE_RE = re.compile(r'^https://assets\.quicktagcloud\.com/(?P<kind>images|cards|originals)/(?P<codex>[A-Za-z0-9_-]{1,80})/(?P<filename>[A-Za-z0-9_.-]{1,160}\.(?:jpe?g|png|webp))(?:\?[^#\s]*)?$')
 COMMUNITY_RE = re.compile(r'^https://(?:(?:novelai-strings\.quicktagcloud\.com/community/(?:img|protected-img)|novelai\.quicktagcloud\.com/r2/community/(?:img|protected-img))/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp)|pub-a66b6b5ffa0d44a89eb7dd6fa1070b58\.r2\.dev/images/strings/[A-Za-z0-9_.-]+\.(?:jpe?g|png|webp))(?:\?[^#\s]*)?$')
 EXTERNAL_BASE = 'https://prompt-vault-gallery.pages.dev'
+ARTIST_SITES = [
+    dict(id='quicktag', name='法典图鉴', url=SITE_URL,
+         description='V5 / V4.5 元素法典与画师串 · 精准目录',
+         en=('Codex Gallery', 'V5 / V4.5 tags and artist mixes with exact catalog matches'),
+         ja=('法典図鑑', 'V5 / V4.5 のタグと作家タグをカタログで照合')),
+    dict(id='tags_gallery', name='TAGs 见本帐', url='https://tags.gallery/',
+         description='日本站 · 16,000+ NovelAI V4.5 / V5 画师与角色一图对照',
+         en=('TAGs Gallery', 'Compare 16,000+ NovelAI V4.5 / V5 artist and character tags'),
+         ja=('TAGs 見本帳', 'NovelAI V4.5 / V5 の作家・キャラタグ 16,000 件以上を比較')),
+    dict(id='nai_bot', name='NAI-Bot 法典', url='https://nai-bot.pages.dev/',
+         description='开源 300 / 500 画风法典与融合画师串指南',
+         en=('NAI-Bot Codex', 'Open style collections and a guide to mixing artists'),
+         ja=('NAI-Bot 法典', '画風見本 300 / 500 選と作家タグの組み合わせガイド')),
+    dict(id='taste_universe', name='品味宇宙', url='https://taste-universe.vercel.app/',
+         description='画师标签与双画师权重搭配可视化档案馆',
+         en=('Taste Universe', 'Explore artist tags and weighted pairs'),
+         ja=('嗜好の宇宙', '作家タグと二人の作家の重みづけを比較')),
+    dict(id='prompt_vault', name='PromptVault', url=EXTERNAL_BASE + '/',
+         description='开源高画质画风图鉴 · 精准目录',
+         en=('PromptVault', 'Open style gallery with exact catalog matches'),
+         ja=('PromptVault', '高画質の画風見本をカタログで照合')),
+]
 EXTERNAL_RE = re.compile(r'^https://prompt-vault-gallery\.pages\.dev/images/[A-Za-z0-9_-]{1,160}\.(?:jpe?g|png|webp)(?:\?[^#\s]*)?$')
 # These image directories now contain entries split across the published catalogs.
 MOVED_ASSET_CATALOGS = {
@@ -45,6 +68,79 @@ _V45 = re.compile(r'(?:novelai|nai|version|v)[\s_-]*(?:diffusion[\s_-]*)?4[._\s-
 
 def is_v45(*values):
     return any(_V45.search(str(value)) for value in values if value)
+
+
+def artist_site(site_id):
+    for site in ARTIST_SITES:
+        if site['id'] == site_id:
+            return site
+    raise ValueError('不支持的画师图鉴站点')
+
+
+def page_site(url):
+    if isinstance(url, str) and not re.search(r'[\s\\\x00-\x1f\x7f]', url):
+        page = urlsplit(url)
+        if page.scheme == 'https':
+            for site in ARTIST_SITES:
+                host = urlsplit(site['url']).hostname
+                if page.netloc.lower() in (host, host + ':443'):
+                    return site['id']
+    raise ValueError('页面不属于允许的画师图鉴站点')
+
+
+def web_entry(payload):
+    """Build an entry from public text fields only; never trust a caller-supplied ID or local path."""
+    if not isinstance(payload, dict):
+        raise ValueError('图鉴词条格式无效')
+    site = artist_site(payload.get('site_id'))
+    page = payload.get('page_url')
+    if page_site(page) != site['id']:
+        raise ValueError('图鉴站点与页面地址不匹配')
+    for key in ('only_artist', 'favorite', 'auto_captured'):
+        if key in payload and type(payload[key]) is not bool:
+            raise ValueError(key + ' 必须是布尔值')
+    positive = payload.get('positive')
+    if not isinstance(positive, str) or not positive.strip() or re.fullmatch(r'\w+://\S+', positive.strip()):
+        raise ValueError('没有可用的画师标签或提示词')
+    title = payload.get('title', '')
+    if not isinstance(title, str):
+        raise ValueError('图鉴标题须为文本')
+    bundle = prompt_bundle(dict(positive=positive.strip(), negative=payload.get('negative', ''), characters=[]))
+    normalized = re.sub(r'\s*[,，]\s*', ',', ' '.join(positive.casefold().split())).strip(',')
+    if not normalized:
+        raise ValueError('提示词不能为空')
+    key = 'web:' + site['id'] + ':' + hashlib.sha256(normalized.encode()).hexdigest()[:16]
+    image_url = payload.get('image_url')
+    if image_url is not None and not isinstance(image_url, str):
+        raise ValueError('例图地址须为文本')
+    # A model-specific gallery path takes precedence over a title advertising both versions.
+    version = re.search(r'(?:v|nai)[ _-]*(4[._ -]*5|5)(?!\d)', page, re.I)
+    v45 = version[1] != '5' if version else (
+        is_v45(page, title) or bool(re.search(r'(?:v|nai)[ _-]*4[._ -]*5(?!\d)', positive, re.I)))
+    return {**bundle, 'title': (title.strip() or bundle['positive'])[:80], 'source_site': site['id'],
+            'category': 'v45_artist' if v45 else 'v5_artist', 'source_key': key,
+            'source_restricted': site['id'] == 'prompt_vault' or '/protected-img/' in (image_url or '')
+                                 or 'r18' in page.lower(),
+            'only_artist': payload.get('only_artist', False), 'favorite': payload.get('favorite', True),
+            'auto_captured': payload.get('auto_captured', False), 'image_url': image_url}
+
+
+def web_example(url):
+    """Return clean JPEG pixels or a non-fatal notice, never the response body or signed URL."""
+    from PIL.Image import DecompressionBombError
+    if not url:
+        return None, ''
+    try:
+        if len(url) > 8192 or re.search(r'[\s\\\x00-\x1f\x7f]', url) or urlsplit(url).scheme != 'https':
+            raise ValueError('仅允许公网 HTTPS 例图')
+        request = urllib.request.Request(url, headers={'User-Agent': 'NovelAI-Shang/2', 'Accept': 'image/*'})
+        with open_response(request, 15, public_only=True) as response:
+            data = response.read(MAX_IMAGE + 1)
+        if len(data) > MAX_IMAGE:
+            return None, '例图超过 40 MB，已保留提示词。'
+        return ai_example_copy(data, formats=('PNG', 'JPEG', 'WEBP', 'GIF')), ''
+    except (OSError, RuntimeError, ValueError, SyntaxError, DecompressionBombError) as error:
+        return None, f'例图地址不安全、下载失败或格式不支持（{type(error).__name__}），已保留提示词。'
 
 
 def fit_study_thumbnail(sample, budget):
@@ -108,12 +204,12 @@ def _image_positive(entry, image):
     return '' if value is None else str(value)
 
 
-def ai_example_copy(data):
+def ai_example_copy(data, *, formats=None):
     """Decode a site download once, then encode only oriented pixels, never the original metadata."""
     import io
     from PIL import Image, ImageOps
     from ai_attachments import MAX_BYTES
-    with Image.open(io.BytesIO(data)) as source:
+    with Image.open(io.BytesIO(data), formats=formats) as source:
         if source.width * source.height > 40_000_000:
             raise ValueError('法典例图超过 4000 万像素')
         source.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
@@ -499,6 +595,7 @@ const categories={
   'V5 · 服饰':['V5 · Clothing','V5 · 衣装'],'V5 · 角色':['V5 · Characters','V5 · キャラ'],
   'V5 · 场景':['V5 · Scenes','V5 · シーン'],'V5 · 风格':['V5 · Style','V5 · 画風'],
   'V5 · 成人向':['V5 · Mature','V5 · 成人向け'],'V5 · 社区图包':['V5 · Community','V5 · コミュニティ'],
+  'V4.5 · 画师':['V4.5 · Artists','V4.5 · 作家'],
   'V5 · 其他':['V5 · Other','V5 · その他'],'其他版本':['Other versions','その他の版'],'待分类':['Pending','未整理']
 };
 const category=name=>Object.hasOwn(categories,name)?tr(name,...categories[name]):name;
@@ -507,10 +604,29 @@ const notice=text=>{
     return tr(text,'The sample download timed out. The full prompt was saved.','例画像のダウンロードがタイムアウトしました。プロンプト全文は保存済みです。');
   if(text==='例图下载超时，完整提示词已保留。')
     return tr(text,'The sample download timed out. The full prompt was kept.','例画像のダウンロードがタイムアウトしました。プロンプト全文は保持されています。');
+  if(text.startsWith('例图超过 40 MB'))
+    return tr(text,'Sample exceeds 40 MB. Prompt kept.','例画像は 40 MB を超えています。プロンプトは保持されました。');
+  if(text.startsWith('例图地址不安全'))
+    return tr(text,'Unsafe URL, download failure or unsupported sample. Prompt kept.','安全でない URL、取得失敗、または非対応の形式です。プロンプトは保持されました。');
+  if(text.startsWith('例图需要网站访问权限')||text.startsWith('例图暂不可用'))
+    return tr(text,'Sample unavailable or restricted. Full prompt kept.','例画像は利用できないかアクセス制限があります。プロンプト全文は保持されました。');
   return text;
 };
 const RE=/^https:\/\/(?:assets\.quicktagcloud\.com\/(?:images|cards|originals)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+|(?:novelai-strings\.quicktagcloud\.com\/community\/(?:img|protected-img)|novelai\.quicktagcloud\.com\/r2\/community\/(?:img|protected-img))\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+|prompt-vault-gallery\.pages\.dev\/images\/[A-Za-z0-9_-]+|pub-a66b6b5ffa0d44a89eb7dd6fa1070b58\.r2\.dev\/images\/strings\/[A-Za-z0-9_.-]+)\.(?:jpe?g|png|webp)(?:\?|$)/;
 const css=document.createElement('style');css.textContent=`
+#naiDeskSiteBar,#naiDeskOffer{display:flex;align-items:center;gap:4px;padding:5px;box-sizing:border-box;z-index:2147483647;width:max-content;max-width:100%;white-space:nowrap;color:#fff7eb;background:#29251ff5;box-shadow:0 4px 16px #0003;font:600 12px/1.4 system-ui,'Microsoft YaHei UI',sans-serif}
+#naiDeskSiteBar{position:sticky;top:0;margin:0 auto;border-radius:0 0 13px 13px}
+#naiDeskSiteBar nav{all:unset;display:flex;gap:3px;overflow-x:auto;scrollbar-width:thin}
+#naiDeskSiteBar label{display:flex;align-items:center;gap:4px;padding:0 7px;font:inherit;color:#ffe9b7;cursor:pointer}
+#naiDeskSiteBar input{appearance:auto;margin:0;width:14px;height:14px;accent-color:#ff9b66;cursor:pointer}
+#naiDeskSiteBar button,#naiDeskOffer button{border:0;border-radius:14px;background:#ffffff13;color:inherit;font:inherit;cursor:pointer;padding:5px 9px}
+#naiDeskSiteBar button[aria-current=page]{background:#ffd59d;color:#38220d}
+#naiDeskSiteBar button:hover,#naiDeskOffer button:hover{background:#b34722;color:white}
+#naiDeskSiteBar.folded{margin-right:8px}
+#naiDeskSiteBar.folded :is(nav,label){display:none}
+#naiDeskOffer{position:fixed;bottom:18px;right:18px;border-radius:16px}
+#naiDeskOffer[hidden]{display:none}
+#naiDeskToast.corner{left:auto;right:18px;bottom:18px;transform:none}
 #naiDeskBar{position:fixed;z-index:2147483646;display:none;gap:4px;pointer-events:none;max-width:calc(100vw - 12px);flex-wrap:wrap}
 #naiDeskBar button{pointer-events:auto;display:inline-flex;align-items:center;gap:4px;padding:5px 8px;border:0;border-radius:9px;background:#2c2822;color:#fbf6ec;font:600 11.5px/1.25 system-ui,'Microsoft YaHei UI',sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.25);cursor:pointer;transition:background .15s,transform .1s;white-space:nowrap}
 #naiDeskBar #naiDeskCollapse{justify-content:center;width:26px;padding:5px;color:#f7d395}
@@ -538,7 +654,7 @@ let current=null,saved=new Set(),timer=0,busy='',identifyTimer=0;
 const sourceKeys=new Map();
 const imageUrl=()=>current&&(current.currentSrc||current.src);
 const api=()=>window.pywebview&&window.pywebview.api;
-const show=(text,error)=>{toast.textContent=text;toast.className=error?'error':'';toast.style.display='block';clearTimeout(timer);timer=setTimeout(()=>toast.style.display='none',error?5000:2600);};
+const show=(text,error,corner=false)=>{toast.textContent=text;toast.className=(error?'error ':'')+(corner?'corner':'');toast.style.display='block';clearTimeout(timer);timer=setTimeout(()=>toast.style.display='none',error?5000:2600);};
 const place=()=>{
   if(!current||!current.isConnected){bar.style.display='none';return;}
   const r=current.getBoundingClientRect();
@@ -577,8 +693,8 @@ window.__naiDeskArtist=code=>{
     'Add scene and character prompts, negatives and any available sample to an AI reference card without sending',
     '画面と全キャラクターの正負プロンプト、利用可能な例画像を AI 参照カードに追加します。自動送信しません');
   labelCollapse();label();
+  if(labelSites)labelSites();
 };
-window.__naiDeskArtist(language);
 const call=async request=>{
   let timeout;
   try{
@@ -589,8 +705,235 @@ const call=async request=>{
     return await Promise.race([request,deadline]);
   }finally{clearTimeout(timeout);}
 };
+let site,labelSites,webGallery=false,loadingSites=false;
+const auto=document.createElement('input');auto.type='checkbox';auto.id='naiDeskAutoCollect';
+const siteBar=document.createElement('div');siteBar.id='naiDeskSiteBar';
+const button=(text,action)=>{
+  const el=document.createElement('button');el.type='button';el.textContent=text;
+  el.onclick=e=>{e.preventDefault();e.stopPropagation();action();};return el;
+};
+const setupSites=async()=>{
+  const a=api();
+  if(site||loadingSites||!a?.sites)return;
+  loadingSites=true;
+  try{
+    const sites=await call(a.sites());
+    site=sites.find(s=>new URL(s.url).origin===location.origin);
+    if(!site)return;
+    webGallery=!['quicktag','prompt_vault'].includes(site.id);
+    const nav=document.createElement('nav');
+    for(const item of sites){
+      const pill=button('',()=>call(a.navigate(item.id)).catch(e=>show(e.message,true)));
+      pill.dataset.site=item.id;
+      if(item.id===site.id)pill.setAttribute('aria-current','page');
+      nav.append(pill);
+    }
+    const toggle=document.createElement('label');toggle.append(auto,document.createElement('span'));
+    auto.checked=await call(a.auto_collect());
+    auto.onchange=async()=>{
+      auto.disabled=true;
+      try{await call(a.auto_collect(auto.checked));}
+      catch(e){auto.checked=!auto.checked;show(e.message,true);}
+      finally{auto.disabled=false;}
+    };
+    const fold=button('▴',()=>{
+      siteBar.classList.toggle('folded');
+      labelSites();
+    });
+    siteBar.append(nav,toggle,fold);
+    labelSites=()=>{
+      nav.setAttribute('aria-label',tr('画师图鉴','Artist galleries','作家図鑑'));
+      sites.forEach((item,i)=>{
+        const [name,description]=language==='zh-CN'?[item.name,item.description]:item[language];
+        nav.children[i].textContent=name;
+        nav.children[i].title=description;
+      });
+      toggle.lastChild.textContent=tr('⚡ 复制自动收藏','⚡ Favorite on copy','⚡ コピーで自動保存・お気に入り');
+      const collapsed=siteBar.classList.contains('folded');
+      fold.textContent=collapsed?tr('✦ 图鉴 ▾','✦ Galleries ▾','✦ 図鑑 ▾'):'▴';
+      fold.setAttribute('aria-expanded',String(!collapsed));
+      fold.title=tr('折叠或展开图鉴栏','Toggle gallery bar','図鑑バーを開閉');
+    };
+    labelSites();
+    document.body.before(siteBar);
+    watchCopies();
+  }catch(e){show(tr('图鉴栏加载失败：','Could not load galleries: ','図鑑バーの読み込みに失敗しました：')+e.message,true);}
+  finally{loadingSites=false;}
+};
+
+// Look only around the active card, not the page-wide list of examples.
+const heading='h1,h2,h3,h4,h5,h6,[role=heading],.title,.card-title,figcaption';
+const card='dialog,[role=dialog],.modal,article,li,tr,.card,.gallery-item,[class$="-card"],[class*="-card "]';
+const negative='.negative,[class*="negative-prompt" i],.uc';
+const prompts='[data-positive],[data-prompt],[data-clipboard-text],[data-copy],code,pre,textarea[readonly],.tags,[class*="prompt" i]';
+const privateField='input[type=password],input[type=email],[autocomplete="one-time-code"],[name*="token" i],[name*="password" i],[name*="api_key" i]';
+const privateData=/(?:api[_ -]?(?:key|token)|access[_ -]?token|secret|password|authorization|bearer)["']?\s*[:=： ]|\b(?:sk-|pst-|gh[pousr]_|github_pat_|AIza)[\w-]{12,}|-----BEGIN [\w ]*PRIVATE KEY/i;
+const validText=t=>t.length>=6&&t.length<=32000&&!/^(?:\w+:\/\/|www\.|data:|blob:|mailto:|file:)\S+$/i.test(t)&&!privateData.test(t);
+const isPrompt=t=>validText(t)&&/(?:artist\s*[:：]|::|\{[^{}]+\}|[a-z0-9_)'-]\s*[,，]\s*[\d(]*[a-z]|\b(?:masterpiece|best quality|illustration|lineart|watercolou?r|anime|manga|sketch|painting|art style|realistic|shading|painterly|pixel art)\b|画风|画師)/i.test(t);
+const nearby=start=>{
+  let box=start;
+  for(let el=start;el&&el!==document.body&&el!==document.documentElement;el=el.parentElement){
+    if(el.children.length>40||el.matches('.sl-markdown-content,main,.gallery'))break;
+    if(el!==start&&!el.matches(card)&&el.querySelectorAll('img').length>1)break;
+    box=el;
+    if(el.matches(card))break;
+  }
+  return box;
+};
+const readPrompt=box=>{
+  for(const el of [box,...box.querySelectorAll(prompts)]){
+    if(el.closest(negative+','+privateField))continue;
+    const d=el.dataset;
+    const value=d.positive||d.prompt||d.clipboardText||d.copy||(
+      el.matches(prompts)&&!el.querySelector(negative)?el.value||el.innerText||'':'');
+    const text=value.trim().replace(/^(?:positive(?: prompt)?|prompt|正面(?:提示词)?|画师串)\s*[:：]\s*/i,'');
+    if(isPrompt(text))return text;
+  }
+  const line=!box.querySelector(negative)&&box.innerText?.split('\n').map(s=>s.trim()).find(isPrompt);
+  return line||'';
+};
+const fields=(start,copied='')=>{
+  const box=nearby(start);
+  let img=start.matches('img')?start:box.querySelector('img');
+  const alt=img?.alt.trim()||'';
+  let title=box.dataset.title||box.querySelector(heading)?.innerText.trim()||alt;
+  let positive=copied||readPrompt(box);
+  // Starlight places the image, heading and prompt in adjacent Markdown blocks.
+  if(site.id==='nai_bot'){
+    for(const direction of ['previousElementSibling','nextElementSibling']){
+      let el=box;
+      for(let i=0;i<4&&(el=el[direction]);i++){
+        const h=el.matches(heading)?el:el.querySelector(heading);
+        if(h){if(direction==='previousElementSibling')title=h.innerText.trim();break;}
+        const preview=el.matches('img')?el:el.querySelector('img');
+        if(preview){if(!img)img=preview;break;}
+        if(!positive)positive=readPrompt(el);
+      }
+    }
+  }
+  const artists=[...box.querySelectorAll('[data-artist],.artist-name')];
+  if(!positive&&site.id==='taste_universe'&&artists.length){
+    positive=artists.map(el=>{
+      const artist='artist:'+(el.dataset.artist||el.innerText.trim()).replace(/^artist:\s*/i,'');
+      const weight=el.dataset.weight||el.parentElement.querySelector('input[type=range],input[type=number]')?.value;
+      return weight&&Number(weight)!==1?weight+'::'+artist+'::':artist;
+    }).join(', ');
+  }
+  if(site.id==='tags_gallery'||site.id==='taste_universe'||artists.length){
+    const tag=artists[0]||box.querySelector('[data-tag],.tag-name');
+    const name=box.dataset.artist||box.dataset.tag||tag?.dataset.artist||tag?.dataset.tag||tag?.innerText
+      ||alt.match(/「([^」]+)」/)?.[1]||box.innerText?.match(/(?:^|\n)([^♥\n]+?)\s*(?:CLICK TO )?COPY\b/i)?.[1]
+      ||alt.split(/\s+[—·]\s+/)[0]||title;
+    const bare=name.trim().replace(/^artist:\s*/i,'');
+    if((!positive||positive===bare)&&/^[a-z\d][\w .'()+!-]{0,96}$/i.test(bare)){
+      positive='artist:'+bare;
+      title=alt||bare;
+    }
+  }
+  const neg=box.querySelector('[data-negative],'+negative);
+  const parts=positive.split(/\n\s*(?:negative(?: prompt)?|反面|负面(?:提示词)?)\s*[:：]\s*/i);
+  const image=img?.currentSrc||img?.src||'';
+  return {site_id:site.id,page_url:location.href,title:(title||document.title).slice(0,120),
+    positive:parts[0].trim(),negative:(parts[1]||box.dataset.negative||neg?.dataset.negative||neg?.innerText||'').trim(),
+    image_url:image.startsWith('https://')?image:'',only_artist:false,favorite:true,auto_captured:false};
+};
+const aiReceipt=r=>{
+  const reading=tr('例图仍在读取','Loading sample','例画像を読み込んでいます');
+  const receipt={with_image:tr('已填入文字和例图','Text and sample added.','テキストと例画像を追加しました。'),
+  text_only:tr('已填入文字，例图不可用','Text added. The sample is unavailable.','テキストを追加しました。例画像は利用できません。'),
+  reading,switched:tr('目标已切换，未填入','Destination changed. Nothing was added.','送信先が変わったため、追加しませんでした。')};
+  show(receipt[r.status]+(r.image_notice?'\n'+notice(r.image_notice):''),r.status==='switched'||r.status==='text_only');
+};
+const webAction=async(kind,entry)=>{
+  const a=api();
+  if(kind==='artist'){
+    const r=await call(a.import_web_entry(entry));
+    if(webGallery&&entry.image_url)sourceKeys.set(entry.image_url,r.source_key);
+    saved.add(r.source_key);label();
+    const message=entry.auto_captured?tr('⚡ 已自动收藏到画师串','⚡ Saved to favorites','⚡ 自動でお気に入りに追加しました'):tr('★ 已收藏到 App','★ Saved to favorites','★ お気に入りに追加しました');
+    show(message+(r.has_image?tr('（含例图）',' (with sample)','（例画像付き）'):'')+(r.image_notice?'\n'+notice(r.image_notice):''),false,true);
+  }else if(kind==='ai'){
+    show(tr('正在准备 AI 引用资料卡…','Preparing AI reference…','AI 参照カードを準備中…'));aiReceipt(await call(a.send_web_ai(entry)));
+  }else{
+    await call(a.send_web_entry(entry));show(tr('已分区填入画稿','Draft fields filled.','下書きの各欄に入力しました。'));
+  }
+};
+const recentCopies=new Map();
+let offerTimer;
+const offer=document.createElement('div');offer.id='naiDeskOffer';offer.hidden=true;
+const capture=(raw,element)=>{
+  const text=String(raw).trim();
+  if(!validText(text)||element?.closest(privateField))return;
+  const target=element&&element!==document.body?element:document.querySelector('dialog[open],[role=dialog]')||current;
+  const entry=fields(target||document.createElement('div'),text);
+  if(!isPrompt(entry.positive))return;
+  const key=auto.checked+':'+entry.positive.toLowerCase().replace(/\s+/g,' ').replace(/\s*[,，]\s*/g,',');
+  const now=Date.now();
+  for(const [k,expiry] of recentCopies)if(expiry<=now)recentCopies.delete(k);
+  if(recentCopies.has(key))return;
+  recentCopies.set(key,auto.checked?Infinity:now+5000);
+  clearTimeout(offerTimer);offer.hidden=true;
+  const failed=e=>{recentCopies.delete(key);show(tr('采集失败：','Could not save: ','取り込み失敗：')+e.message,true,true);};
+  if(auto.checked){
+    entry.auto_captured=true;
+    webAction('artist',entry).then(()=>recentCopies.set(key,Date.now()+5000),failed);
+  }else{
+    const choose=kind=>{offer.hidden=true;webAction(kind,entry).catch(failed);};
+    offer.replaceChildren(button(tr('＋ 收藏到 App','＋ Favorite','＋ お気に入り'),()=>choose('artist')),button(tr('→ 填入画稿','→ Fill draft','→ 下書きに入力'),()=>choose('send')),button(tr('完整填入 AI','Add to AI','AI に追加'),()=>choose('ai')));
+    offer.hidden=false;offerTimer=setTimeout(()=>offer.hidden=true,5000);
+  }
+};
+const watchCopies=()=>{
+  document.documentElement.append(offer);
+  let lastClick,clickTime=0;
+  document.addEventListener('click',e=>{
+    if(!siteBar.contains(e.target)&&!bar.contains(e.target)&&!offer.contains(e.target)){
+      lastClick=e.target;clickTime=Date.now();
+    }
+  },true);
+  const source=()=>{
+    const el=document.activeElement;
+    if(el?.matches(privateField))return el;
+    return lastClick&&Date.now()-clickTime<1300?lastClick:el;
+  };
+  const selection=()=>{
+    const el=document.activeElement;
+    if(el?.matches(privateField))return '';
+    return el?.matches('textarea,input')?el.value.slice(el.selectionStart,el.selectionEnd):String(getSelection());
+  };
+  // Inspect only text written by this page, never read the system clipboard.
+  const clipboard=navigator.clipboard;
+  if(clipboard?.writeText){
+    const write=clipboard.writeText.bind(clipboard);
+    clipboard.writeText=async text=>{
+      const el=source(),result=await write(text);
+      capture(text,el);return result;
+    };
+  }
+  const exec=document.execCommand.bind(document);
+  let copying;
+  document.execCommand=(cmd,...args)=>{
+    if(cmd.toLowerCase()!=='copy'||busy==='copy')return exec(cmd,...args);
+    const el=source();
+    copying={text:selection()};
+    try{
+      const ok=exec(cmd,...args);
+      if(ok)capture(copying.text,el);
+      return ok;
+    }finally{copying=null;}
+  };
+  document.addEventListener('copy',e=>{
+    if(busy==='copy')return;
+    const text=e.clipboardData?.getData('text/plain');
+    if(copying){if(text)copying.text=text;return;}
+    if(text)capture(text,source());
+    else if(!e.defaultPrevented)capture(selection(),getSelection()?.anchorNode?.parentElement||source());
+  });
+};
+window.__naiDeskArtist(language);
 const identify=()=>{
   clearTimeout(identifyTimer);
+  if(webGallery)return;
   const src=imageUrl(),a=api();
   if(!src||!a||!saved.size||sourceKeys.has(src))return;
   identifyTimer=setTimeout(async()=>{
@@ -605,6 +948,14 @@ const imageAt=(x,y)=>{
   let overBar=false;
   for(const el of document.elementsFromPoint(x,y)){
     if(bar.contains(el)){overBar=true;continue;}
+    if(webGallery){
+      if(overBar)return current;
+      if(el.tagName==='IMG'&&(el.currentSrc||el.src)){
+        const rect=el.getBoundingClientRect();
+        if(rect.width>=60&&rect.height>=60)return el;
+      }
+      continue;
+    }
     if(el.tagName==='IMG'&&RE.test(el.currentSrc||el.src))return overBar?current:el;
     if(el.closest('button, a, [role="button"], [data-zoom], [aria-label*="放大"], [aria-label*="zoom" i], [title*="放大"], [title*="zoom" i], [aria-label*="拡大"], [title*="拡大"]'))return null;
   }
@@ -625,24 +976,23 @@ document.addEventListener('mousemove',e=>{
 addEventListener('scroll',()=>place(),true);addEventListener('resize',()=>place());
 const run=async kind=>{
   if(!current||busy)return;const src=current.currentSrc||current.src,a=api();
-  if(!(a&&a.import_entry&&a.send_entry&&a.entry_data)){show(tr('NovelAI-Shang 工作台尚未连接，请稍后再试','NovelAI-Shang Studio is not ready. Try again shortly.','NovelAI-Shang スタジオにまだ接続できません。しばらくしてから再試行してください。'),true);return;}
+  if(!(a&&(webGallery?a.import_web_entry:a.import_entry&&a.send_entry&&a.entry_data))){show(tr('NovelAI-Shang 工作台尚未连接，请稍后再试','NovelAI-Shang Studio is not ready. Try again shortly.','NovelAI-Shang スタジオにまだ接続できません。しばらくしてから再試行してください。'),true);return;}
   clearTimeout(identifyTimer);busy=kind;label();
   try{
+    const entry=webGallery?fields(current):null;
+    if(entry&&!entry.positive)throw new Error(tr('这张图附近没有可识别的提示词，请展开详情或复制画师串',
+      'No prompt found. Open the details or copy the artist tags.','プロンプトが見つかりません。詳細を開くか作家タグをコピーしてください。'));
+    if(entry&&kind!=='copy')return await webAction(kind,entry);
     if(kind==='copy'){
-      const e=await call(a.entry_data(src));
+      const e=entry||await call(a.entry_data(src));
       const text=JSON.stringify({positive:e.positive,negative:e.negative,characters:e.characters},null,2);
       const area=document.createElement('textarea');area.value=text;area.style.cssText='position:fixed;left:-9999px;top:0';
       document.documentElement.append(area);area.select();const copied=document.execCommand('copy');area.remove();
       if(!copied)throw new Error(tr('剪贴板写入失败，请先送到画稿再复制完整','Could not copy. Send to the draft first, then copy the full prompt.','コピーできませんでした。下書きに送ってから全文をコピーしてください。'));
       show(tr('已复制完整提示词（正面、负面、全部角色）','Full prompt copied, including negatives and all characters.','ネガティブと全キャラクターを含むプロンプト全文をコピーしました。'));
     }else if(kind==='ai'){
-      const reading=tr('例图仍在读取','Loading sample','例画像を読み込んでいます');
-      show(reading);
-      const r=await call(a.send_ai(src));
-      const receipt={with_image:tr('已填入文字和例图','Text and sample added.','テキストと例画像を追加しました。'),
-        text_only:tr('已填入文字，例图不可用','Text added. The sample is unavailable.','テキストを追加しました。例画像は利用できません。'),
-        reading,switched:tr('目标已切换，未填入','Destination changed. Nothing was added.','送信先が変わったため、追加しませんでした。')};
-      show(receipt[r.status]+(r.image_notice?'\n'+notice(r.image_notice):''),r.status==='switched'||r.status==='text_only');
+      show(tr('例图仍在读取','Loading sample','例画像を読み込んでいます'));
+      aiReceipt(await call(a.send_ai(src)));
     }else if(kind==='artist'){const r=await call(a.import_entry(src));sourceKeys.set(src,r.source_key);saved.add(r.source_key);
       const status=r.text?tr('提示词已保存，例图不可用：','Prompt saved without sample: ','例画像なしでプロンプトを保存しました：'):
         r.status==='exists'?tr('已保存，无需重复保存：','Already saved: ','保存済みです：'):
@@ -662,6 +1012,7 @@ artistBtn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();ru
 sendBtn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();run('send');},true);
 ['mousedown','mouseup','pointerdown','pointerup','dblclick'].forEach(t=>bar.addEventListener(t,e=>e.stopPropagation(),true));
 document.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if((k==='s'||k==='d')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&current&&!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement&&document.activeElement.tagName||'')&&!(document.activeElement&&document.activeElement.isContentEditable)){e.preventDefault();e.stopPropagation();run(k==='s'?'artist':'send');}},true);
-window.addEventListener('pywebviewready',refresh);setTimeout(refresh,800);setInterval(refresh,15000);
+const ready=()=>{setupSites();refresh();};
+window.addEventListener('pywebviewready',ready);setupSites();setTimeout(ready,800);setInterval(refresh,15000);
 })(/*UI_LANGUAGE*/);
 """

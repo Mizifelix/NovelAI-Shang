@@ -30,7 +30,7 @@ def desktop_page():
                 data[key] = api.image(key)
             reads = {name: getattr(api, name)() for name in (
                 'folder_preferences', 'gallery_view', 'workspace_ui', 'workspace_tabs',
-                'ai_review_settings', 'post_gen_review_settings', 'artist_styles', 'artist_categories',
+                'ai_review_settings', 'post_gen_review_settings', 'artist_styles', 'artist_categories', 'artist_sites',
                 'workflow_index', 'ai_quick_tools', 'ai_skills', 'chatgpt_status', 'ai_chat_mode',
                 'image_organizing_settings', 'character_sort_settings', 'ai_state')}
             reads.update(bootstrap=api.bootstrap('saved'), ai_workspace_state=api.ai_workspace_state('draft'),
@@ -53,15 +53,18 @@ class WalkthroughTest(unittest.TestCase):
             page.write_text(desktop_page(), encoding='utf8')
             chrome = Path(os.environ['PROGRAMFILES']) / 'Google/Chrome/Application/chrome.exe'
             cmd = [os.environ.get('CHROME_BIN', str(chrome)), '--headless=new', '--no-first-run',
+                   '--disable-gpu', '--in-process-gpu', '--no-sandbox', '--disable-component-update',
                    '--disable-background-networking', '--disable-sync', '--disable-extensions',
                    '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:9',
-                   '--window-size=1440,980',
-                   '--virtual-time-budget=10000', '--dump-dom']
-            self.verify(cmd, page, 'verify', {'steps': 8, 'errors': [], 'done': True})
-            self.verify(cmd, page, 'first', {'steps': 1, 'errors': []})
+                   '--force-prefers-reduced-motion', '--virtual-time-budget=10000', '--dump-dom']
+            for size in ('1440,980', '1080,720', '1080,1150'):
+                with self.subTest(size=size):
+                    self.verify(cmd, page, 'verify', size, {'steps': 13, 'screens': 13, 'errors': [], 'done': True})
+            self.verify(cmd, page, 'first', '1440,980', {'steps': 1, 'errors': []})
 
-    def verify(self, cmd, page, case, expected):
-        cmd = [*cmd, '--user-data-dir=' + str(page.parent / case), page.as_uri() + '#' + case]
+    def verify(self, cmd, page, case, size, expected):
+        cmd = [*cmd, '--window-size=' + size, '--user-data-dir=' + str(page.parent / (case + size)),
+               page.as_uri() + '#' + case]
         self.maxDiff = None
         proc = subprocess.run(cmd, capture_output=True, encoding='utf8', timeout=45, check=True)
         report = re.search(r'<pre id="walk-report"[^>]*>(.*?)</pre>', proc.stdout, re.S)

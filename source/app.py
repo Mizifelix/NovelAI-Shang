@@ -51,7 +51,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.165'
+VERSION = '2.0.166'
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
@@ -5346,6 +5346,13 @@ class Api:
     def artist_save_quicktag(self, url, only_artist=False):
         return self._quicktag_save(url, only_artist)
 
+    def artist_sites(self):
+        from quicktag import ARTIST_SITES
+        return ARTIST_SITES
+
+    def artist_toggle_favorite(self, item_id, favorite=None):
+        return self._artist_styles().toggle_favorite(item_id, favorite)
+
     def artist_categories(self):
         from artist_sections import CATEGORIES
         categories = [{'id': key, 'label': label} for key, label in CATEGORIES]
@@ -5469,20 +5476,25 @@ class Api:
             value = {**value, 'image': 'replace'}
         return self._artist_styles().save(value, data)
 
-    def artist_open_quicktag(self):
+    def artist_open_quicktag(self, site_id=''):
+        from quicktag import artist_site, SITE_TITLES, INJECT_JS
+        target_url = artist_site('quicktag' if site_id == '' else site_id)['url']
         import webview
-        from quicktag import SITE_URL, SITE_TITLES, INJECT_JS
         window = getattr(self, '_quicktag_window', None)
         if window is not None:
             try:
+                if site_id:
+                    window.load_url(target_url)
                 window.restore()
                 window.show()
                 return True
             except Exception:
                 self._quicktag_window = None
+        bridge = QuickTagBridge(self)
         window = webview.create_window(SITE_TITLES[self._store.get('ui_language', 'zh-CN')],
-                                       url=SITE_URL, js_api=QuickTagBridge(self),
+                                       url=target_url, js_api=bridge,
                                        width=1320, height=880, min_size=(900, 600), text_select=True)
+        bridge._window = window
 
         def loaded():
             language = self._store.get('ui_language', 'zh-CN')
@@ -5491,7 +5503,8 @@ class Api:
         window.events.loaded += loaded
 
         def closed():
-            self._quicktag_window = None
+            if self._quicktag_window is window:
+                self._quicktag_window = None
         window.events.closed += closed
         self._quicktag_window = window
         return True
@@ -5534,7 +5547,7 @@ class Api:
         data, image_notice = None, ''
         if not existing or not (existing['has_example'] or existing.get('image_removed')):
             data, image_notice = self._quicktag_image(url)
-        value = {'name': entry['title'][:80], 'source': entry['filename'], 'source_key': key,
+        value = {'name': entry['title'][:80], 'source': entry['filename'], 'source_key': key, 'favorite': True,
                  'source_restricted': entry['source_restricted'], 'image': 'replace' if data else 'keep',
                  'text': artist_tags(entry['positive']) if only_artist else entry['positive'].strip() or '（完整提示词）',
                  'ai_reference' if only_artist else 'prompt_data': bundle}
@@ -5545,17 +5558,44 @@ class Api:
             saved = artists.save(value, data)
             category = artists.set_section(saved['id'], section)['category']
         status = 'saved' if not existing else 'updated' if data else 'exists'
+        self._refresh_artist_styles()
+        return {'status': status, 'id': saved['id'], 'source_key': key, 'name': entry['title'][:80],
+                'text': image_notice, 'category': dict(CATEGORIES)[category], 'category_id': category}
+
+    def _refresh_artist_styles(self):
         # Never wait on another WebView2 window from the site bridge callback.
         if self._window is not None:
             threading.Thread(target=self._window.evaluate_js, daemon=True,
                              args=("typeof loadArtistStyles==='function'&&loadArtistStyles()",)).start()
-        return {'status': status, 'id': saved['id'], 'source_key': key, 'name': entry['title'][:80],
-                'text': image_notice, 'category': dict(CATEGORIES)[category], 'category_id': category}
+
+    def _save_web_entry(self, entry):
+        from artist_sections import CATEGORIES
+        from prompt_bundle import artist_tags, prompt_bundle
+        from quicktag import web_example
+        artists = self._artist_styles()
+        key = entry['source_key']
+        existing = artists.find_source(key)
+        text = artist_tags(entry['positive']) if entry['only_artist'] else entry['positive']
+        if not text:
+            raise ValueError('没有可单独提取的 artist: 标签')
+        data, notice = None, ''
+        if not existing or not (existing['has_example'] or existing.get('image_removed')):
+            data, notice = web_example(entry['image_url'])
+        value = {field: entry[field] for field in ('source_key', 'source_site', 'source_restricted',
+                                                  'category', 'favorite', 'auto_captured')}
+        value.update(name=entry['title'], text=text, image='replace' if data else 'keep')
+        value['ai_reference' if entry['only_artist'] else 'prompt_data'] = prompt_bundle(entry)
+        saved = artists.save(value, data)
+        self._refresh_artist_styles()
+        return {'status': 'exists' if existing else 'saved', 'id': saved['id'], 'source_key': key,
+                'name': saved['name'], 'text': notice, 'image_notice': notice, 'has_image': saved['has_example'],
+                'favorite': saved['favorite'], 'category_id': saved['category'],
+                'category': dict(CATEGORIES)[saved['category']]}
 
     def _quicktag_import(self, url):
         return self._quicktag_save(url)
 
-    def _quicktag_send(self, url, to_ai=False):
+    def _quicktag_send(self, url, to_ai=False, *, web=None):
         from quicktag import ai_example_copy
         from PIL.Image import DecompressionBombError
         if to_ai:
@@ -5563,6 +5603,20 @@ class Api:
             scope = self._window.evaluate_js("typeof quicktagAIScope==='function' && quicktagAIScope()")
             if not scope:
                 return {'status': 'switched'}
+        if web is not None:
+            from prompt_bundle import artist_tags, prompt_bundle
+            from quicktag import web_example
+            entry = dict(prompt_bundle(web), title=web['title'], image_notice='')
+            if not to_ai:
+                # Merge only the supplied fields; never replace the draft, core, roles or parameters.
+                if web['only_artist']:
+                    entry['positive'], entry['negative'] = artist_tags(entry['positive']), ''
+                    if not entry['positive']:
+                        raise ValueError('没有可单独提取的 artist: 标签')
+                self._window.evaluate_js('receiveWebArtistEntry(' + json.dumps(entry) + ')')
+                return self._artist_receipt('sent', entry)
+            clean, entry['image_notice'] = web_example(web['image_url'])
+            return self._send_artist_ai(entry, clean, scope)
         entry = self._quicktag_entry(url)
         try:
             data, entry['image_notice'] = self._quicktag_image(url)
@@ -5578,29 +5632,32 @@ class Api:
                 clean = ai_example_copy(data)
             except (OSError, ValueError, DecompressionBombError) as error:
                 entry['image_notice'] = f'例图无法用于 AI：{error}'
-        status = 'sent'
         if to_ai:
-            # Commit only a public attachment handle to the bound conversation. Never report
-            # success while a later FileReader or attachment-size check could still fail.
-            entry['attachment'] = None
-            if clean:
-                try:
-                    entry['attachment'] = self._attachments.add('法典例图.jpg', clean, *json.loads(scope))
-                except ValueError as error:
-                    entry['image_notice'] = str(error)
-            transferred = False
+            return self._send_artist_ai(entry, clean, scope)
+        entry['image'] = data_url(data, 'image/jpeg' if entry['filename'].lower().endswith(('.jpg', '.jpeg')) else 'image/webp' if entry['filename'].lower().endswith('.webp') else 'image/png') if data is not None else None
+        entry['ai_image'] = data_url(clean, 'image/jpeg') if clean else None
+        self._window.evaluate_js('typeof receiveQuickTagEntry===\'function\'&&receiveQuickTagEntry(' + json.dumps(entry, ensure_ascii=False) + ')')
+        return self._artist_receipt('sent', entry)
+
+    def _send_artist_ai(self, entry, clean, scope):
+        # Commit only a public attachment handle to the bound conversation.
+        entry['attachment'] = None
+        if clean:
             try:
-                transferred = self._window.evaluate_js('receiveQuickTagForAI(' + json.dumps(entry) + ',' + json.dumps(scope) + ')')
-            finally:
-                if not transferred and entry['attachment']:
-                    self._attachments.remove(entry['attachment']['id'], *json.loads(scope))
-            if not transferred:
-                return {'status': 'switched', 'title': entry['title']}
-            status = 'with_image' if entry['attachment'] else 'text_only'
-        else:
-            entry['image'] = data_url(data, 'image/jpeg' if entry['filename'].lower().endswith(('.jpg', '.jpeg')) else 'image/webp' if entry['filename'].lower().endswith('.webp') else 'image/png') if data is not None else None
-            entry['ai_image'] = data_url(clean, 'image/jpeg') if clean else None
-            self._window.evaluate_js('typeof receiveQuickTagEntry===\'function\'&&receiveQuickTagEntry(' + json.dumps(entry, ensure_ascii=False) + ')')
+                entry['attachment'] = self._attachments.add('法典例图.jpg', clean, *json.loads(scope))
+            except ValueError as error:
+                entry['image_notice'] = str(error)
+        transferred = False
+        try:
+            transferred = self._window.evaluate_js('receiveQuickTagForAI(' + json.dumps(entry) + ',' + json.dumps(scope) + ')')
+        finally:
+            if not transferred and entry['attachment']:
+                self._attachments.remove(entry['attachment']['id'], *json.loads(scope))
+        if not transferred:
+            return {'status': 'switched', 'title': entry['title']}
+        return self._artist_receipt('with_image' if entry['attachment'] else 'text_only', entry)
+
+    def _artist_receipt(self, status, entry):
         try:
             self._window.restore()
             self._window.show()
@@ -6971,27 +7028,72 @@ class Api:
 
 
 class QuickTagBridge:
-    """法典窗口仅暴露导入、收藏、来源、词条读取、送到画稿或追加到助手草稿，不允许自动发送。"""
+    """图鉴窗口只允许切站、收藏和填入，不暴露本地路径、账号或自动发送。"""
 
     def __init__(self, api):
         self._api = api
+        self._window = getattr(api, '_quicktag_window', None)
+
+    def _check_origin(self, site_id=None):
+        from quicktag import page_site
+        if self._window is not None:
+            current = page_site(self._window.get_current_url())
+            if site_id is not None and current != site_id:
+                raise ValueError('图鉴页面已切换，请在当前站点重试')
+
+    def sites(self):
+        return self._api.artist_sites()
+
+    def navigate(self, site_id):
+        from quicktag import artist_site
+        self._check_origin()
+        return self._api.artist_open_quicktag(artist_site(site_id)['id'])
+
+    def auto_collect(self, enabled=None):
+        self._check_origin()
+        if enabled is not None:
+            if type(enabled) is not bool:
+                raise ValueError('自动收藏开关须为布尔值')
+            self._api._store.put('artist_auto_collect', enabled)
+        return self._api._store.get('artist_auto_collect', False)
+
+    def _web_entry(self, payload):
+        from quicktag import web_entry
+        entry = web_entry(payload)
+        self._check_origin(entry['source_site'])
+        return entry
+
+    def import_web_entry(self, payload):
+        return self._api._save_web_entry(self._web_entry(payload))
+
+    def send_web_entry(self, payload):
+        return self._api._quicktag_send(None, web=self._web_entry(payload))
+
+    def send_web_ai(self, payload):
+        return self._api._quicktag_send(None, to_ai=True, web=self._web_entry(payload))
 
     def save_artist(self, image_url):
+        self._check_origin()
         return self._api._quicktag_save(image_url)
 
     def import_entry(self, image_url):
+        self._check_origin()
         return self._api._quicktag_import(image_url)
 
     def entry_data(self, image_url):
+        self._check_origin()
         return self._api._quicktag_entry(image_url)
 
     def saved_sources(self):
+        self._check_origin()
         return self._api._artist_styles().sources()
 
     def send_ai(self, image_url):
+        self._check_origin()
         return self._api._quicktag_send(image_url, to_ai=True)
 
     def send_entry(self, image_url):
+        self._check_origin()
         return self._api._quicktag_send(image_url)
 
 

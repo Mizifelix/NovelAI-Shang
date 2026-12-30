@@ -2008,5 +2008,21 @@ DeskI18n.add({
   "累计 {0} / 不限": ["Total: {0} / unlimited","累計：{0} / 無制限"],
   "累计 {0} / {1}": ["Total: {0} / {1}","累計：{0} / {1}"],
   "已创建密钥，请手动复制并妥善保存。": ["Key created. Copy it manually and keep it safe.","キーを作成しました。手動でコピーし、安全に保管してください。"],
-  "每日和累计积分上限必须是非负整数，0 表示不限": ["Daily and total credit limits must be non-negative integers. Use 0 for unlimited.","1 日の上限と累計上限は 0 以上の整数で入力してください。0 で無制限になります。"]
+  "每日和累计积分上限必须是非负整数，0 表示不限": ["Daily and total credit limits must be non-negative integers. Use 0 for unlimited.","1 日の上限と累計上限は 0 以上の整数で入力してください。0 で無制限になります。"],
+  "标星收藏": ["Add to favorites","お気に入りに追加"],
+  "打开图鉴失败：{0}": ["Could not open gallery: {0}","図鑑を開けません：{0}"],
+  "图鉴站点读取失败：{0}": ["Could not load galleries: {0}","図鑑一覧を読み込めません：{0}"],
+  "收藏标记须为布尔值": ["Favorite must be true or false.","お気に入りの値は真偽値で指定してください。"],
+  "画师串来源站点不一致": ["The artist mix source does not match.","作家タグの取得元が一致しません。"],
+  "画稿正在切换，请稍后再填入": ["Wait for the draft to finish switching.","下書きの切り替えが完了してから入力してください。"],
+  "已分区填入：{0}": ["Draft fields filled: {0}","下書きの各欄に入力しました：{0}"],
+  "V4.5 · 画师": ["V4.5 · Artists","V4.5 · 作家"],
+  "V5 / V4.5 元素法典与画师串 · 精准目录": ["V5 / V4.5 tags and artist mixes with exact catalog matches","V5 / V4.5 のタグと作家タグをカタログで照合"],
+  "TAGs 见本帐": ["TAGs Gallery","TAGs 見本帳"],
+  "日本站 · 16,000+ NovelAI V4.5 / V5 画师与角色一图对照": ["Compare 16,000+ NovelAI V4.5 / V5 artist and character tags","NovelAI V4.5 / V5 の作家・キャラタグ 16,000 件以上を比較"],
+  "NAI-Bot 法典": ["NAI-Bot Codex","NAI-Bot 法典"],
+  "开源 300 / 500 画风法典与融合画师串指南": ["Open style collections and a guide to mixing artists","画風見本 300 / 500 選と作家タグの組み合わせガイド"],
+  "品味宇宙": ["Taste Universe","嗜好の宇宙"],
+  "画师标签与双画师权重搭配可视化档案馆": ["Explore artist tags and weighted pairs","作家タグと二人の作家の重みづけを比較"],
+  "开源高画质画风图鉴 · 精准目录": ["Open style gallery with exact catalog matches","高画質の画風見本をカタログで照合"]
 });

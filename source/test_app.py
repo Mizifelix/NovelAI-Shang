@@ -3455,8 +3455,8 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(restarted.bootstrap()['draft'], original)
 
     def test_director_budget_survives_new_webview_origin(self):
-        self.assertEqual(VERSION, '2.0.165')
-        self.assertEqual(PUBLIC_VERSION, '2.0.165-public.1')
+        self.assertEqual(VERSION, '2.0.166')
+        self.assertEqual(PUBLIC_VERSION, '2.0.166-public.1')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.assertEqual(self.api.save_director_budget_mode('original'), 'original')
         with self.assertRaisesRegex(ValueError, '档位'):
@@ -4424,7 +4424,7 @@ class AppTests(OfflinePromptTests):
         self.assertEqual(categories[0], {'id': 'my_favorites', 'label': '我的收藏'})
         self.assertEqual([c['id'] for c in categories[1:]], [
             'v5_artist', 'v5_clothing', 'v5_character', 'v5_scene', 'v5_style', 'v5_adult',
-            'v5_r18g', 'v5_community', 'v5_other', 'legacy', 'pending'])
+            'v5_r18g', 'v5_community', 'v5_other', 'v45_artist', 'legacy', 'pending'])
         for section, rating in [('v5_adult', 'r18'), ('v5_r18g', 'r18g')]:
             self.assertEqual(classify_entry('suozhang_nai5_r18', {'path': [rating]})['category'], section)
             self.assertEqual(classify_entry('nai5_community_pack', {'rating': rating})['category'], section)

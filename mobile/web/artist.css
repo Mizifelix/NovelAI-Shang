@@ -1,4 +1,9 @@
 #artists {display:grid; margin-top:10px; gap:8px}
+#artistSites {display:grid; grid-template-columns:repeat(6,1fr); gap:6px; padding-block:3px}
+#artistSites button {grid-column:span 2; padding-inline:3px; background:var(--surface); font-weight:600}
+#artistSites button:nth-child(n+4) {grid-column:span 3}
+#artistAuto {padding-inline:10px; border-radius:var(--control); background:var(--tint); color:var(--selected-ink)}
+#quicktagTitle {text-align:center; font-size:15px}
 #artistWelcome {
   margin:0; padding:22px 16px 16px; gap:8px; text-align:center;
   background:linear-gradient(160deg,var(--tint),transparent 50%),var(--surface)
@@ -16,8 +21,7 @@
   border-radius:var(--capsule); box-shadow:none; gap:2px
 }
 #artistFilters button[aria-pressed=true] {color:var(--selected-ink); font-weight:650}
-#artistFilters svg {width:14px; height:14px; color:var(--accent)}
-#artistFilters [aria-pressed=true] svg {fill:currentColor}
+#artistFilters [data-filter=favorites][aria-pressed=true] {background:var(--selected); border-color:var(--rim)}
 #artistGrid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 10px}
 #artistEmpty {padding:28px; text-align:center}
 #artistGrid .artist-card {
@@ -47,13 +51,18 @@ dialog .artist-thumb img {object-fit:contain}
   content:""; position:absolute; inset:0;
   background:linear-gradient(180deg,#231D1823,transparent 36%,transparent 42%,#12100ED1)
 }
-.artist-card [data-action=edit] svg,.artist-card [data-action=favorite] svg {
+.artist-card [data-action=edit] svg,.artist-card [data-action=favorite] span {
   position:absolute; z-index:1; top:10px; left:10px; background:#231D187A; border-radius:50%;
   padding:5px; height:26px; width:26px; color:white
 }
 .artist-card [data-action=favorite] {position:absolute; top:0; right:0; width:44px}
-.artist-card [data-action=favorite] svg {left:auto; right:10px}
-.artist-card [data-action=favorite][aria-pressed=true] svg {color:#FFDA96; fill:currentColor}
+.artist-card [data-action=favorite] span {left:auto; right:10px; padding:0; font-size:19px; line-height:26px}
+.artist-card [data-action=favorite][aria-pressed=true] span {color:#FFDA96}
+.artist-origin {
+  position:absolute; top:12px; inset-inline:40px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  border-radius:var(--capsule); font-size:10px; background:#231D1899; color:white;
+  pointer-events:none; padding:3px 5px; text-align:center
+}
 .artist-card strong {
   z-index:1; font-size:15px; line-height:1.4; text-overflow:ellipsis; overflow:hidden;
   white-space:nowrap; margin:0 10px 8px; text-shadow:0 1px 6px #231D1870
@@ -96,6 +105,7 @@ dialog .artist-thumb img {object-fit:contain}
 #mixBoard .mix-slot .artist-choices button {flex:none; padding:4px 12px; max-width:80%}
 .mix-slot output {font-size:13px; color:var(--accent); min-width:28px}
 @media (max-width:388px) {
+  #artistSites button {font-size:11px}
   #artistFilters button:lang(ja),#artistFilters button:lang(en),#mixBoard button:lang(ja) {font-size:11px}
   .artist-card strong {font-size:14px}
   #mixBoard .row {gap:4px}

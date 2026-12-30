@@ -1,10 +1,12 @@
-// Evaluated only in the top document of the isolated QuickTag WebView.
-({ nonce, origin, dark, back, saving, ai, toggle, state }) => {
+// Evaluated only in the top document of the isolated gallery WebView.
+({ nonce, origin, site, dark, back, saving, ai, toggle, state }) => {
   if (top !== window || location.origin !== origin || document.getElementById('shangCodexBar')) return
   const sample = /^https:\/\/(?:assets\.quicktagcloud\.com\/(?:images|cards|originals)\/[\w-]{1,80}\/[\w.-]{1,160}|(?:novelai-strings\.quicktagcloud\.com\/community\/(?:img|protected-img)|novelai\.quicktagcloud\.com\/r2\/community\/(?:img|protected-img))\/[\w-]+\/[\w.-]+|prompt-vault-gallery\.pages\.dev\/images\/[\w-]{1,160}|pub-a66b6b5ffa0d44a89eb7dd6fa1070b58\.r2\.dev\/images\/strings\/[\w.-]+)\.(?:jpe?g|png|webp)(?:\?[^#\s]*)?$/
   const zoom = '[data-zoom],[aria-label*="放大"],[aria-label*="zoom" i],[title*="放大"],[title*="zoom" i],button[class*="zoom" i],.zoom-btn'
-  const entry = '[data-artist],[data-prompt],[data-positive],[data-tags],[data-tag],[role="option"],.tag,.tag-item,code'
+  const prompts = '[data-prompt],[data-positive],[data-clipboard-text],[data-copy],.prompt,.tags,pre,code,textarea[readonly]'
+  const entry = prompts + ',[data-artist],[data-tags],[data-tag],[role="option"],.tag,.tag-item,.tag-name,.artist-name'
   const { save, saved, draft, badge, badgeSaved } = state
+  let autoSave = state.autoSave
   let keys = new Set(state.keys)
   const pending = new Set()
   let pick, frame = 0
@@ -18,15 +20,53 @@
     return 'community:' + pathname.replace(/^\/(?:r2\/)?community\/(?:protected-)?img\/|^\/images\//,'')
       .replace(/(?:\.(?:preview-q80|orig))?\.(?:webp|png|jpe?g)$/i,'')
   }
-  const cardSelector = 'article,figure,[data-entry],.card,.entry,li'
+  const cardSelector = 'article,figure,[data-entry],.card,.entry,li,tr,.gallery-item,[class$="-card"],[role=dialog],dialog'
+  const privateField = 'input[type=password],input[type=email],[autocomplete=one-time-code],[name*="token" i],[name*="password" i],[name*="api_key" i]'
+  const artistTag = name => 'artist:' + name.trim().replace(/^artist:\s*/i,'')
+  const artistSite = site === 'tags_gallery' || site === 'taste_universe'
+  const bareArtist = /^[a-z\d][\w .'()+!-]{0,96}$/i
   function imageUrl(image, el = image) {
     return [image?.currentSrc, image?.src, image?.dataset.src, image?.dataset.original, el.closest('a')?.href]
       .find(src => sample.test(src)) || ''
   }
   function read(el, image, url) {
-    const word = el.closest(entry)
-    const card = image?.closest(cardSelector) || el.closest(cardSelector) || word
+    const card = image?.closest(cardSelector) || el.closest(cardSelector) || el.closest(entry)
+    let word = el.closest(entry) || card?.querySelector(entry)
+    // Starlight displays an example and its code in adjacent Markdown blocks.
+    if (site === 'nai_bot' && image && !url) {
+      let block = image.closest('p,figure') || image
+      for (let i = 0; i < 4 && (block = block.nextElementSibling); i++) {
+        if (block.matches('h1,h2,h3,h4,img') || block.querySelector('img')) break
+        const code = block.matches(prompts) ? block : block.querySelector(prompts)
+        if (code) { word = code; break }
+      }
+    }
+    if (word?.closest(privateField)) return
     const data = { ...card?.dataset, ...word?.dataset, ...image?.dataset }
+    const title = data.title || image?.alt || card?.querySelector('figcaption,h2,h3,.title')?.textContent.trim() || ''
+    let artist = data.artist || ''
+    let prompt = data.rawTag || data.prompt || data.positive || data.tags || data.tag || data.clipboardText || data.copy ||
+      (!url && !artist && word ? (word.value || word.textContent).trim() : '')
+    if (site === 'taste_universe' && card && !data.prompt && !data.positive) {
+      const artists = Array.from(card.querySelectorAll('[data-artist],.artist-name'))
+      if (artists.length) {
+        artist = prompt = artists.map(node => {
+          const tag = artistTag(node.dataset.artist || node.textContent)
+          const weight = node.dataset.weight || node.parentElement.querySelector('input[type=range],input[type=number]')?.value
+          return weight && Number(weight) !== 1 ? weight + '::' + tag + '::' : tag
+        }).join(', ')
+      }
+    }
+    if (artistSite && !url) {
+      const name = artist || prompt || title.match(/「([^」]+)」/)?.[1] || title.split(/\s+[—·]\s+/)[0]
+      if (bareArtist.test(name)) {
+        artist = artistTag(name)
+        if (!prompt || prompt === name) prompt = artist
+      }
+    }
+    if (!url && !prompt && !artist) return
+    const parts = prompt.split(/\n\s*(?:negative(?: prompt)?|反面|负面(?:提示词)?)\s*[:：]\s*/i)
+    const negative = parts[1] || data.negative || data.uc || card?.querySelector('.negative,.uc')?.textContent.trim() || ''
     let characters = []
     const roles = data.characters || data.characterPrompts
     if (roles) {
@@ -36,11 +76,7 @@
         console.warn('Invalid QuickTag character data', error.message)
       }
     }
-    return {
-      url, title: data.title || image?.alt || card?.querySelector('figcaption,h2,h3')?.textContent.trim() || '',
-      artist: data.artist || '', negative: data.negative || data.uc || '', characters,
-      prompt: data.rawTag || data.prompt || data.positive || data.tags || data.tag || (!url && !data.artist ? word.textContent.trim() : '')
-    }
+    return { url, title, artist, negative, characters, prompt:parts[0].trim() }
   }
   function send(action, selection) {
     const key = keyOf(selection.url)
@@ -51,7 +87,8 @@
     window.ShangCodex.sendPick(JSON.stringify({ nonce, action, ...selection }))
     refresh()
   }
-  window.__shangCodexSync = ({ keys: current, done }) => {
+  window.__shangCodexSync = ({ keys: current, done, autoSave: enabled }) => {
+    autoSave = enabled
     keys = new Set(current)
     pending.delete(keyOf(done))
     refresh()
@@ -244,6 +281,27 @@
     attributeFilter:['src','srcset','data-src','data-original','data-zoom','aria-label','title','href','open'] })
   collapse(false)
 
+  // Observe this page's copy actions only. The native listener also covers
+  // selection menus and site code that cached writeText before injection.
+  function copied(value) {
+    if (!autoSave || !value || document.activeElement?.matches(privateField)) return
+    let clipboard = value.trim()
+    if (!clipboard || clipboard.length > 32000) return
+    if (artistSite && bareArtist.test(clipboard) && pick?.artist === artistTag(clipboard)) clipboard = pick.artist
+    window.ShangCodex.sendPick(JSON.stringify({nonce,action:'save',clipboard,auto:true}))
+  }
+  document.addEventListener('copy', event => {
+    if (!event.isTrusted || event.target.closest?.(privateField)) return
+    copied(event.clipboardData?.getData('text/plain') || (!event.defaultPrevented && String(getSelection())))
+  })
+  if (navigator.clipboard?.writeText) {
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard)
+    navigator.clipboard.writeText = async text => {
+      await write(text)
+      copied(String(text))
+    }
+  }
+
   document.addEventListener('click', event => {
     const el = event.target
     if (!event.isTrusted || el === host || el === layer || (el.tagName !== 'IMG' && el.closest(zoom))) return
@@ -252,8 +310,10 @@
       document.elementsFromPoint(event.clientX,event.clientY).find(node => node.tagName === 'IMG') ||
       (el.closest(cardSelector) || word)?.querySelector('img')
     const url = imageUrl(image,el)
-    if (!url && !word) return
-    pick = read(el,image,url)
+    if (!url && !word && !image && !el.closest(cardSelector)) return
+    const selection = read(el,image,url)
+    if (!selection) return
+    pick = selection
     collapse(false)
   }, true)
 }

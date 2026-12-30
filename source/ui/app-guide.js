@@ -1,6 +1,43 @@
 'use strict';
 const APP_GUIDE_ITEMS = [
   {
+    group: 'mid', groupLabel: '中 · 写词与过滤',
+    title: '📘 新手必看第一课 · 参数速查', where: '参数逐项定位', jump: 'params',
+    text: '**模型**　V5 Full 画复杂场景 · V5 Curated 清新 · V4.5 Full 省心\n'+
+      '**尺寸**　1MP 内选 832×1216，满意再 2× 放大\n'+
+      '**步数 Steps**　23–28 步；超 28 步不享 Opus 免费\n'+
+      '**引导度 Scale**　5.0–6.5；太高易发灰、过饱和\n'+
+      '**种子 Seed**　留空抽新图，填回原编号微调构图\n'+
+      '**采样器**　Euler Ancestral + 默认噪声计划（Noise Schedule）\n'+
+      '**出图**　先选 1 张，确认点数 / Anlas'
+  },
+  {
+    group: 'mid', groupLabel: '中 · 写词与过滤',
+    title: '🎨 5 大开源画师图鉴 · 自动保存与收藏', where: '画师串 · Alt+A', jump: 'artist',
+    text: '**选站**　法典图鉴 · TAGs 见本帐 · NAI-Bot 法典 · 品味宇宙 · PromptVault\n'+
+      '**自动存**　开启「⚡ 复制自动收藏」→ 复制画师串即标星\n'+
+      '**悬停例图**　S 保存 · D 填入画稿 · 完整填入 AI 不发送\n'+
+      '**本地库**　☆ 标星 → ⭐ 仅看收藏 · 🎲 随机混搭'
+  },
+  {
+    group: 'left', groupLabel: '左 · AI 与分镜',
+    title: '🤖 AI 写词全家桶 · 三种模式', where: '切换模型 · Alt+M', jump: 'ai',
+    text: '**内置**　Shang 内置 DeepSeek · 按用量计费\n'+
+      '**自有 API**　在「连接」粘贴 Key · Gemini 等 21 个平台\n'+
+      '**提示词**　中文描述 → 自动排冲突，回填英文词\n'+
+      '**专注执行**　只改指定内容，不自由发挥\n'+
+      '**自由释放**　减少固定规则，照常回填'
+  },
+  {
+    group: 'right', groupLabel: '右 · 图库与命名',
+    title: '🧰 工作台核心功能速查表', where: '搜功能 · Ctrl+K', jump: 'search',
+    text: '**中栏**　核心锁定保人设 · 精确参考锁画风 · 5×5 站位\n'+
+      '**大图下方**　图生图 · 局部重绘 · 导演抠图换表情 · 2× 放大\n'+
+      '**左栏工具**　连续出图 · 小说生图\n'+
+      '**顶栏漫画创作**　42 套版式 · 破框画笔 · 矢量气泡\n'+
+      '**右栏图库**　大画廊选图 · A/B 对比'
+  },
+  {
     group: 'left', groupLabel: '左 · AI 与分镜',
     title: '新手先看：普通模式 vs 简洁模式怎么选？', where: '顶栏开关「简洁模式」',
     text: '**简洁模式**把日常用不到的杂项折叠起来，把更多屏幕留给右侧大图预览，同时已经完整保留了画师串、精确参考、图生图、局部重绘、导演工具、2×放大、角色 5×5 站位，以及左侧常显的连续出图 / 小说生图 / 反推研究，**非常适合平时画图常驻使用**。**普通模式**能看到完整聊天记录和更多设置，适合批量整理图库、细调 AI 参数或分镜长创作。两种模式都能用 Alt+M 换模型、F2 改图名。两边数据实时互通，随时切换不会丢任何图或提示词。'
@@ -293,7 +330,9 @@ function renderAppGuideList() {
   }
   list.innerHTML = visible.map(item => (
     '<article class="app-guide-card">' +
-      '<div class="app-guide-card-head"><strong>' + escapeHTML(item.title) + '</strong><span>' + escapeHTML(item.where) + '</span></div>' +
+      '<div class="app-guide-card-head"><strong>' + escapeHTML(item.title) + '</strong>' +
+      (item.jump ? '<button type="button" class="text-btn" data-guide-jump="'+item.jump+'">'+escapeHTML(DeskI18n.translate(item.where))+' →</button>'
+                 : '<span>'+escapeHTML(item.where)+'</span>') + '</div>' +
       '<p>' + escapeHTML(DeskI18n.translate(item.text)).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>') + '</p>' +
     '</article>'
   )).join('');
@@ -426,7 +465,7 @@ function bindAppGuide() {
 
 // A visual pointer, not a macro: no clicks, writes to the editor, or model requests.
 function bindStarterGuide(pop){
-  const account=['accountBtn','连接生图账号','打开账号页，在本机填入 NovelAI 的 Persistent API Token，点「保存并连接」。这里不填 AI 服务的密钥。'];
+  const account=['accountBtn','连接生图账号','选择 Shang 云端、自定义服务或官方账号。官方账号使用 Persistent API Token，不是 AI 助手密钥。'];
   const model=['aiProvider','选择 AI 连接','在助手顶部选平台。订阅账号在「参数与预设」里登录；本机 Codex 先登录 CLI。用自己的 API 时，点「连接」添加接口。'];
   const picker=['chatModel','切换模型','点金色模型框切换，切图自动沿用。点框下方的圆框可恢复最近 5 套 AI 设置。普通模式下，API 和本机 Codex 可点「刷新」更新列表。思考和速度在「参数与预设」里调整。'];
   const cost=['costPanel','核对用量','首次建议只试 1 张。先看张数、预计点数和余额。0 点不等于 AI 免费，自动命名也可能调用 AI。'];
@@ -438,6 +477,13 @@ function bindStarterGuide(pop){
     first:['画第一张图','从空白画稿开始',[account,start,
       ['size','选择画幅','竖图适合人物，横图适合风景。初次可沿用现有尺寸，其余参数先不动。'],cost,
       ['generateBtn','手动生成','点击「生成图片」可能直接扣点，不一定有第二次确认。完成后到图库看结果。']]],
+    params:['参数调校入门：步数 / 引导 / 尺寸 / 种子','跟着高亮，先调出一张省点的图',[
+      ['model','选模型','想先省点试构图，选 V4.5 Full。画面描述复杂，试 V5 Full，留意 V5 剩余额度。'],
+      ['size','定尺寸','先选 1MP 以内：竖图 832×1216 画人物，横图 1216×832 画场景，方图 1024×1024 做头像。'],
+      ['steps','调步数 Steps','先用 28 步。想快些试构图可以降到 23 步；超过 28 步会超出 Opus 免费上限。'],
+      ['scale','调引导度 Scale','从 5.0 开始。漏画了描述的细节？试着往 6.5 调；颜色太重、线条太硬就往回调。'],
+      ['seed','选随机种子 Seed','留空或按 ↻ 每次抽新图。想保留某张图的构图，填回它的 Seed，只改一处词看看。'],
+      ['generateBtn','看报价再生成','采样器和噪声计划先用默认值，选 1 张，核对预计点数 / Anlas 和余额。确认后手动点「生成图片」，定位不会出图。']]],
     picture:['用自己的图片','导入、查看、再编辑',[
       ['importBtn','导入图片','选择要加入本地图库的图片，也可以把文件拖进工作台。导入本身不会生图。'],pick,
       ['reuseBtn','查看原图的提示词','有生成信息的图片可以载入提示词与参数。没有原词时，用「反推研究」从画面推测。'],study]],
@@ -474,6 +520,8 @@ function bindStarterGuide(pop){
     if(lineageBrowserOpen)return [$('lineageEditorTab'),'请先点「编辑工作台」返回，当前在图谱系。'];
     if(workflowActive&&['positive','reverseResearchOpen','continuousOpen','novelGenOpen'].includes(id))
       return [$('topMangaBtn'),'此步骤适用于普通画稿。需要时先退出漫画流。'];
+    const drawer=el.closest('.parameter-drawer');
+    if(drawer&&visible(drawer))drawer.open=true;
     if(id==='positive'&&visible(el.closest('label.prompt')))return [el.closest('label.prompt')];
     if(id==='galleryDockBtn'&&!visible(el)&&!$('gallerySection').hidden){
       const bar=$('galleryDivider');
@@ -504,7 +552,7 @@ function bindStarterGuide(pop){
     marked=target;
     target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
     target.classList.add('starter-highlight');
-    $('starterTipTitle').textContent=(i+1)+' / '+steps.length+'  ·  '+title;
+    $('starterTipTitle').textContent=(i+1)+' / '+steps.length+'  ·  '+DeskI18n.translate(title);
     $('starterTipText').textContent=why||body;
     $('starterStepNext').hidden=!!why||i===steps.length-1;
     hint.hidden=false;
@@ -552,6 +600,15 @@ function bindStarterGuide(pop){
     positionAppGuidePopover();
   }
   launcher.onclick=()=>switchPane(pane.hidden);
+  $('appGuideList').onclick=e=>{
+    const jump=e.target.closest('[data-guide-jump]')?.dataset.guideJump;
+    if(!jump)return;
+    if(jump==='params'){route='params';switchPane(true);return;}
+    closeAppGuide();
+    if(jump==='artist'){showLineageEditor();showArtistPanel();}
+    if(jump==='ai'){revealChatPanel();$('aiQuickSwitcherBtn').click();}
+    if(jump==='search')$('appGuideQuickCmdBtn').click();
+  };
   $('emptyStart').onclick=()=>{
     showRoute(null);toggleAppGuide(true);switchPane(true);
     $('starterRoutes').querySelector('button').focus({preventScroll:true});
@@ -598,14 +655,58 @@ function bindStarterGuide(pop){
 }
 
 const walkthroughSteps=[
-  ['从这里连接账号','选择 Shang 云端、自定义服务或官方账号。初次使用，可以先逛完工作台，再回来连接。'],
-  ['用一句话让 AI 写词','点亮「优化提示词」「只换画风」或「换视角」，输入框仍留给你。直接发送或补一句想法，AI 会把英文提示词填入画稿。'],
-  ['随时切换模型','点这里或按 Alt+M，切到内置 DeepSeek，使用 V5 专属优化。也可以从 21 个平台中选择自己的 API。'],
-  ['把画面和角色分开写','用中英文逗号分块调权，输入时可查 904 条中英 Tag。每个角色有独立提示词，打开「人物站位」就能拖动位置。'],
-  ['挑选画风和参考图','在「画师串」收藏或随机混搭画风，再点「AI 填入」。要保持人物或画风一致，可从旁边的「参考图」添加精确参考。'],
-  ['在预览里直接改图','放大主图，在底栏选涂抹重绘或加气泡。下方图库能切换角色文件夹，打开大画廊还能批量筛选。'],
-  ['📖 漫画创作台','从 42 套分镜中挑选版式，让 AI 滚动续画填满空格。试试破框和矢量气泡，最后一次导出多页。'],
-  ['准备好，开始创作','选好画幅和张数，核对点数后点「生成图片」。想再看一次，随时从顶栏「速览」打开引导。']
+  ['连接生图账号',
+    ['🎯 能做什么','登录后就能生成图片'],
+    ['✅ 推荐','Shang 云端，免配置'],
+    ['💡 也可选','自定义服务或官方账号']],
+  ['用中文让 AI 写词',
+    ['🎯 提示词','中文描述，自动回填英文词'],
+    ['✏️ 专注执行','只改你指定的地方'],
+    ['✨ 自由释放','让 AI 发挥，照常回填']],
+  ['切换 AI 模型',
+    ['💡 怎么用','按 Alt+M 打开模型列表'],
+    ['✅ 内置','DeepSeek 按量计费'],
+    ['🔑 自有 API','粘贴 Key，识别 21 个平台']],
+  ['画面和角色分开写',
+    ['🎯 画面','写画风、镜头和场景'],
+    ['👤 角色','每人单独写外貌和动作'],
+    ['📍 站位','拖动彩点安排人物位置']],
+  ['模型 & 画幅尺寸',
+    ['🎯 能做什么','选画风引擎与构图比例'],
+    ['✅ 推荐','V5 Full · 1MP 内最省点'],
+    ['💡 高清','先抽 832×1216，再 2× 放大']],
+  ['步数 Steps',
+    ['🎯 能做什么','控制 AI 打磨细节的次数'],
+    ['✅ 推荐','23–28 步，太低容易糊'],
+    ['⚠️ 注意','Opus 免费上限 28 步，超出扣点']],
+  ['引导度 Scale & 种子 Seed',
+    ['🎯 Scale','提示词影响力，推荐 5.0–6.5'],
+    ['⚠️ 太高','画面易发灰、颜色过饱和'],
+    ['🎲 抽卡编号','留空抽新图，锁定保构图改细节']],
+  ['采样器与噪声计划',
+    ['🎯 采样器','控制上色质感'],
+    ['✅ 推荐','Euler Ancestral'],
+    ['💡 噪声计划','保持默认即可']],
+  ['5 大开源画师图鉴',
+    ['🎯 选画风','点「画师串」切换 5 站'],
+    ['⚡ 复制自动收藏','开启后复制即标星'],
+    ['💡 悬停例图','S 保存 · D 填入画稿']],
+  ['直接改主图',
+    ['🖌️ 局部重绘','涂哪里，改哪里'],
+    ['🎬 导演工具','一键抠图、换表情'],
+    ['🔍 2× 放大','选好构图再升高清']],
+  ['📖 漫画创作台',
+    ['🎯 排分镜','先选 42 套版式中的一套'],
+    ['✨ 续画','让 AI 依次填满空格'],
+    ['💬 加对白','破框画笔搭配矢量气泡']],
+  ['锁住画风，快速找功能',
+    ['🔒 核心锁定','保护画风和人设'],
+    ['🛡️ 审查过滤','发送前拦截敏感词'],
+    ['💡 Ctrl+K','输入功能名直接打开']],
+  ['核对报价，一键出图',
+    ['🎯 先确认','张数、预计点数和余额'],
+    ['✅ 推荐','先生成 1 张试构图'],
+    ['💡 开始','点「生成图片」，到图库查看']]
 ];
 
 function startWalkthrough(){
@@ -647,7 +748,8 @@ function bindWalkthrough(pop){
   document.body.append(tour);
   const card=$('walkthroughCard'),spot=$('walkthroughSpot'),next=$('walkthroughNext'),back=$('walkthroughBack');
   const board=$('liveMangaBoard'),viewer=document.querySelector('.viewer');
-  let step=0,targets=[],scrollTarget,wasHidden,previousTab;
+  const parameters=$('model').closest('.parameter-drawer');
+  let step=0,targets=[],scrollTarget,wasHidden,previousTab,parametersOpen;
   const move=(node,x,y)=>{node.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0)';};
   // ResizeObserver runs after layout. Read all boxes together, never after writing styles.
   function position(){
@@ -664,7 +766,8 @@ function bindWalkthrough(pop){
       scrollTarget=null;
     }
     if(!tour.classList.contains('walkthrough-ready'))next.focus({preventScroll:true});
-    const after=right+w+28<=innerWidth,before=left>=w+28;
+    // Keep at least 8px by the spotlight and 12px by the window on narrow screens.
+    const after=right+w+20<=innerWidth,before=left>=w+20;
     const x=after?right+16:before?left-w-16:(left+right-w)/2;
     const y=after||before?(top+bottom-h)/2:innerHeight-bottom>=top?bottom+16:top-h-16;
     move(card,Math.max(12,Math.min(x,innerWidth-w-12)),Math.max(12,Math.min(y,innerHeight-h-12)));
@@ -673,11 +776,13 @@ function bindWalkthrough(pop){
     tour.classList.add('walkthrough-ready');
   }
   const observer=new ResizeObserver(position);
-  function leaveStep(){
+  const parameterStep=n=>n>=5&&n<=8;
+  function leaveStep(destination){
     observer.disconnect();
-    if(step===5)closeArtistPanel();
-    if(step===6)viewer.classList.remove('walkthrough-gallery');
-    if(step===7){
+    if(parameterStep(step)&&!parameterStep(destination))parameters.open=parametersOpen;
+    if(step===9)closeArtistPanel();
+    if(step===10)viewer.classList.remove('walkthrough-gallery');
+    if(step===11){
       board.hidden=true;
       board.classList.remove('walkthrough-preview');
       document.body.classList.remove('manga-board-on');
@@ -686,29 +791,34 @@ function bindWalkthrough(pop){
     }
   }
   function go(number){
-    leaveStep();
+    leaveStep(number);
     step=number;
     tour.dataset.step=String(step);
+    if(parameterStep(step))parameters.open=true;
     switch(step){
       case 1: targets=[$('accountBtn')];break;
       case 2:
         revealChatPanel();
-        targets=[$('chatQuickActions'),$('chatInput')];
+        targets=[$('chatInput'),$('chatQuickActions'),$('aiChatMode')];
         break;
       case 3: targets=[$('aiQuickSwitcherBtn')];break;
       case 4:
         targets=[$(workflowActive?'scenePositive':'positive').closest('label.prompt'),
           $(workflowActive?'workflowAddCharacter':'addCharacter').closest('.section-heading')];
         break;
-      case 5:
+      case 5: targets=[$('model'),$('size')];break;
+      case 6: targets=[$('steps')];break;
+      case 7: targets=[$('scale'),$('seed')];break;
+      case 8: targets=[$('sampler'),$('noise_schedule')];break;
+      case 9:
         showArtistPanel(false);
-        targets=[$('artistQuickBtn'),$('preciseReferenceQuickBtn')];
+        targets=[$('artistQuickBtn'),$('preciseReferenceQuickBtn'),$('artistQuicktag'),$('artistSitePicker')];
         break;
-      case 6:
+      case 10:
         viewer.classList.add('walkthrough-gallery');
         targets=[$('imageStage'),$('gallerySection')];
         break;
-      case 7:{
+      case 11:{
         // Use the actual workspace and layout renderer without creating a book,
         // setting dialog.open (an active editing session), saving or quoting.
         const page=mangaWalkthroughPage();
@@ -721,20 +831,25 @@ function bindWalkthrough(pop){
         targets=[page];
         break;
       }
-      case 8: targets=[$('generateBtn')];break;
+      case 12:
+        targets=[$('advancedPromptsToggle').closest('label'),$('topSendFilterToggle').closest('label'),
+          $('conciseModeToggle').closest('label'),$('appGuideBtn')];
+        break;
+      case 13: targets=[$('costPanel'),$('generateBtn')];break;
     }
-    const [title,text]=walkthroughSteps[step-1],total=walkthroughSteps.length;
+    const [title,...rows]=walkthroughSteps[step-1],total=walkthroughSteps.length;
     $('walkthroughCount').textContent=step+' / '+total;
     $('walkthroughProgress').style.transform='scaleX('+step/total+')';
     $('walkthroughTitle').textContent=title;
-    $('walkthroughText').textContent=step===2&&isPureChat()?'自由释放里，点亮「优化提示词」等按钮只会添加一句简短要求。你可以直接发送，也可以补充画面想法。':text;
+    $('walkthroughText').innerHTML=rows.map(([label,tip])=>
+      '<span><strong>'+escapeHTML(label)+'</strong>　'+escapeHTML(tip)+'</span>').join('\n');
     next.textContent=step===total?'开始创作':'下一步';
     back.disabled=step===1;
-    scrollTarget=targets.find(node=>!node.hidden);
+    scrollTarget=parameterStep(step)?parameters:targets.find(node=>!node.hidden);
     for(const target of [...targets,card])observer.observe(target);
   }
   function finish(result){
-    leaveStep();
+    leaveStep(0);
     step=0;
     if(wasHidden){
       document.body.classList.add('ai-hidden');
@@ -779,6 +894,7 @@ function bindWalkthrough(pop){
     showLineageEditor();
     closeEditorOverlays();
     wasHidden=document.body.classList.contains('ai-hidden');
+    parametersOpen=parameters.open;
     previousTab=chatLeftTab;
     for(const menu of document.querySelectorAll(':popover-open'))menu.hidePopover();
     go(1);

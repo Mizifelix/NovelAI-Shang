@@ -101,7 +101,7 @@ class ArtistStyles:
             previous = self.store.get(SITE_KEY, {})
             bundles = self.store.get(BUNDLES_KEY, {})
             pending = {i['id']: i for i in self._items()
-                       if not i.get('reference_detached')
+                       if not i.get('reference_detached') and not i.get('source_site')
                        and (legacy_source is None or (not i.get('source_key') and i.get('source') == legacy_source))
                        and (refresh or not _site_record(i, bundles.get(i['id']), previous))}
         identities = {}
@@ -155,7 +155,7 @@ class ArtistStyles:
         if records is None:
             records = self.store.get(SITE_KEY, {})
         site = _site_record(item, bundle, records)
-        return {**item, **section, 'site_match': site.get('match'),
+        return {**item, **section, 'favorite': item.get('favorite', False), 'site_match': site.get('match'),
                 'site_prompt': site.get('prompt') if site.get('valid') else None,
                 'source_key': item.get('source_key') or (site.get('source_key') if site.get('valid') else None),
                 'source_restricted': _restricted(item, section, site),
@@ -169,6 +169,18 @@ class ArtistStyles:
             bundles = self.store.get(BUNDLES_KEY, {})
             records = self.store.get(SITE_KEY, {})
             return [self._public(item, sections, bundles, records) for item in self._items()]
+
+    def toggle_favorite(self, item_id, favorite=None):
+        if favorite is not None and not isinstance(favorite, bool):
+            raise ValueError('收藏标记须为布尔值')
+        with self.lock, self.store.lock:
+            items = self._items()
+            item = next((entry for entry in items if entry['id'] == item_id), None)
+            if item is None:
+                raise ValueError('这个画师串已删除')
+            item['favorite'] = not item.get('favorite') if favorite is None else favorite
+            self.store.put(KEY, items)
+            return self._public(item)
 
     def study_references(self, ids, include_restricted, *, running=False):
         """Snapshot only the explicitly picked examples and their saved prompt fields."""
@@ -295,7 +307,8 @@ class ArtistStyles:
             records = self.store.get(SITE_KEY, {})
         for item in items:
             section = sections.get(item['id'], {})
-            if is_v45(section.get('source_codex'), section.get('source_path'), item.get('source'), item.get('name')):
+            if section.get('category') == 'v45_artist' or is_v45(
+                    section.get('source_codex'), section.get('source_path'), item.get('source'), item.get('name')):
                 continue
             restricted = _restricted(item, section, _site_record(item, bundles.get(item['id']), records))
             raw = bundles.get(item['id'], {}).get('positive') or item['text']
@@ -478,10 +491,17 @@ class ArtistStyles:
             raise ValueError('例图操作无效')
         source_key = value.get('source_key')
         source = value.get('source')
+        for flag in ('favorite', 'auto_captured'):
+            if flag in value and not isinstance(value[flag], bool):
+                raise ValueError('收藏标记须为布尔值')
+        web = isinstance(source_key, str) and re.fullmatch(r'web:([a-z_]{1,32}):[a-f0-9]{16}', source_key)
         gallery = isinstance(source_key, str) and re.fullmatch(r'gallery:[0-9a-f]{64}', source_key)
         if gallery:
             if bundle is None or (not value.get('id') and category is None):
                 raise ValueError('图库收藏须包含完整提示词和分区')
+        elif web:
+            if value.get('source_site', web[1]) != web[1]:
+                raise ValueError('画师串来源站点不一致')
         elif source_key is not None and (not isinstance(source_key, str) or len(source_key) > 500
                                          or not re.fullmatch(r'(?:codex|community|external):[^\s?#]+', source_key)):
             raise ValueError('画师串来源标识无效')
@@ -501,8 +521,11 @@ class ArtistStyles:
                     item = next(i for i in items if i['id'] == existing['id'])
                     if image_action == 'replace' and not existing['has_example'] and not existing.get('image_removed'):
                         self._write_images(existing['id'], image_bytes)
-                    if value.get('source_restricted') and not item.get('source_restricted'):
-                        item['source_restricted'] = True
+                    # Reimport may add a star or missing cover, never replace local edits.
+                    flags = {k: True for k in ('source_restricted', 'favorite', 'auto_captured')
+                             if value.get(k) and not item.get(k)}
+                    if flags:
+                        item.update(flags)
                         self.store.put(KEY, items)
                     return self._public(item)
             existed = bool(sid)
@@ -531,7 +554,7 @@ class ArtistStyles:
                             source_key = old['source_key']
                         else:
                             reference = source_key = None
-                            for key in ('source', 'source_key', 'ai_reference'):
+                            for key in ('source', 'source_key', 'source_site', 'auto_captured', 'ai_reference'):
                                 item.pop(key, None)
                             item['reference_detached'] = True
                             if sid in sections:
@@ -553,8 +576,13 @@ class ArtistStyles:
             if reference is not None:
                 item['ai_reference'] = reference
             item.update({'name': name, 'text': text, 'updated': now})
+            if 'favorite' in value:
+                item['favorite'] = value['favorite']
             if source_key:
                 item['source_key'] = source_key
+                if web:
+                    item['source_site'] = web[1]
+                    item['auto_captured'] = item.get('auto_captured') or value.get('auto_captured', False)
             if gallery:
                 item['reference_detached'] = True
             if value.get('source_restricted'):
@@ -566,7 +594,7 @@ class ArtistStyles:
                 bundles = self.store.get(BUNDLES_KEY, {})
                 bundles[sid] = bundle
                 self.store.put(BUNDLES_KEY, bundles)
-            if not value.get('id') and source_key and not gallery and (bundle or reference):
+            if not value.get('id') and source_key and not gallery and not web and (bundle or reference):
                 # The website just supplied the exact image bundle. No second, catalog-wide scan.
                 records = self.store.get(SITE_KEY, {})
                 records[sid] = {'stamp': _site_stamp(item, bundle), 'match': 'source', 'valid': True,
@@ -596,7 +624,7 @@ class ArtistStyles:
         with self.lock, self.store.lock:
             sections = self.store.get(SECTIONS_KEY, {})
             snapshot = {item['id']: item for item in self._items()
-                        if not item.get('reference_detached') and (item['id'] not in sections or
+                        if not item.get('reference_detached') and not item.get('source_site') and (item['id'] not in sections or
                         (sections[item['id']]['category'] == 'pending' and sections[item['id']].get('mode') != 'manual'))}
         resolved = catalog.classify_saved(list(snapshot.values())) if snapshot else {}
         changed = 0
@@ -623,7 +651,7 @@ class ArtistStyles:
         bundles = self.store.get(BUNDLES_KEY, {})
         records = self.store.get(SITE_KEY, {})
         for item in self._items():
-            if (item['id'] in bundles) != full:
+            if not item.get('source_site') and (item['id'] in bundles) != full:
                 continue
             site = _site_record(item, bundles.get(item['id']), records)
             key = item.get('source_key') or (site.get('source_key') if site.get('valid') else None)

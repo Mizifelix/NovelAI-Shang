@@ -543,7 +543,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.165','Android version')
+  check($('.brand').title === brand + ' · 2.0.166','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -2096,7 +2096,7 @@ test('Chrome: import hidden metadata, reuse, undo blank canvas, organize offline
   })
 })
 
-test('Chrome: one-shot shortcuts, DeepSeek preference and all seven walkthrough panels', async () => {
+test('Chrome: one-shot shortcuts, DeepSeek preference and ten walkthrough panels in three languages', async () => {
   function setup() {
     localStorage.provider = JSON.stringify({id:'openai',protocol:'openai',model:'deepseek-chat',
       baseUrl:'https://api.openai.com/v1',key:'ai-offline'})
@@ -2151,8 +2151,13 @@ test('Chrome: one-shot shortcuts, DeepSeek preference and all seven walkthrough 
     const key = key => overlay.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}))
     check(overlay.open && !$('#deepseekOptimization').checked,'First launch and persistent optimizer switch')
     const draft = $('#prompt').value
-    const steps = [['studio','#preview'],['write','#quick'],['write','#modes'],['palette','#openQuicktagBtn'],
-      ['gallery','#gallery .filters'],['studio','#tourTools #tools'],['params','#config #channels']]
+    const lang = document.documentElement.lang
+    const labels = {'zh-CN':'🎯 能做什么|✅ 推荐|💡 提示',en:'🎯 Goal|✅ Try|💡 Tip',ja:'🎯 できること|✅ おすすめ|💡 ヒント'}
+    const steps = [['studio','#preview'],['write','#aiChatMode,#quick'],['write','#polarity,#modes'],
+      ['params','#model,#sizeGroup,#sizes'],['params','#stepPresets,#steps'],['params','#scale,#seed'],
+      ['palette','#artistSites,#artistAuto,#openQuicktagBtn'],['gallery','#gallery .filters,#compare'],
+      ['studio','#tourTools #tools,#tourTools #refBadge'],['params','#config #channels,#config #relayCheck']]
+    const advanced = $('#advanced').open
     for (const [i,[tab,id]] of steps.entries()) {
       if (i === 1) key('ArrowRight')
       else if (i === 2) {
@@ -2162,18 +2167,42 @@ test('Chrome: one-shot shortcuts, DeepSeek preference and all seven walkthrough 
         click('#tourNext')
       } else if (i) click('#tourNext')
       await settle()
-      const box = $('#tourCard').getBoundingClientRect()
+      const box = $('#tourCard').getBoundingClientRect(), ring = $('.tour-focus').getBoundingClientRect()
+      const text = $('#tourTip').innerText
       check($('nav .active').dataset.page === tab && document.body.dataset.page === tab &&
-        $(id).offsetWidth && $('#tourCount').textContent === (i+1) + ' / 7','Walkthrough step ' + (i+1))
-      check($('.tour-focus').offsetWidth && $('#tourTitle').textContent && $('#tourTip').textContent &&
+        $('#tourCount').textContent === (i+1) + ' / 10','Walkthrough step ' + (i+1))
+      const rows = [...document.querySelectorAll('#tourTip p')]
+      check(rows.map(row => row.firstElementChild.innerText).join('|') === labels[lang] &&
+        rows.every(row => row.offsetHeight && row.lastElementChild.innerText.trim()),'Three localized rows '+lang+' '+i)
+      check(ring.width && ring.height && $('#tourTitle').textContent &&
         box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,'On-screen card ' + i)
-      if (i === 5) check($('#tourTools #refBadge').offsetWidth && $('[data-tool=director]').offsetWidth,'Reference and Director')
-      if (i === 6) check($('#config').open && $('#config .tour-start').offsetWidth && $('#model').offsetWidth,'Settings and model')
+      for (const selector of id.split(',')) {
+        const r = $(selector).getBoundingClientRect()
+        check(r.width && r.height && r.top >= ring.top-1 && r.left >= ring.left-1 && r.right <= ring.right+1 &&
+          r.bottom <= ring.bottom+1,'Spotlight on '+selector+' '+lang)
+        check(box.left >= r.right || box.right <= r.left || box.top >= r.bottom || box.bottom <= r.top,
+          'Card clears '+selector+' '+lang)
+      }
+      if (i === 1) check(text.includes({'zh-CN':'自由释放',en:'Free Release',ja:'フリー解放'}[lang]),'Free Release')
+      if (i === 3) check(['V5 Full','V4.5','1 MP'].every(word => text.includes(word)),'Models and cost limit')
+      if (i === 4) check(text.includes('23–28') && $('#tourHint').innerText.includes('28'),'Paid steps')
+      if (i === 5) {
+        check(text.includes('5.0–6.5'),'Scale range')
+        for (const control of ['steps','scale','sizeGroup','seed','sampler']) {
+          const hint = document.getElementById($('#'+control).getAttribute('aria-describedby'))
+          check(hint.offsetHeight && hint.innerText.trim() && hint.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(hint).lineHeight)),
+            'Single-line parameter hint '+control)
+        }
+      }
+      if (i === 6) check($('#artistSites').children.length === 5 && $('#codexAutoSave').offsetWidth,'Five sites and auto-save')
+      if (i === 8) check($('[data-tool=director]').offsetWidth,'Reference and Director')
+      if (i === 9) check($('#config').open && $('#config .tour-start').offsetWidth && $('#model').offsetWidth,'Settings and model')
     }
     click('#tourNext')
     check(!document.querySelector('dialog[open]') && document.body.dataset.page === 'studio' &&
       $('#prompt').value === draft && $('#edit #tools') && $('#badges #refBadge') && !calls.llm && !calls.catalog.length &&
-      localStorage.walkthrough === 'completed','Finish safely, without a catalog request or a new draft')
+      $('#relayUtilities #relayCheck') && $('#advanced').open === advanced &&
+      localStorage.walkthrough === 'completed','Restore controls, without a catalog request or a new draft')
   }
   async function reopen() {
     check(!$('#walkthrough').open,'Completed state suppresses auto-start')
@@ -2208,6 +2237,17 @@ test('Chrome: one-shot shortcuts, DeepSeek preference and all seven walkthrough 
       check($('#walkthrough').open,'Manual start from Settings')
       $('#walkthrough').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
       check(!document.querySelector('dialog[open]') && document.body.dataset.page === 'studio','Escape cleanup')`)
+    for (const [lang,width,height] of [['en',320,568],['ja',812,375]]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1})
+      await evalJS(`localStorage.language = '${lang}'`)
+      await send('Page.navigate',{url:url+'?'+lang})
+      for (let i=0;i<150 && !await evalJS('location.search === "?'+lang+'" && document.body?.dataset.ready');i++) await sleep(20)
+      await evalJS(`$('#advanced').open = false
+        click('#openGuide')
+        click('#quickGuideDialog .tour-start')
+        check(document.documentElement.lang === '${lang}','Tour language')
+        ;(${tour})()`)
+    }
     assert.deepEqual(errors,[])
   })
 })
