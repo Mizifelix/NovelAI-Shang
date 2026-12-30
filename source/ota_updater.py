@@ -84,7 +84,8 @@ def _verify(data, signature, shell_version):
         if _version(manifest['min_shell_version']) > shell_version:
             raise ValueError('请先升级桌面端至 ' + manifest['min_shell_version'] + ' 或更高版本')
         for source in manifest['sources']:
-            _directory(source)
+            if urlsplit(_directory(source)).path.rstrip('/').endswith('/ota-private'):
+                raise ValueError('热更新下载源与客户端通道不符')
         layout = _public_layout()
         allowed = {'index.html', 'ui-manifest.json', *layout['styles']}
         allowed.update(name for _, name in layout['scripts'])

@@ -110,7 +110,7 @@ const labels = {
   relaySeatPrice: ['{n}/月', '{n}/month', '月額 {n}'],
   relaySeatAnlas: ['{n} Anlas/月', '{n} Anlas/month', '月 {n} Anlas'],
   relaySeatDaily: ['每日 {n} 次 V5', '{n} V5 generations/day', 'V5 は 1 日 {n} 回'],
-  relaySeatDailyUnlimited: ['每日 V5 不限次', 'Unlimited daily V5', 'V5 の 1 日上限なし'],
+  relaySeatDailyUnlimited: ['不设日限 · 官方 V5 恢复池', 'No daily cap · official V5 recovery pool', '日次上限なし・公式V5回復枠'],
   relaySeatUnlimited: ['V4.5 无限', 'Unlimited V4.5', 'V4.5 無制限'],
   relaySeatLeft: ['剩 {n} 席', 'Seats left: {n}', '残り {n} 枠'],
   relaySeatSoldOut: ['已售罄', 'Sold out', '完売'],
@@ -179,6 +179,8 @@ const labels = {
   otaKey: ['L1 验签公钥', 'L1 verification key', 'L1 検証用公開鍵'],
   otaKeyHelp: ['安卓应用将安装此密钥签名的更新。更改前请通过可信渠道核对公钥。浏览器仅验签。', 'Android installs updates signed with this key. Verify it independently before changing it. Browsers only check signatures.', 'Android ではこの鍵で署名された更新を適用します。変更前に信頼できる経路で確認してください。ブラウザでは署名検証のみです。'],
   otaApplied: ['热更新已就绪（v{n}）', 'Update ready (v{n})', '更新の準備完了（v{n}）'],
+  otaReadyBanner: ['新版本 {n} 已就绪 · 点此重启生效', 'Version {n} is ready · Tap to restart', '新バージョン {n} の準備完了 · タップして再起動'],
+  otaDownload: ['下载新版 APK · 2.0.162 起支持自动热更新', 'Download the latest APK · Automatic updates from 2.0.162', '最新版 APK をダウンロード · 2.0.162 以降は自動更新に対応'],
   otaRestart: ['立即重启生效', 'Restart to apply', '再起動して適用'],
   otaError: ['热更新失败，请稍后重试', 'Update failed. Try again later.', '更新に失敗しました。後で再試行してください'],
   otaVerified: ['新清单验签通过，未安装', 'New manifest verified, not installed', '新しい署名を検証済み・未インストール'],
@@ -646,14 +648,33 @@ const labels = {
   chatMode: ['AI 模式', 'AI mode', 'AI モード'],
   chatPrompt: ['提示词', 'Prompt', 'プロンプト'],
   chatStrict: ['专注执行', 'Strict', '指示厳守'],
-  chatPure: ['纯净对话', 'Pure chat', 'チャット'],
+  chatPure: ['自由释放', 'Free Release', 'フリー解放'],
+  freeTip: [
+    '自由释放：面向 GPT / Gemini / Claude。只用本模式的指令，快捷按钮仅添加简短意图。',
+    'Free Release for GPT / Gemini / Claude uses its own instructions. Shortcuts add only a short request.',
+    'GPT / Gemini / Claude 向けのフリー解放。専用の指示を使い、ショートカットは短い要望だけを追加します。'
+  ],
+  freeHint: [
+    '适合 GPT / Gemini / Claude · 只回填有改动的内容',
+    'For GPT / Gemini / Claude · Only changes are applied',
+    'GPT / Gemini / Claude 向け · 変更箇所だけ反映'
+  ],
+  freeDescribe: ['自由描述你的想法，或指定要修改的部分…', 'Share an idea or specify what to change…', 'アイデアや変更したい部分を自由に入力…'],
+  freeLimit: [
+    '当前模型最多支持 {n} 个角色。画稿未改动，请减少角色或自行切换模型。',
+    'This model supports up to {n} characters. Your draft is unchanged. Use fewer characters or choose another model.',
+    '現在のモデルは{n}人までです。下書きは変更していません。人数を減らすか、モデルを選び直してください。'
+  ],
+  freeUnchanged: ['没有需要回填的改动', 'No changes to apply', '反映する変更はありません'],
+  freeDraftChanged: ['画稿已更改，未覆盖当前内容', 'Draft edited while waiting. Nothing was overwritten.', '編集中のため、現在の下書きは上書きしませんでした'],
   systemPrompt: ['系统提示词', 'System prompt', 'システム指示'],
   promptModeTab: ['提示词模式指令', 'Prompt instructions', 'プロンプトの設定'],
   strictModeTab: ['专注执行指令', 'Strict instructions', '指示厳守の設定'],
+  freeModeTab: ['自由释放指令', 'Free Release instructions', 'フリー解放の設定'],
   promptHelp: [
-    '纯净对话不会使用这两套写词指令。',
-    'Pure chat uses neither set of instructions.',
-    'チャットでは、どちらの指示も使いません。'
+    '三种模式分别保存指令。自由释放不附加其他模式的写词规则。',
+    'Each mode has its own instructions. Free Release adds no writing rules from other modes.',
+    '指示はモードごとに保存されます。フリー解放では他のモードの作成ルールを追加しません。'
   ],
   promptDefault: ['默认', 'Default', '標準'],
   promptCustom: ['已自定义', 'Custom', 'カスタム'],
@@ -799,7 +820,7 @@ export function t(key) {
 }
 
 export function translate() {
-  document.querySelector('.brand').title = t('brand') + ' · 2.0.163'
+  document.querySelector('.brand').title = t('brand') + ' · 2.0.165'
   for (const el of document.querySelectorAll('[data-i]')) {
     const text = t(el.dataset.i)
     el.textContent = el.dataset.n === undefined ? text : text.replace('{n}',el.dataset.n)

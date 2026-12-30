@@ -13,7 +13,7 @@ from chat_sessions import (read_history, write_history, new_chat, matching_turns
                            model_settings, selected_chat_model)
 from ai_model_options import openai_capabilities, saved_selection, validate_options, apply_openai_options, efforts_by_mode
 from ai_runtime import AIReplyError, ignore_progress, OUTPUT_LIMIT_REASONS, normalize_finish_reason
-from assistant_settings import (DEFAULT_INSTRUCTIONS, PURE_CHAT_INSTRUCTIONS, assistant_instructions,
+from assistant_settings import (DEFAULT_INSTRUCTIONS, free_instructions, assistant_instructions,
                                 instruction_state, reference_free_history, viewpoint_turn_reminder)
 from send_filter_settings import (filter_outbound_history, prepare_outbound_payload, filter_outbound_context,
                                   reply_character_name, renumber_character_names)
@@ -38,14 +38,16 @@ SYSTEM_PROMPT = DEFAULT_INSTRUCTIONS
 
 def response_schema(*, pure_chat=False):
     text = {'type': 'string'}
+    prompt = {'type': ['string', 'null']} if pure_chat else text
     core = {'type': 'object', 'properties': {side: {'type': ['string', 'null']} for side in ('positive', 'negative')},
             'required': ['positive', 'negative'], 'additionalProperties': False}
     character = {'type': 'object', 'properties': {'id': {'type': 'integer', 'minimum': 1}, 'name': text,
-                 'positive': text, 'negative': text, 'core': core},
+                 'positive': prompt, 'negative': prompt, 'core': core},
                  'required': ['id', 'name', 'positive', 'negative', 'core'], 'additionalProperties': False}
     fields = ('reply', 'base_positive', 'base_negative') if pure_chat else ('message', 'positive', 'negative')
     properties = {'status': {'type': 'string', 'enum': ['ok', 'refused', 'needs_input']},
-                  **dict.fromkeys(fields, text), 'characters': {'type': 'array', 'items': character}, 'core': core}
+                  fields[0]: text, fields[1]: prompt, fields[2]: prompt,
+                  'characters': {'type': ['array', 'null'] if pure_chat else 'array', 'items': character}, 'core': core}
     return {'type': 'json_schema', 'name': 'novelai_prompts', 'strict': True,
             'schema': {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}}
 
@@ -90,7 +92,7 @@ def decode_reply_json(text):
         if plain_reply_refusal(text):
             raise AIReplyError('refused', text) from original_error
         decoder = json.JSONDecoder()
-        tokens = re.compile(r'</?think\s*>|```(?:json)?[ \t]*(?:\r?\n|$)|[\[{]',
+        tokens = re.compile(r'</?think\s*>|</?prompt_json\s*>\s*|```(?:json)?[ \t]*(?:\r?\n|$)|[\[{]',
                             re.MULTILINE | re.IGNORECASE)
         think_tags = re.compile(r'</?think\s*>', re.IGNORECASE)
         fence_end = re.compile(r'^[ \t]*```[ \t]*\r?$', re.MULTILINE)
@@ -115,7 +117,14 @@ def decode_reply_json(text):
                 raise json.JSONDecodeError('思考标签不匹配，不能确定完整结果', text, token.start())
             if values:
                 raise json.JSONDecodeError('回复中有多个 JSON 结果或代码块，不能确定填入哪一份', text, token.start())
-            if marker.startswith('```'):
+            if marker.startswith('<prompt_json'):
+                # Decode before matching the end tag: a JSON string may contain literal tags.
+                value, end = decoder.raw_decode(text, token.end())
+                closing = re.compile(r'\s*</prompt_json\s*>', re.IGNORECASE).match(text, end)
+                if not closing:
+                    raise json.JSONDecodeError('提示词 JSON 标签未闭合或内容不唯一', text, end)
+                cursor = closing.end()
+            elif marker.startswith('```'):
                 closing = fence_end.search(text, token.end())
                 # An absent closing fence is harmless only when the entire body
                 # is already valid JSON; json.loads must consume it unchanged.
@@ -172,7 +181,7 @@ def _reply_status(value):
                            ('AI 拒绝了请求' if status == 'refused' else 'AI 需要补充信息'))
 
 
-def _reply_slots(changes, names, expected, originals, targets):
+def _reply_slots(changes, names, expected, originals, targets, *, pure_chat=False):
     """Resolve original owners before restoring any filtered fields or locked cores."""
     ids = [owner.get('id') for owner in changes]
     ids = [int(cid) if isinstance(cid, str) and cid.strip().isascii() and cid.strip().isdecimal()
@@ -180,6 +189,14 @@ def _reply_slots(changes, names, expected, originals, targets):
     if len(ids) >= len(expected) and set(ids) == set(range(len(ids))):
         ids = [cid + 1 for cid in ids]
     ids = [cid if cid and cid > 0 else None for cid in ids]
+    slots = {}
+    if pure_chat:
+        # A delta's id is the original slot, not its position in a compacted final list.
+        supplied = [cid for cid in ids if cid is not None]
+        if len(set(supplied)) != len(supplied) or any(
+                'id' in row and cid is None for row, cid in zip(changes, ids)):
+            raise ValueError('AI 返回角色 id 重复或无效，未填入')
+        slots = {p: cid - 1 if cid <= len(expected) else None for p, cid in enumerate(ids) if cid is not None}
 
     aliases = [re.fullmatch(r'(?:角色|人物|Role)\s*([1-9][0-9]*)', name, re.I) for name in names]
     matches = []
@@ -196,9 +213,8 @@ def _reply_slots(changes, names, expected, originals, targets):
     compact = (ids == list(range(1, len(ids) + 1))
                and all(i >= p for p, i in named) and any(i > p for p, i in named)
                and [i for _, i in named] == sorted(i for _, i in named))
-    slots = {}
     for pos, index in named:
-        if compact or not aliases[pos] or ids[pos] is None:
+        if pos not in slots and index not in slots.values() and (compact or not aliases[pos] or ids[pos] is None):
             slots[pos] = index
 
     # Reserve all reliable identities first: an anonymous row must not steal a later id.
@@ -219,6 +235,8 @@ def _reply_slots(changes, names, expected, originals, targets):
     for pos, candidates in enumerate(matches):
         if pos in slots:
             continue
+        if pure_chat and len(changes) < len(expected):
+            raise ValueError('AI 返回的部分角色缺少可唯一匹配的 id，未填入')
         free = [i for i in range(len(expected)) if i not in used]
         if not aliases[pos] and candidates:
             free = [i for i in free if i in candidates] or free
@@ -229,40 +247,76 @@ def _reply_slots(changes, names, expected, originals, targets):
     return [slots[p] for p in range(len(changes))]
 
 
-def validate_result(value, context, allow_empty=False, original_context=None, *, targets=()):
+def _free_kept_slots(slots, source, message):
+    missing = set(range(len(source['characters']))) - set(slots)
+    # Only a standalone user command can authorize deletion, never a quote or the model's reply.
+    delete = re.fullmatch(
+        r'(?:(?:请)?(?:删除|移除|删掉|去掉|清空)\s*(?:(?:所有|全部)的?(?:角色|人物)|(?:角色|人物)\s*([1-9]\d?))'
+        r'|(?:delete|remove)\s+(?:all characters|character\s*([1-9]\d?)))[。.!！]?', message.strip(), re.I)
+    if not delete:
+        return missing
+    target = delete[1] or delete[2]
+    removed = missing if not target else missing.intersection({int(target) - 1})
+    blocks = source.get('readonly', {}).get('characters', [])
+    for index in removed:
+        owner = source['characters'][index]
+        if any(owner.get('core', {}).get(side + '_locked') or owner.get('prompt_chunks', {}).get(side)
+               or (index < len(blocks) and blocks[index].get(side)) for side in ('positive', 'negative')):
+            raise ValueError('不能移除带锁定核心或只读词块的角色，未填入')
+    return missing - removed
+
+
+def validate_result(value, context, allow_empty=False, original_context=None, *, targets=(), pure_chat=False, message=''):
     if not isinstance(value, dict) or not _reply_has_fields(value):
         raise AIReplyError('error', '回复没有可识别的提示词内容；原文已保留')
     expected = context['characters']
-    originals = original_context['characters'] if original_context is not None else expected
+    source = context if original_context is None else original_context
+    originals = source['characters']
     changes = next((value[key] for key in _CHARACTER_ALIASES if key in value and value[key] is not None), None)
     if changes is None:
         # An omitted field is not an explicit request to delete every role.
         changes = [{'id': i + 1} for i in range(len(expected))]
     if not isinstance(changes, list):
         raise ValueError('AI 返回人物须为列表')
-    if context.get('story') is not None and len(changes) != len(expected):
-        raise ValueError('分镜中请先通过管理角色添加人物；原文已保留')
     if len(changes) > context['character_limit']:
         raise ValueError('AI 返回人物超过当前模型数量限制')
     if any(not isinstance(owner, dict) for owner in changes):
         raise ValueError('AI 返回人物须为对象')
-    result = {side: _reply_text(value, _PROMPT_ALIASES[side], context[side]) for side in ('positive', 'negative')}
-    result['core'] = _reply_core(value, context)
+
+    def fields(owner, visible, local, base=False):
+        result = {}
+        for side, aliases in _PROMPT_ALIASES.items():
+            key = 'base_' + side if base else side
+            # An explicit null must win even if a compatibility relay also supplied an alias.
+            text = _reply_text(owner, (key,) if pure_chat and key in owner else aliases, None)
+            if text is None:
+                text = visible.get(side, '')
+                if pure_chat and text != local.get(side, ''):
+                    # The editor owns the exact unfiltered text. Never persist it in replay.
+                    result.setdefault('unchanged', []).append(side)
+            result[side] = text
+        result['core'] = _reply_core(owner, local if pure_chat else visible)
+        return result
+
+    result = fields(value, context, source, base=True)
     names = [_reply_text(owner, ('name',), '').strip() for owner in changes]
-    slots = _reply_slots(changes, names, expected, originals, targets)
-    if context.get('story') is not None and None in slots:
+    slots = _reply_slots(changes, names, expected, originals, targets, pure_chat=pure_chat)
+    rows = list(zip(slots, names, changes))
+    if pure_chat:
+        rows.extend((i, '', {}) for i in _free_kept_slots(slots, source, message))
+        if len(rows) > context['character_limit']:
+            raise ValueError('AI 返回人物超过当前模型数量限制')
+    if context.get('story') is not None and (None in slots or len(rows) != len(expected)):
         raise ValueError('分镜中请先通过管理角色添加人物；原文已保留')
     characters = []
     # Stable sort keeps additions in reply order, regardless of their supplied numbers.
-    for pos in sorted(range(len(changes)), key=lambda p: len(expected) if slots[p] is None else slots[p]):
-        index, owner = slots[pos], changes[pos]
-        original = expected[index] if index is not None else {}
+    for index, name, owner in sorted(rows, key=lambda row: len(expected) if row[0] is None else row[0]):
+        original = originals[index] if index is not None else {}
         characters.append({
             'id': len(characters) + 1,
             'source_index': index,
-            'name': reply_character_name(names[pos], originals[index]['name'] if index is not None else ''),
-            **{side: _reply_text(owner, _PROMPT_ALIASES[side], original.get(side, '')) for side in ('positive', 'negative')},
-            'core': _reply_core(owner, original),
+            'name': reply_character_name(name, original.get('name', '')),
+            **fields(owner, expected[index] if index is not None else {}, original),
         })
     renumber_character_names(characters)
     result['characters'] = characters
@@ -271,7 +325,7 @@ def validate_result(value, context, allow_empty=False, original_context=None, *,
     return result
 
 
-def parse_prompt_reply(value, context, allow_empty=False, original_context=None, *, attachments=(), pure_chat=False):
+def parse_prompt_reply(value, context, allow_empty=False, original_context=None, *, attachments=(), pure_chat=False, message=''):
     while isinstance(value, dict):
         _reply_status(value)
         if _reply_has_fields(value):
@@ -282,7 +336,8 @@ def parse_prompt_reply(value, context, allow_empty=False, original_context=None,
         value = wrapped[0]
     targets = [c['target_id'] for item in attachments if item['kind'] == 'reference'
                for c in item['reference']['characters'] if 'target_id' in c]
-    result = validate_result(value, context, allow_empty, original_context, targets=targets)
+    result = validate_result(value, context, allow_empty, original_context, targets=targets,
+                             pure_chat=pure_chat, message=message)
     if pure_chat and ('reply' in value or 'message' in value):
         result['reply'] = _reply_text(value, ('reply', 'message'), '')
     return result
@@ -297,7 +352,13 @@ def assistant_input(history, message, attachments, context, send_filter, pure_ch
     for user, assistant in matching_turns(history, pure_chat):
         if pure_chat:
             # Older pure turns contain plain text; never parse them as prompt JSON or resend old files.
-            replay.extend({'role': item['role'], 'content': item['content']} for item in (user, assistant))
+            content = assistant['content']
+            if assistant.get('structured') and '"unchanged"' in content:
+                result = json.loads(content)
+                for owner in (result, *result['characters']):
+                    owner.pop('unchanged', None)
+                content = json.dumps(result, ensure_ascii=False)
+            replay.extend([{'role': 'user', 'content': user['content']}, {'role': 'assistant', 'content': content}])
         elif prompt_result_has_text(json.loads(assistant['content'])):
             replay.extend(reference_free_history((user, assistant), advanced))
     body = message if pure_chat else request_text(message, filtered) + viewpoint_turn_reminder(message)
@@ -782,8 +843,10 @@ class ChatGPTClient:
         token = self._token(profile_id)
         original_context = context
         context, outbound = assistant_input(history, message, attachments, context, send_filter, pure_chat)
-        inputs = [{'role': item['role'], 'content': content_blocks(item['content'], item.get('attachments', []), 'responses') if item['role'] == 'user' else item['content']} for item in outbound]
-        instructions = PURE_CHAT_INSTRUCTIONS if pure_chat else assistant_instructions(
+        inputs = [{'role': item['role'], 'content': content_blocks(
+            item['content'], item.get('attachments', []), 'responses', pure_chat=pure_chat)
+            if item['role'] == 'user' else item['content']} for item in outbound]
+        instructions = free_instructions(self.store) if pure_chat else assistant_instructions(
             self.store, context.get('token_budget', {}).get('advanced_prompts_enabled', True), skills)
         payload = {'model': model, 'instructions': instructions, 'input': inputs, 'store': False, 'stream': True,
                    'text': {'format': response_schema(pure_chat=pure_chat)}}
@@ -794,7 +857,7 @@ class ChatGPTClient:
             text = read_completed_response(response, emit)
         emit('validating')
         result = parse_prompt_reply(decode_reply_json(text), context, allow_empty, original_context,
-                                    attachments=attachments, pure_chat=pure_chat)
+                                    attachments=attachments, pure_chat=pure_chat, message=message)
         turn = assistant_turn(message, attachments, model, selected_reasoning, result, pure_chat)
         turn['assistant']['reasoning'] = selected_reasoning
         return {'prompts': result, 'turn': turn}

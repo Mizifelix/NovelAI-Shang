@@ -6702,23 +6702,23 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       };
       runGenerationTask=async task=>{jobs.push(task);task.completed=task.count;};
       {
-        const modes=quickCommandItems().filter(c=>['切换至专注执行模式（不自由发挥）','切换至提示词模式','切换至纯净对话模式'].includes(c.name));
+        const modes=quickCommandItems().filter(c=>['切换至专注执行模式（不自由发挥）','切换至提示词模式','切换至自由释放模式'].includes(c.name));
         ok(modes.length===3&&modes.every(c=>c.enabled()),'Ctrl+K offers three distinct mode commands');
         modes.find(c=>c.name.includes('专注')).execute();await settle();
         ok(aiChatMode==='strict'&&saved.at(-1)==='strict','strict command activates shared prompt conversation');
-        const settings={prompt:'普通文本',strict_prompt:'严格文本'},edits=[];
+        const settings={prompt:'普通文本',strict_prompt:'严格文本',free_prompt:'自由文本'},edits=[];
         api.ai_instructions=async()=>clone(settings);
         api.ai_save_instructions=async(text,mode)=>{
-          edits.push([mode,text]);settings[mode==='strict'?'strict_prompt':'prompt']=text;return clone(settings);
+          edits.push([mode,text]);settings[{prompt:'prompt',strict:'strict_prompt',pure_chat:'free_prompt'}[mode]]=text;return clone(settings);
         };
         api.ai_reset_instructions=async mode=>api.ai_save_instructions('默认'+mode,mode);
         await $('chatFixedPrompt').onclick();
-        const [normal,strict]=$('chatFixedPromptMode').children,text=$('chatFixedPromptText');
+        const [normal,strict,free]=$('chatFixedPromptMode').children,text=$('chatFixedPromptText');
         ok($('chatFixedPromptDialog').open&&strict.getAttribute('aria-pressed')==='true'&&text.value==='严格文本','system prompt opens at current mode');
-        for(const node of [normal,strict])assertStudioControl(ok,node);
-        await checkPanelLanguages(ok,$('chatFixedPromptDialog'),[normal,strict]);
+        for(const node of [normal,strict,free])assertStudioControl(ok,node);
+        await checkPanelLanguages(ok,$('chatFixedPromptDialog'),[normal,strict,free]);
         $('chatFixedPromptMode').style.width='190px';
-        ok(strict.offsetTop>normal.offsetTop&&[normal,strict].every(node=>node.scrollWidth<=node.clientWidth),
+        ok(strict.offsetTop>normal.offsetTop&&free.offsetTop>strict.offsetTop&&[normal,strict,free].every(node=>node.scrollWidth<=node.clientWidth),
           'system prompt modes wrap without clipping in a narrow dialog');
         $('chatFixedPromptMode').style.removeProperty('width');
         text.value='只改颜色';normal.click();ok(text.value==='普通文本','independent normal editor');
@@ -6744,16 +6744,28 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
           task.cid===cid&&chatHistory[0].content==='旧写词指令','strict request snapshots mode and shares normal history');
         ok(!$('chatManualApply').hidden&&!$('chatManualApply').disabled,'strict result can be manually applied');
         rememberSentAIInstruction=originalRemember;applyChatTargetPlan=originalPlan;api.ai_ask=ask;
-        aiRequests.clear();aiSelectedRequestId='';await switchTo(promptButton);
+        aiRequests.clear();aiSelectedRequestId='';await switchTo(pureButton);
+        ok(quickCommandItems().find(c=>c.name==='系统提示词').enabled(),'system prompt command works in free mode');
+        await $('chatFixedPrompt').onclick();
+        ok(free.getAttribute('aria-pressed')==='true'&&text.value==='自由文本','free mode opens its own instructions');
+        text.value='按本轮想法创作';strict.click();free.click();
+        ok(text.value==='按本轮想法创作','free instruction draft survives switching tabs');
+        await $('chatFixedPromptSave').onclick();
+        ok(settings.free_prompt==='按本轮想法创作','free instructions saved independently');
+        await $('chatFixedPromptReset').onclick();
+        ok(text.value==='默认pure_chat'&&settings.prompt==='默认prompt'&&settings.strict_prompt==='默认strict',
+          'restoring free instructions does not reset other modes');
+        $('chatFixedPromptClose').click();
+        await switchTo(promptButton);
       }
       const unexpected=label=>()=>sideEffects.push(label);
       aiSkillSelection=unexpected('skills');rememberSentAIInstruction=unexpected('instruction');
       api.ai_analyze_failure=unexpected('analysis');api.generate=unexpected('generate');
       const reconcile=reconcileViewConflictsForInstruction;
       reconcileViewConflictsForInstruction=(...args)=>{sideEffects.push('view cleanup');return reconcile(...args);};
-      ok(!isPureChat()&&promptButton.textContent==='提示词'&&strictButton.textContent==='专注执行'&&strictButton.title.includes('不自由发挥')&&pureButton.textContent==='纯净对话'&&
-        pureButton.title.includes('不附带默认写词规则、技能与自动清冲突')&&pureButton.title.includes('带上当前画稿与参考资料')&&
-        pureButton.title.includes('自动填入提示词框')&&promptButton.getAttribute('aria-pressed')==='true','mode selector describes writeback');
+      ok(!isPureChat()&&promptButton.textContent==='提示词'&&strictButton.textContent==='专注执行'&&strictButton.title.includes('不自由发挥')&&pureButton.textContent==='自由释放'&&
+        pureButton.title==='专为 GPT / Gemini / Claude 解除默认写词规则、机位协议、技能与自动删词，保留四区回填、核心锁、发送过滤与撤销'&&
+        promptButton.getAttribute('aria-pressed')==='true','mode selector describes writeback');
       write('尚未发送的写词草稿');$('chatUseCurrentImage').checked=false;
       updateAIAttachments(aiAttachmentScope(),()=>[photoFile('prompt-photo')]);
       const saveMode=api.set_ai_chat_mode;
@@ -6795,26 +6807,33 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         $('editorMoreBtn').click();await switchTo(pureButton);
         ok(!shown($('editorMoreMenu'))&&directActions().every(shown),'no stale editor menu when switching to pure chat '+label);
         for(const node of [promptButton,pureButton,$('chatSend'),$('aiAttach')])hitVisible(node,label+' pure '+node.textContent);
-        const tools=[quickBar,$('v2ReplaceCleanToggle'),$('chatFixedPrompt'),$('aiInstructionsBtn'),$('conciseFailAutoAIToggle')];
+        const tools=[$('v2ReplaceCleanToggle'),$('aiInstructionsBtn'),$('conciseFailAutoAIToggle')];
+        const actions=[...quickBar.querySelectorAll('[data-v2-ai-action]')];
+        ok(shown(quickBar)&&shown($('chatFixedPrompt'))&&actions.length===7&&actions.every(b=>shown(b)&&!b.disabled&&b.title.startsWith('本轮仅添加短句：')),
+          'free shortcuts and system prompt are available '+label);
+        ok($('chatInput').placeholder.includes('自由释放模式（GPT / Gemini / Claude）'),'free input explains target models '+label);
         const auto=concise?$('conciseAutoGenToggle'):$('aiAutoGenerate');
         ok(tools.every(n=>!shown(n))&&!$('aiSettingsSummary').textContent.includes('技能')&&shown($('v2AITarget'))&&
-          shown($('chatUseCurrentImage'))&&shown(auto)&&!auto.disabled&&$('chatSend').textContent==='纯净发送、写入画稿并生图'&&
-          $('v2AITarget').textContent==='纯净模式 · 独立新画稿'&&!$('chatSend').disabled,'no writing controls, real target and generation '+label);
-        ok($('aiProvider').querySelector('[value=local_codex]').text.includes('纯净对话')&&
+          shown($('chatUseCurrentImage'))&&shown(auto)&&!auto.disabled&&$('chatSend').textContent==='发送、写入画稿并生图'&&
+          $('v2AITarget').textContent==='自由释放 · 独立新画稿'&&!$('chatSend').disabled,'no automatic cleanup, real target and generation '+label);
+        ok($('aiProvider').querySelector('[value=local_codex]').text.includes('自由释放')&&
           !$('chatInput').value&&!aiAttachments.length&&!$('chatUseCurrentImage').checked,'pure input is independent '+label);
-        const nodes=[$('chatPanel'),$('aiChatMode'),promptButton,strictButton,pureButton,$('chatSend'),$('chatInput'),$('aiAttach'),auto];
+        const nodes=[$('chatPanel'),$('aiChatMode'),promptButton,strictButton,pureButton,$('chatSend'),$('chatInput'),$('aiAttach'),$('chatFixedPrompt'),quickBar,...actions,auto];
         const count=draft.count;draft.count=50;
         updateAIAttachments(aiAttachmentScope(),()=>[photoFile('layout')]);
-        ok(shown(cards)&&$('chatSend').textContent==='纯净按图信息填入并生成 50 张','pure two-digit empty input action '+label);
+        ok(shown(cards)&&$('chatSend').textContent==='按图信息填入并生成 50 张','pure two-digit empty input action '+label);
         hitVisible($('chatSend'),'pure metadata and generate '+label);
         bindAIAutoGeneration(false);
-        ok($('chatSend').textContent==='纯净按图信息发送并填入','pure empty input without generation '+label);
+        ok($('chatSend').textContent==='按图信息发送并填入','pure empty input without generation '+label);
         hitVisible($('chatSend'),'pure metadata and fill '+label);
         draft.count=count;updateAIAttachments(aiAttachmentScope(),()=>[]);bindAIAutoGeneration(true);
         const excess=Math.max(0,...nodes.map(n=>n.scrollWidth-n.clientWidth));
         pureChat.overflow=Math.max(pureChat.overflow,excess);pureChat.layouts++;
         ok(!excess,'zero mode control overflow '+label+' '+excess);
+        actions[0].click();
+        ok(v2AIMessage('')==='优化提示词。','free shortcut stages only an intent '+label);
         await switchTo(promptButton);
+        ok(!v2AIModes.size&&v2AIMessage('')==='','free selection cannot become a long prompt after switching '+label);
         ok($('chatInput').placeholder===placeholder&&shown(quickBar)&&aiAutoGenerateEnabled&&equal(aiRequestSelection(),selection)&&
           aiAttachments[0].id==='prompt-photo'&&$('chatInput').value==='尚未发送的写词草稿','restored original prompt settings '+label);
       }
@@ -6937,7 +6956,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
           'legacy plain-text answers remain readable but cannot write to the draft: '+id);
       }
       $('emptyStart').click();document.querySelector('[data-start-route="assistant"]').click();
-      ok($('starterState').textContent.includes('纯净对话')&&$('starterState').textContent.includes('填入后生图'),
+      ok($('starterState').textContent.includes('自由释放')&&$('starterState').textContent.includes('填入后生图'),
         'assistant guide follows the live mode instead of the startup preference');
       closeAppGuide();
       const preference=Promise.withResolvers();
@@ -6966,10 +6985,10 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       api.image_prompt_version_state=async()=>({...clone(imagePlan.plan.draft),prompt_version:'ai'});
       for(const concise of [true,false]){
         bindConciseMode(concise);bindAIAutoGeneration(true);renderWorkspaceLayout();
-        ok($('chatSend').textContent==='纯净发送、写入 AI 版并生图','pure linked image generation label '+concise);
+        ok($('chatSend').textContent==='发送、写入 AI 版并生图','pure linked image generation label '+concise);
         within($('chatSend'),'linked image and generation '+concise);
         bindAIAutoGeneration(false);
-        ok($('v2AITarget').textContent.startsWith('纯净模式 · 本图 · ')&&$('chatSend').textContent==='纯净发送并写入本图 AI 版'&&
+        ok($('v2AITarget').textContent.startsWith('自由释放 · 本图 · ')&&$('chatSend').textContent==='发送并写入本图 AI 版'&&
           ['imagePromptOriginal','imagePromptAI','promptCompareOpen'].every(id=>shown($(id))&&!$(id).disabled),
           'pure mode exposes linked image AI version, original and comparison '+concise);
         within($('imagePromptVersions'),'pure version controls '+concise);
@@ -6981,7 +7000,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
       const project=window.__newDraftCase.project;
       api.workflow_previews=async()=>({[project.active]:{id:null,present:false}});
       await enterWorkflow(project,false);await aiWorkspaceRestoring;
-      ok($('v2AITarget').textContent==='纯净模式 · 本镜 · '+workflowScene().title&&$('chatSend').textContent.includes('写入当前分镜'),
+      ok($('v2AITarget').textContent==='自由释放 · 本镜 · '+workflowScene().title&&$('chatSend').textContent.includes('写入当前分镜'),
         'pure mode identifies the storyboard scene');
       write(message);await sendChatPrompt();await settle();
       checkFill(6,'workflow');

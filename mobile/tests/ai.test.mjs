@@ -5,7 +5,7 @@ import {
   rememberModelCapabilities, forgetModelCapabilities,
   DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, PURE_CHAT_SYSTEM_PROMPT,
   parseSystemPromptImport, exportSystemPromptPayload,
-  parseAIResponse, parseAIPromptResult, presetModels, smartParseAPIInput, detectProviderFromInput,
+  parseAIResponse, parseAIPromptResult, parsePromptPatch, presetModels, smartParseAPIInput, detectProviderFromInput,
 } from '../web/ai-client.js';
 
 const preset = id => PRESETS.find(row => row.id === id);
@@ -253,6 +253,8 @@ test('AI: combined shortcuts keep text, remove old camera conflicts and isolate 
   assert.match(text,/Refine the prompt.*\nChoose.*conflicting viewpoints.*\nChange.*never copy reference characters.*\nnight snow$/);
   assert.equal(quickInstruction([], 'intact'), 'intact');
   assert.match(quickInstruction(['angle'], ''), /^Choose a different camera angle/);
+  assert.equal(quickInstruction(['optimize','angle','style'],'night snow','pure_chat'),
+    'Refine the prompt.\nChange the camera angle.\nChange the art style.\nnight snow');
 });
 
 test('AI: offline write, optimize, angle, style and structured character extraction', async t => {
@@ -275,7 +277,7 @@ test('AI: offline write, optimize, angle, style and structured character extract
   assert.equal(mock.mock.callCount(), 4);
 });
 
-test('AI modes: only prompt adds a writing action, strict and pure chat send just their rule and JSON format', async t => {
+test('AI modes: Free Release isolates its short rule and incremental format from strict and full drafts', async t => {
   const config = { ...preset('openai'), baseUrl: 'https://example.invalid/v1' };
   const draft = { prompt: '1.3::lake::', negative: 'rain', characters: [{ name: 'A', prompt: 'hat', negative: 'boots', x: 0.4, y: 0.6 }] };
   const text = 'Remove fog\nCurrent draft: ' + JSON.stringify(draft);
@@ -298,41 +300,140 @@ test('AI modes: only prompt adds a writing action, strict and pure chat send jus
   assert.match(STRICT_SYSTEM_PROMPT, /禁止自由发挥、脑补、主动润色或扩写/);
   assert.match(STRICT_SYSTEM_PROMPT, /逐字原样保留/);
   assert.doesNotMatch(PURE_CHAT_SYSTEM_PROMPT, /NovelAI|英文标签|冲突|画风|视角|权重|润色/);
-  const custom = { systemPrompt: '  Test A  ', strictPrompt: '\nTest B\n' };
+  const free = await sent({ chatMode:'pure_chat', text:'' });
+  assert.ok(free.startsWith(PURE_CHAT_SYSTEM_PROMPT + '\nReturn ONLY JSON:'));
+  assert.match(free, /"prompt":null.*"negative":null.*"id"/);
+  assert.doesNotMatch(free, /Use \[\]|Danbooru|conflict|vivid|Refine|camera|style|权重|润色/i);
+  const custom = { systemPrompt: '  Test A  ', strictPrompt: '\nTest B\n', freePrompt:'  Test C  ' };
   for (const [action, task] of Object.entries({ write: 'Translate', optimize: 'Refine', angle: 'Choose', style: 'Change' })) {
     const prompt = await sent({ action, chatMode: 'prompt', ...custom });
     assert.ok(prompt.startsWith('Test A\n' + task));
     assert.ok(!prompt.includes(DEFAULT_SYSTEM_PROMPT) && !prompt.includes('Test B'));
     assert.equal(await sent({ action, chatMode: 'strict', ...custom }), 'Test B' + format);
-    assert.equal(await sent({ action, chatMode: 'pure_chat', ...custom }), PURE_CHAT_SYSTEM_PROMPT + format);
+    assert.equal(await sent({ action, chatMode: 'pure_chat', ...custom }), free.replace(PURE_CHAT_SYSTEM_PROMPT,'Test C'));
   }
   assert.equal(await sent({ systemPrompt: ' \n ' }), original);
   assert.equal(await sent({ chatMode: 'strict', strictPrompt: '  ', systemPrompt: 'ignored' }), STRICT_SYSTEM_PROMPT + format);
   assert.equal(await sent({ chatMode: 'strict', text: '' }), STRICT_SYSTEM_PROMPT + format);
-  assert.equal(await sent({ chatMode: 'pure_chat', text: '' }), PURE_CHAT_SYSTEM_PROMPT + format);
+  assert.equal(await sent({ chatMode:'pure_chat', freePrompt:'   ', strictPrompt:'ignored' }), free);
   await assert.rejects(askAI(config, { action: 'write', chatMode: 'invalid', text }), /mode/);
 });
 
-test('AI modes: desktop JSON round trips only the mode and both instructions; missing and reset are distinct', () => {
+test('AI modes: desktop JSON round trips all three instructions; missing and reset are distinct', () => {
   for (const chatMode of ['prompt', 'strict', 'pure_chat']) {
-    const values = { chatMode, systemPrompt: 'Example A\n一', strictPrompt: '例 B 📝' };
+    const values = { chatMode, systemPrompt: 'Example A\n一', strictPrompt: '例 B 📝', freePrompt:'自由 C' };
     const payload = exportSystemPromptPayload({ ...values, unrelated: 'excluded' });
     assert.deepEqual(payload, {
       ai_chat_mode: chatMode, ai_fixed_instructions_v1: values.systemPrompt, ai_strict_instructions_v1: values.strictPrompt,
+      ai_free_instructions_v1: values.freePrompt,
     });
     assert.deepEqual(parseSystemPromptImport('\uFEFF' + JSON.stringify(payload)), values);
   }
   assert.deepEqual(parseSystemPromptImport({ ai_chat_mode: 'strict', ai_fixed_instructions_v1: 'A' }),
-    { chatMode: 'strict', systemPrompt: 'A', strictPrompt: undefined });
+    { chatMode: 'strict', systemPrompt: 'A', strictPrompt: undefined, freePrompt:undefined });
   assert.deepEqual(parseSystemPromptImport({ ai_strict_instructions_v1: '' }),
-    { chatMode: undefined, systemPrompt: undefined, strictPrompt: '' });
+    { chatMode: undefined, systemPrompt: undefined, strictPrompt: '', freePrompt:undefined });
+  assert.equal(parseSystemPromptImport({ai_free_instructions_v1:''}).freePrompt, '');
   assert.deepEqual(parseSystemPromptImport(exportSystemPromptPayload({ chatMode: 'prompt' })),
-    { chatMode: 'prompt', systemPrompt: '', strictPrompt: '' });
+    { chatMode: 'prompt', systemPrompt: '', strictPrompt: '', freePrompt:'' });
   for (const bad of [
     '{', 'null', '[]', '{}', '"strict"', '{"ai_chat_mode":"other"}', '{"ai_chat_mode":null}',
     '{"ai_fixed_instructions_v1":42}', '{"ai_strict_instructions_v1":{}}', '{"ai_fixed_instructions_v1":["A"]}',
-    '{"ai_chat_mode":"prompt","extra":"unsupported"}', '{"__proto__":{}}',
+    '{"ai_chat_mode":"prompt","extra":"unsupported"}', '{"__proto__":{}}', '{"ai_free_instructions_v1":false}',
   ]) assert.throws(() => parseSystemPromptImport(bad));
+});
+
+test('Free Release: native PromptPatch schemas preserve reasoning and reserve 8192 output tokens', () => {
+  const free = { ...input, chatMode:'pure_chat' };
+  const body = (id, options = {}) => JSON.parse(buildAIRequest({ ...preset(id), ...options },free).body);
+  const gpt = body('responses', { model:'openai/gpt-5', effort:'high' });
+  const gemini = body('gemini').generationConfig;
+  const claude = body('claude', { effort:'max', thinking:'adaptive' });
+  assert.equal(gpt.max_output_tokens,8192);
+  assert.deepEqual(gpt.reasoning,{effort:'high'});
+  assert.equal(gpt.text.format.type,'json_schema');
+  assert.equal(gpt.text.format.name,'PromptPatch');
+  assert.equal(gpt.text.format.strict,true);
+  assert.equal(gemini.responseMimeType,'application/json');
+  assert.equal(gemini.maxOutputTokens,8192);
+  assert.equal(claude.max_tokens,8192);
+  assert.equal(claude.output_config.effort,'max');
+  assert.equal(claude.thinking.type,'adaptive');
+  assert.equal(claude.output_config.format.type,'json_schema');
+  assert.equal(body('openai').max_tokens,8192);
+  assert.equal(body('openrouter',{model:'openai/gpt-5'}).max_completion_tokens,8192);
+  assert.equal(body('openai',{max_output_tokens:4096}).max_tokens,4096);
+  assert.equal(body('claude',{thinking:'on',max_tokens:10000}).max_tokens,10000);
+  assert.equal(body('gemini',{effort:'high',outputTokenLimit:9000}).generationConfig.maxOutputTokens,9000);
+  for (const schema of [gpt.text.format.schema, gemini.responseJsonSchema, claude.output_config.format.schema]) {
+    assert.deepEqual(schema.properties.characters.type,['array','null']);
+    for (const row of [schema,schema.properties.characters.items]) {
+      assert.equal(row.additionalProperties,false);
+      assert.deepEqual(row.required,Object.keys(row.properties));
+      for (const key of ['prompt','negative']) assert.deepEqual(row.properties[key].type,['string','null']);
+    }
+    assert.deepEqual(schema.properties.characters.items.properties.id.type,['string','null']);
+  }
+});
+
+test('Free Release: catalog output limits are local to each connection and model', async t => {
+  const config = {...preset('gemini'),baseUrl:'https://catalog.invalid/v1beta'};
+  t.mock.method(globalThis,'fetch',async () => Response.json({models:[{
+    name:'models/' + config.model, supportedGenerationMethods:['generateContent'], outputTokenLimit:3072,
+  }]}));
+  await listModels(config);
+  const budget = extra => JSON.parse(buildAIRequest({...config,...extra},{...input,chatMode:'pure_chat'}).body).generationConfig.maxOutputTokens;
+  assert.equal(budget({}),3072);
+  assert.equal(budget({model:'gemini-2.5-pro'}),8192);
+  assert.equal(budget({baseUrl:'https://another.invalid/v1beta'}),8192);
+});
+
+test('Free Release: accept exactly one complete patch, preserve missing/null, reject ambiguous and broken input', () => {
+  const partial = {negative:null,characters:[{id:2,prompt:'{sunset}, [wind], </prompt_json>'},{id:null,negative:''}]};
+  const json = JSON.stringify(partial);
+  for (const text of [json,'Here: <prompt_json>\n' + json + '\n</prompt_json> Done.',
+    '結果：\n```json\n' + json + '\n```\n完了','<think>{"prompt":"ignored"}</think>' + json]) {
+    assert.deepEqual(parsePromptPatch(text),partial);
+  }
+  for (const patch of [{prompt:null}, {negative:''}, {characters:[]}, {characters:null}]) {
+    assert.deepEqual(parsePromptPatch(JSON.stringify(patch)),patch);
+  }
+  const one = '{"prompt":"beach"}', tagged = '<prompt_json>' + one + '</prompt_json>';
+  const fence = '```json\n' + one + '\n```';
+  for (const bad of ['{}','[]','plain prose',one.slice(0,-1),'{"prompt":"broken",}',one + one,
+    '[' + one + ']', '<prompt_json>' + one, one + '</prompt_json>', fence.slice(0,-3),
+    tagged + tagged, tagged + one, one + fence, fence + fence, tagged + fence, tagged + '{"prompt":',
+    '{"characters":[' + one, '{"prompt":<think>fix</think>"x"}', '{"prompt":42}', '{"negative":[]}',
+    '{"characters":[null]}','{"characters":"bad"}','{"characters":[{}]}','{"model":"other","prompt":"x"}',
+    '{"characters":[{"id":1,"prompt":"x"},{"id":"1","negative":"y"}]}']) {
+    assert.throws(() => parsePromptPatch(bad),/返回数据格式错误/,bad);
+  }
+  assert.throws(() => parsePromptPatch('I cannot help. ' + tagged),/拒绝/);
+});
+
+test('Free Release: schema rejection retries only the format, never a truncated, unauthorized or ambiguous answer', async t => {
+  const config = {...preset('responses'),baseUrl:'https://relay.invalid/v1',effort:'high'};
+  const args = {chatMode:'pure_chat',action:'write',text:'lake',freePrompt:'Only update the sky.'};
+  const patch = {prompt:'sunset',characters:null};
+  const answer = '<prompt_json>' + JSON.stringify(patch) + '</prompt_json>';
+  const queue = [new Response('',{status:422}),Response.json({output_text:answer}),
+    new Response('',{status:401}),Response.json({output_text:answer,status:'incomplete'}),
+    Response.json({output_text:answer + answer})];
+  const mock = t.mock.method(globalThis,'fetch',async () => queue.shift());
+  assert.deepEqual(await askAI(config,args),patch);
+  const [native,fallback] = mock.mock.calls.map(call => JSON.parse(call.arguments[1].body));
+  assert.equal(native.instructions,args.freePrompt);
+  assert.equal(native.text.format.name,'PromptPatch');
+  assert.match(fallback.instructions,/Only update the sky\.\nReturn ONLY JSON/);
+  assert.equal(fallback.text,undefined);
+  assert.deepEqual(fallback.reasoning,{effort:'high'});
+  assert.equal(fallback.max_output_tokens,8192);
+  assert.deepEqual(fallback.input,native.input);
+  await assert.rejects(askAI(config,args),{status:401});
+  await assert.rejects(askAI(config,args),/返回数据格式错误/);
+  await assert.rejects(askAI(config,args),/返回数据格式错误/);
+  assert.equal(mock.mock.callCount(),5);
+  assert.throws(() => parseAIResponse('openai',{choices:[{message:{reasoning_content:answer}}]},'pure_chat'),/未返回/);
 });
 
 test('AI: malformed credentials, headers and empty provider output fail before use', () => {

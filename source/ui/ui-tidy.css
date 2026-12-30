@@ -12,8 +12,8 @@ body.workspace26.workspace-v2.ui-polish.concise-mode-on #chatPanel>.v2-ai-compos
 @container assistant (max-width:210px){
 #aiChatMode button{font-size:11px}
 }
-#chatPanel[data-chat-mode=pure_chat] :is(.v2-ai-quick-actions,#chatFixedPrompt,.concise-audit-row,#conciseFailAutoAIToggle,#conciseUseCurrentImageToggle,#aiQuickPresetBar,.ai-preset-actions,#reversePromptPanel),body:not(.concise-mode-on) #chatPanel[data-chat-mode=pure_chat] :is(.continuous-launch-bar,#continuousPanel,#novelGenPanel){display:none!important}
-body.workspace26.workspace-v2 #chatPanel[data-chat-mode=pure_chat] .ai-composer-tools{display:grid!important;grid-template-columns:minmax(0,1fr) auto}
+#chatPanel[data-chat-mode=pure_chat] :is(#v2ReplaceCleanToggle,.concise-audit-row,#conciseFailAutoAIToggle,#conciseUseCurrentImageToggle,#aiQuickPresetBar,.ai-preset-actions,#reversePromptPanel),body:not(.concise-mode-on) #chatPanel[data-chat-mode=pure_chat] :is(.continuous-launch-bar,#continuousPanel,#novelGenPanel){display:none!important}
+body.workspace26.workspace-v2 #chatPanel[data-chat-mode=pure_chat] .ai-composer-tools{display:grid!important}
 body.workspace26.workspace-v2.concise-mode-on #chatPanel[data-chat-mode=pure_chat] :is(#v2AITarget,.ai-prompt-tools,#chatManualApply:not([hidden])){display:block!important}
 body.workspace26.workspace-v2.concise-mode-on #chatPanel[data-chat-mode=pure_chat] #imagePromptVersions:not([hidden]){display:flex!important}
 @container assistant (max-width:230px){
@@ -279,7 +279,7 @@ body.workspace26.workspace-v2.ui-polish{
 .ai-composer-tools #aiAttach svg{display:none}
 }
 @container (max-width:180px){
-#chatPanel[data-chat-mode=prompt] .ai-composer-tools label span>span{display:none}
+#chatPanel:is([data-chat-mode=prompt],[data-chat-mode=pure_chat]) .ai-composer-tools label span>span{display:none}
 }
 body.concise-mode-on #chatPanel .continuous-launch-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:none;order:-1}
 body.concise-mode-on #chatPanel .continuous-launch-bar .continuous-launch{border-radius:999px;height:27px;padding:0 1px;font-size:11px}

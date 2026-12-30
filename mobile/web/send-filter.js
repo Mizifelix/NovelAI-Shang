@@ -360,12 +360,51 @@ function restoreTags(answer, {original,blocked,text,raw}) {
 
 const personTag = /^(?:\d*(?:girls?|boys?|men|women|persons?|people)|solo|couple|multiple (?:girls|boys)|.* (?:hair|eyes|hairstyle))$/
 
-export function prepareSend({action, instruction, draft, reference}, settings, local = draftFilter()) {
+// The phone normally stores characters by position. Keep imported IDs and give
+// unnamed slots request-local IDs so a partial reply can target just one row.
+function patchIds(cast) {
+  const assigned = new Set(cast.filter(c => c.id != null).map(c => String(c.id)))
+  return cast.map((row,i) => {
+    if (row.id != null) return String(row.id)
+    let id = String(i + 1)
+    while (assigned.has(id)) id = '#' + id
+    return id
+  })
+}
+
+function mergePromptPatch(draft, patch, ids) {
+  const words = (row,edit) => ({
+    prompt:edit.prompt ?? row.prompt, negative:edit.negative ?? row.negative
+  })
+  const characters = structuredClone(draft.characters)
+  const used = new Set()
+  for (const [i,edit] of (patch.characters ?? []).entries()) {
+    const id = edit.id == null ? ids[i] : String(edit.id)
+    const slot = ids.indexOf(id)
+    if (id != null) {
+      if (used.has(id) || slot !== ids.lastIndexOf(id)) throw new SyntaxError('Ambiguous character ID')
+      used.add(id)
+    }
+    if (slot !== -1) {
+      Object.assign(characters[slot],words(characters[slot],edit))
+    } else if (edit.prompt || edit.negative) {
+      const row = words({prompt:'',negative:''},edit)
+      if (id != null) row.id = id
+      if (edit.name) row.name = edit.name
+      if (edit.x != null && edit.y != null) Object.assign(row,{x:edit.x,y:edit.y})
+      characters.push(row)
+    }
+  }
+  return {...words(draft,patch),characters}
+}
+
+export function prepareSend({action, instruction, draft, reference, freeRelease = false}, settings, local = draftFilter()) {
   const removed = [], plans = []
   const rules = settings.enabled && rulesFor(settings,local)
   const record = (source,field,slot) => text => removed.push({source,field,slot,text,restore:source === 'draft'})
   const body = [rules ? filterProse(instruction,rules.instruction,settings.minorProtection,record('instruction','common',null)) : instruction]
   const context = action !== 'reverse'
+  const ids = freeRelease && patchIds(draft.characters)
   const strip = rules && reference && settings.filterArtistReferences && settings.stripStyleReferenceCharacters &&
     (action === 'style' || reference.purpose === 'style')
   const identities = new Set()
@@ -392,6 +431,7 @@ export function prepareSend({action, instruction, draft, reference}, settings, l
     }
     const row = {prompt:side('prompt','Positive'), negative:side('negative','Negative')}
     if (slot !== null) {
+      if (freeRelease && source === 'draft') row.id = ids[slot]
       if (owner.name) row.name = sync ? 'Role ' + (slot + 1) : owner.name
       row.x = owner.x
       row.y = owner.y
@@ -409,7 +449,7 @@ export function prepareSend({action, instruction, draft, reference}, settings, l
     const row = section(reference,'reference')
     const style = reference.text === reference.prompt ? row.prompt :
       section({prompt:reference.text,negative:''},'reference').prompt
-    if (style) body.push('Style reference (preserve weights and repetitions): ' + style)
+    if (style) body.push((freeRelease ? 'Style reference: ' : 'Style reference (preserve weights and repetitions): ') + style)
     if (row.prompt !== style || row.negative || row.characters.length) {
       body.push('Reference draft: ' + JSON.stringify(row))
     }
@@ -417,8 +457,11 @@ export function prepareSend({action, instruction, draft, reference}, settings, l
 
   const before = rules && context && structuredClone(draft.characters)
   function restore(answer) {
+    // Resolve IDs before restoring per-slot tags. Never apply a filter plan for
+    // character #1 to an edit for character #2 just because it arrived first.
+    if (freeRelease) answer = mergePromptPatch(draft,answer,ids)
     if (!before) return answer
-    const result = structuredClone(answer)
+    const result = freeRelease ? answer : structuredClone(answer)
     const cast = result.characters
     // Do not duplicate a protected character trait if the AI echoes it into
     // another slot. Positive and negative captions remain independent.
@@ -429,6 +472,7 @@ export function prepareSend({action, instruction, draft, reference}, settings, l
       }
       if (!hidden.size) continue
       for (const [i,row] of cast.entries()) {
+        if (freeRelease && row[key] === before[i]?.[key]) continue
         // A slot-only rule may hide a term that was visible in another slot.
         const original = settings.characterRules && before[i] && new Set(terms(before[i],key))
         row[key] = filterTags(row[key],tag => hidden.has(tag.key) && !original?.has(tag.key),() => {}).text
@@ -441,6 +485,7 @@ export function prepareSend({action, instruction, draft, reference}, settings, l
         cast.push(...structuredClone(before.slice(cast.length,slot + 1)))
       }
       const row = slot === null ? result : cast[slot]
+      if (freeRelease && row[key] === plan.raw) continue
       row[key] = restoreTags(row[key],plan)
     }
     cast.forEach((row,i) => {

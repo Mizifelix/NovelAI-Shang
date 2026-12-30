@@ -7,17 +7,19 @@ const vm = require('node:vm');
 
 const fields = {}, timers = new Set();
 const context = vm.createContext({
-  DeskI18n:{translate:s=>s}, assert, timers, tick: () => new Promise(resolve => setImmediate(resolve)),
+  MutationObserver: class { disconnect(){} observe(){} }, Event, Node: {TEXT_NODE:3,ELEMENT_NODE:1},
+  assert, timers, tick: () => new Promise(resolve => setImmediate(resolve)),
   setTimeout(callback) { timers.add(callback); return callback; },
   clearTimeout(callback) { timers.delete(callback); },
   window: {addEventListener() {}}, ResizeObserver: class {}, IntersectionObserver: class {},
   Option: class { constructor(text, value) { Object.assign(this, {text, value}); } },
-  document: {getElementById: id => fields[id] ??= {
-    value:'', dataset:{}, options:[], setAttribute(){}, classList:{toggle(){}},
+  document: {documentElement:{}, body:{}, dispatchEvent(){}, getElementById: id => fields[id] ??= {
+    value:'', dataset:{}, options:[], setAttribute(){}, classList:{toggle(){},remove(){}},
     add(option) { this.options.push(option); }
   }}
 });
-for (const file of ['app.js','ai-auto-generation.js','ai-workspaces.js','ai-status.js','chatgpt.js','v2-ai-composer.js']) {
+for (const file of ['locale.js','i18n.js','app.js','ai-auto-generation.js','ai-workspaces.js','ai-status.js','chatgpt.js','v2-ai-composer.js',
+                    'send-filter.js','prompt-import.js','prompt-chunks.js','prompt-core.js']) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'ui',file),'utf8'), context, {filename:file});
 }
 
@@ -37,13 +39,14 @@ async function run() {
     effectiveSendFilter:() => ({}), advancedPromptsActive:() => false, currentCoreReviewDraft:() => draft,
     captureWorkspaceSendFilter:sourceWorkspace => ({sourceWorkspace,sourceLocalFilter:null}),
     mergeWorkspaceSendFilter:() => ({}), renderAIAttachments:noop, updateAIAttachments:noop,
-    conciseModeEnabled:false, renderFailureAnalysis:noop, maybeAnalyzeFailures:noop,
+    conciseModeEnabled:false, renderFailureAnalysis:noop, maybeAnalyzeFailures:noop,canAnalyzeFailure:()=>false,
     refreshV2WorkspaceTabs:() => ++tabs, syncImageNamingUI:noop, syncWorkflowCoreUI:noop
   });
   renderChatTaskCounts = renderChatState = renderPresets = renderDraft = appendChatViewWarning = noop;
   refreshGalleryTaskOrder = () => ++gallery;
   chatActionsBusy = () => false;
   chatContext = () => ({});
+  const planner = planChatReplacement;
   planChatReplacement = result => ({draft:result});
   toast = text => warnings.push(text);
   runGenerationTask = async task => { jobs.push(task); task.completed = task.count; };
@@ -189,8 +192,101 @@ async function run() {
   assert.equal(v2AIMessage('改成夜晚下雪'),wire[1]);
   resetV2AIModes();
   aiChatMode='pure_chat';
-  stageV2AIInstruction('lighting');
-  assert.equal(v2AIMessage('plain'),'plain');assert.equal(v2AIModes.size,0);
+  const picker=$('uiLanguage');
+  DeskI18n.init('zh-CN',{save_ui_language:async code=>code});
+  for(const [code,label] of [['en','Free Release'],['ja','フリー解放'],['zh-CN','自由释放']]){
+    picker.value=code;await picker.onchange();
+    assert.equal(DeskI18n.translate('自由释放'),label);
+    assert.equal(DeskI18n.translate('自由释放模式'),code==='zh-CN'?'自由释放模式':label);
+    for(const key of [SHANG_FREE_HINT,SHANG_FREE_HINT+'，正在写词…','自由释放与进度','自由释放记录',
+        ...Object.values(v2AIFreeIntents).map(intent=>'本轮仅添加短句：'+intent)]){
+      const shown=DeskI18n.translate(key);
+      assert.equal(shown===key,code==='zh-CN',key);
+      if(code==='en')assert.doesNotMatch(shown,/[一-鿿]/);
+    }
+  }
+  const settings={prompt:'base',strict_prompt:'strict',free_prompt:'custom'};
+  $('chatFixedPromptDialog').showModal=noop;
+  $('chatFixedPromptMode').children=[];
+  api.ai_instructions=async()=>settings;
+  api.ai_save_instructions=async(text,mode)=>{assert.equal(mode,'pure_chat');return {...settings,free_prompt:text};};
+  api.ai_reset_instructions=async mode=>{assert.equal(mode,'pure_chat');return {...settings,free_prompt:'default'};};
+  await openChatInstructions();
+  const editor=$('chatFixedPromptText');
+  assert.equal(editor.value,'custom');
+  editor.value='edited';await saveChatInstructions();
+  assert.equal(chatState.free_prompt,'edited');
+  await saveChatInstructions(true);
+  assert.equal(editor.value,'default');assert.equal(chatState.free_prompt,'default');
+  assert.equal(v2AIMessage('plain'),'plain');
+  for(const button of buttons){
+    button.click();
+    const intent=v2AIMessage('');
+    assert.ok(intent.length>0&&intent.length<20);
+    assert.doesNotMatch(intent,/协议|权重|冲突|删|四区|置顶/);
+    assert.equal(v2AIMessage('plain'),intent+'\n\nplain');
+    button.click();
+  }
+  for(const key of ['character_swap','style','viewpoint'])stageV2AIInstruction(key);
+  input.value='雨夜';
+  assert.equal(isChatSendKey({key:'Enter'}),true);
+  const original=ensurePromptCores({model:'model',positive:'sun',negative:'blur,  rain,\nwind',
+    characters:[newPromptCharacter('A')],seed:7,count:1});
+  original.core={...original.core,positive_locked:true,positive:'watercolor'};
+  original.prompt_chunks.negative.push({enabled:true,locked:true,text:'logo'});
+  original.characters[0].core={...original.characters[0].core,negative_locked:true,negative:'mask'};
+  original.characters[0].positive='red coat, standing';
+  const filters={enabled:true,minor_protection:false,scene_positive:'',scene_negative:'rain',
+    character_positive:'red coat',character_negative:''};
+  const prompts={positive:'from behind, facing viewer',negative:'blur, wind',unchanged:['negative'],
+    core:{positive:'oil'},characters:[{source_index:0,name:'A',positive:'looking at viewer',negative:'from behind',
+      core:{negative:'glasses'}}],seed:111,count:99};
+  draft=clone(original);
+  const checkpoints=[];
+  api.checkpoint=async value=>checkpoints.push(value);
+  effectiveSendFilter=()=>filters;
+  advancedPromptsActive=()=>true;
+  planChatReplacement=planner;
+  const reconcile=reconcileViewConflictsForInstruction;
+  let cleanups=0;
+  reconcileViewConflictsForInstruction=(...args)=>{cleanups++;return reconcile(...args);};
+  api.ai_ask=async(...args)=>{
+    wire.push(args);
+    aiChatMode='prompt'; // Submission, not the current tab, determines the writeback policy.
+    return {mode:'pure_chat',workspace_id:args[12],request_id:args[6],prompts};
+  };
+  await sendChatPrompt();
+  assert.equal(selectedAIRequest().activity.status,'applied',$('chatStatus').textContent);
+  assert.equal(wire[2][1],'只换画风。\n\n换个机位。\n\n雨夜');
+  assert.equal(wire[2][14],null);assert.equal(wire[2][18],'pure_chat');
+  assert.equal(v2AIModes.size,0);
+  assert.deepEqual(checkpoints,[original]);
+  assert.equal(cleanups,0);
+  assert.equal(draft.positive,prompts.positive);assert.equal(draft.negative,original.negative);
+  assert.equal(draft.characters[0].positive,'red coat, looking at viewer');
+  assert.equal(draft.characters[0].negative,'from behind');
+  assert.deepEqual(draft.core,original.core);
+  assert.deepEqual(draft.characters[0].core,original.characters[0].core);
+  assert.deepEqual(draft.prompt_chunks,original.prompt_chunks);
+  assert.equal(draft.seed,7);assert.equal(draft.count,1);
+  // The local bridge must know the original mode; the backend chooses the supported relay mode.
+  aiChatMode='pure_chat';
+  Object.assign(globalThis,{failureAutoSeen:new Set(),failureAnalysisKey:state=>state.request_id});
+  Object.assign(shangAI,{selected:true,loggedIn:true,config:{enabled:true,model:'deepseek',ai_paid_credits:10}});
+  renderShangAI();
+  input.value='海边';stageV2AIInstruction('lighting');
+  api.ai_ask=async(...args)=>{
+    wire.push(args);
+    return {prompts:{...prompts,positive:'seaside'},billing:{charged_credits:1,estimated_yuan:0.01,paid_balance_after:9}};
+  };
+  await sendShangPrompt();
+  assert.equal(selectedAIRequest().activity.status,'applied',$('chatStatus').textContent);
+  assert.equal(wire[3][1],'细化光影。\n\n海边');assert.equal(wire[3][2],'deepseek');
+  assert.equal(wire[3][17],true);assert.equal(wire[3][18],'pure_chat');assert.equal(wire[3][20],true);
+  assert.equal(cleanups,0);assert.equal(draft.positive,'seaside');
+  shangAI.selected=false;
+  for(const mode of ['prompt','strict'])planner(prompts,original,null,filters,null,true,'换成背面',mode);
+  assert.equal(cleanups,2);
   aiChatMode='prompt';conciseModeEnabled=false;
   // A task discovered during a workspace restore has no local send() finally.
   const remote = {...failed,id:'remote',owned:false,running:true,activity:{...failed.activity,status:'waiting'}};

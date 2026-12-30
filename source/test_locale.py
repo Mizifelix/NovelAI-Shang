@@ -60,7 +60,8 @@ class LocaleTests(unittest.TestCase):
 
     def test_prompt_and_reference_messages(self):
         self.assertEqual(self.messages['专注执行'], ['Strict', '指示厳守'])
-        for key in ('切换至专注执行模式（不自由发挥）', '切换至提示词模式', '切换至纯净对话模式',
+        self.assertEqual(self.messages['自由释放'], ['Free Release', 'フリー解放'])
+        for key in ('切换至专注执行模式（不自由发挥）', '切换至提示词模式', '切换至自由释放模式',
                     '已将全部参考强度复位为 1.0', '已对齐底图比例 {0} × {1}', '已恢复默认改图参数',
                     '画师串 / 引用资料卡', '已读取本机 CLI 看图模型；登录状态：{0}；额度概览：{1}',
                     '本机 Antigravity 已不再列出「{0}」，已切换至「{1}」，可在模型列表中改选。'):

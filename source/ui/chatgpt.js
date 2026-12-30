@@ -64,16 +64,16 @@ function applyChatCore(owner,changes,source,scope,settings,enabled=advancedPromp
 function chatOrdinaryPromptText(output,owner,side,enabled) {
   return !enabled&&typeof output.core?.[side]==='string'?ordinaryPromptText(output,owner,side,false):output[side];
 }
-function planChatReplacement(result, current, scene=null, filterSettings=effectiveSendFilter(),protectionSource=null,enabled=advancedPromptsActive(),instructionText='') {
+function planChatReplacement(result, current, scene=null, filterSettings=effectiveSendFilter(),protectionSource=null,enabled=advancedPromptsActive(),instructionText='',chatMode=instructionText===null?'pure_chat':'prompt') {
   if(!result||typeof result.positive!=='string'||typeof result.negative!=='string'||!Array.isArray(result.characters))throw new Error('回复格式不完整，未替换');
   const owners=scene?scene.basis.characters:current.characters;
   if(scene&&result.characters.length!==owners.length)throw new Error('分镜中请先通过管理角色添加或移除人物，未替换');
   if(result.characters.length>(current.model.startsWith('nai-diffusion-5-')?22:6))throw new Error('回复人物超过当前模型数量限制');
   const source=protectionSource||(scene?{positive:scene.positive,negative:scene.negative,characters:scene.actions}:current);
-  result=restoreOutboundResult(result,source,filterSettings,scene?scene.basis:current);
+  // Use the submitted mode even if the visible editor changed while the model was replying.
+  const pure=chatMode==='pure_chat',referenced=!!source.referenceProtection;
+  result=restoreOutboundResult(result,source,filterSettings,scene?scene.basis:current,pure,enabled);
   if(scene&&result.characters.some((c,i)=>c.source_index!==i))throw new Error('分镜中请先通过管理角色添加或移除人物，未替换');
-  // A null instruction belongs to a pure request, even after switching the visible mode.
-  const pure=instructionText===null,referenced=!!source.referenceProtection;
   const verify=referenced||pure?restoreChatReferences(result,source.referenceProtection||[],scene?scene.basis:current,enabled):null;
   const reconcile=(next,before)=>!pure&&typeof reconcileViewConflictsForInstruction==='function'
     ? reconcileViewConflictsForInstruction(next,before,instructionText,{enabled,instructionOnly:referenced||source.strictTurn})
@@ -282,22 +282,24 @@ function previewChatReferences(context,full,settings){
 function renderAIChatMode(){
   const pure=isPureChat(),input=$('chatInput');
   renderMangaAssist();
-  if(pure){resetV2AIModes();closeConciseAuditPopover();}
+  if(pure!==($('chatPanel').dataset.chatMode==='pure_chat'))resetV2AIModes();
+  if(pure)closeConciseAuditPopover();
   $('chatPanel').dataset.chatMode=aiChatMode;
+  $('relayAiSend').title=pure?SHANG_FREE_HINT:'使用 Shang 内置 DeepSeek 写词并填入 · Ctrl+Enter';
   for(const button of $('aiChatMode').children){
     const active=button.dataset.chatMode===aiChatMode;
     button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
   }
   input.dataset.promptPlaceholder??=DeskI18n.original(input,'placeholder');
-  input.placeholder=pure?'直接与 AI 对话，回复会自动填入。':
+  input.placeholder=pure?'自由释放模式（GPT / Gemini / Claude）：直接描述画面想法，无固定写词规则束缚，回复后照常回填':
     aiChatMode==='strict'?'严格执行模式：只改你指定的内容。':input.dataset.promptPlaceholder;
-  input.setAttribute('aria-label',pure?'输入纯净对话内容':aiChatMode==='strict'?'输入专注执行指令':'告诉 AI 画面需求');
+  input.setAttribute('aria-label',pure?'自由释放：描述画面想法':aiChatMode==='strict'?'输入专注执行指令':'告诉 AI 画面需求');
   $('chatEmptyState').textContent=pure?'直接说想怎么改，回复后自动填入提示词框':'开始这段对话';
   $('aiSettingsDetails').querySelector('.ai-settings-label').textContent=pure?'模型参数':'参数与预设';
-  const title=pure?'对话与进度':'本次指令与进度';
+  const title=pure?'自由释放与进度':'本次指令与进度';
   $('concisePromptFeed').querySelector('header strong').textContent=title;
   $('concisePromptFeed').setAttribute('aria-label',title);
-  $('concisePromptList').setAttribute('aria-label',pure?'纯净对话记录':'已发送的指令');
+  $('concisePromptList').setAttribute('aria-label',pure?'自由释放记录':'已发送的指令');
   $('chatStatus').title='';
 }
 async function switchAIChatMode(mode){
@@ -744,7 +746,7 @@ function pureChatAnswer(id){
       const target=captureChatTarget(),{draft:current,scene}=target;
       const source=scene?{positive:scene.positive,negative:scene.negative,characters:scene.actions}:{...current};
       source.referenceProtection=task?.protectionSource?.referenceProtection;
-      const plan=planChatReplacement(apply.result,current,scene,effectiveSendFilter(),source,current.advanced_prompts_enabled,null);
+      const plan=planChatReplacement(apply.result,current,scene,effectiveSendFilter(),source,current.advanced_prompts_enabled,'','pure_chat');
       const applied=await applyChatTargetPlan(target,plan);
       if(apply.isConnected)chatStatus(applied?'已重新填入提示词':'画稿已变化，未填入');
     }catch(error){chatStatus(error.message,true);}
@@ -773,7 +775,7 @@ function renderChatHistory(navigating=false) {
       if(item.mode==='pure_chat'){
         const {body,copy,apply,render}=pureChatAnswer(item.request_id),bar=document.createElement('div');
         const {text,result}=pureChatContent(item);
-        bar.className='pure-chat-actions';bar.append('纯净对话',copy,apply);
+        bar.className='pure-chat-actions';bar.append('自由释放',copy,apply);
         render(text,result);article.append(bar,body);
       }else{
         const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
@@ -1090,7 +1092,7 @@ async function applyPendingChatResult() {
   task.applying=true;
   try {
     renderAIRequests();
-    const plan=planChatReplacement(task.result,task.target.draft,task.target.scene,task.filterSettings,task.protectionSource,task.target.draft.advanced_prompts_enabled,task.operation==='pure_chat'?null:task.instructionText||'');
+    const plan=planChatReplacement(task.result,task.target.draft,task.target.scene,task.filterSettings,task.protectionSource,task.target.draft.advanced_prompts_enabled,task.instructionText||'',task.chat_mode||task.operation);
     task.viewCleanup=plan.viewCleanup;
     const applied=await applyChatTargetPlan(task.target,plan,task);
     if(applied)notifyActiveFlowApplied(task);
@@ -1104,6 +1106,7 @@ async function applyPendingChatResult() {
   }
   finally {task.applying=false;renderAIRequests();}
 }
+const instructionKeys={prompt:'prompt',strict:'strict_prompt',pure_chat:'free_prompt'};
 let instructionMode, instructionDrafts;
 function showInstructionMode(mode){
   instructionMode=mode;
@@ -1118,13 +1121,13 @@ function showInstructionMode(mode){
 async function openChatInstructions() {
   try {
     const settings=await api.ai_instructions();
-    instructionDrafts={prompt:settings.prompt,strict:settings.strict_prompt};
-    showInstructionMode(aiChatMode==='strict'?'strict':'prompt');
+    instructionDrafts=Object.fromEntries(Object.entries(instructionKeys).map(([mode,key])=>[mode,settings[key]]));
+    showInstructionMode(aiChatMode);
     $('chatFixedPromptDialog').showModal();
   } catch(error) {chatStatus(error.message||String(error),true);}
 }
 async function saveChatInstructions(reset=false) {
-  const mode=instructionMode,key=mode==='strict'?'strict_prompt':'prompt';
+  const mode=instructionMode,key=instructionKeys[mode];
   const controls=[$('chatFixedPromptText'),$('chatFixedPromptSave'),$('chatFixedPromptReset'),$('chatFixedPromptClose'),...$('chatFixedPromptMode').children];
   controls.forEach(control=>control.disabled=true);
   try {

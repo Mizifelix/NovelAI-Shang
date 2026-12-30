@@ -31,7 +31,7 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.163"
+        version = "2.0.165"
         self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
         self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
@@ -40,7 +40,7 @@ class AndroidProject(unittest.TestCase):
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200163", "versionName": f'"{version}"',
+            "versionCode": "200165", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -171,9 +171,11 @@ class AndroidProject(unittest.TestCase):
         install = source.split("private fun install(", 1)[1].split("private fun load(", 1)[0]
         order = [install.index(token) for token in (
             "/v1/ota/mobile/manifest", "$url.sig", "verify(raw, signature, publicKey)",
-            "bundle.sequence <= currentSequence", 'if (active == "slot_a") "slot_b" else "slot_a"',
+            "bundle.sequence <= currentSequence", 'File(root, "staging")',
             "entry.sha256.take(8)", "/ota-mobile/$hashed", "entry.checkBytes(bytes)",
-            "write(File(directory, path), bytes)", 'commit(state.put("pendingSlot", slot).put("attempts", 0))',
+            "write(File(directory, path), bytes)", 'write(File(directory, ".manifest"), raw)',
+            'if (active == "slot_a") "slot_b" else "slot_a"', 'slot != active',
+            'directory.renameTo(targetDir)', 'commit(state.put("pendingSlot", slot).put("attempts", 0))',
             '"otaApplied")\n    }')]
         self.assertEqual(order, sorted(order))
         self.assertNotRegex(source, r"Signature.getInstance|BigInteger.TWO|java.net.http|\.readAllBytes\(")

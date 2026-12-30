@@ -7,13 +7,13 @@ const APP_GUIDE_ITEMS = [
   },
   {
     group: 'left', groupLabel: '左 · AI 与分镜',
-    title: '想让 AI 帮写词：提示词模式 vs 专注执行模式 vs 纯净对话模式', where: '左侧 AI 助手顶部',
+    title: '想让 AI 帮写词：提示词模式 vs 专注执行模式 vs 自由释放模式', where: '左侧 AI 助手顶部',
     text: '不会写英文标签？用中文说想画什么，再看你希望 AI 帮到哪一步：\n'+
       '**提示词模式**：帮你整理提示词，自动排查冲突、优化构图。\n'+
       '**专注执行模式**：严格照字面改，不自由发挥、不擅自扩写。比如说「只把外套改成蓝色」，没提到的发型、姿势和背景都原样不动。\n'+
-      '**纯净对话模式**：不带写词规矩，拿着当前画稿和参考图自由聊，回复后照常自动填词。\n'+
-      '改图时点「AI 写局部重绘词」或「AI 写图生图词」，左栏就会打开。支持看图的模型会勾上「AI 看改图底图」：即使用了收藏或本地图，AI 看的也是这张底图，不是右侧另一张图。不想发图可以取消勾选。补一句「修好左手」再发送，AI 会把改好的词填回画稿。纯净对话不预填引导句。\n'+
-      '点「系统提示词」能分别编辑、保存「提示词」和「专注执行」两套规则。打开「填入后生图」，填完就会自动出图。'
+      '**自由释放模式**：专为 GPT / Gemini / Claude 优化。直接描述画面，或用快捷按钮加一句简短要求。回复后照常回填，应用不会按机位自动删词。\n'+
+      '改图时点「AI 写局部重绘词」或「AI 写图生图词」，左栏就会打开。支持看图的模型会勾上「AI 看改图底图」：即使用了收藏或本地图，AI 看的也是这张底图，不是右侧另一张图。不想发图可以取消勾选。补一句「修好左手」再发送，AI 会把改好的词填回画稿。自由释放不预填引导句。\n'+
+      '点「系统提示词」能分别编辑、保存三种模式的指令，也可以单独恢复默认。打开「填入后生图」，填完就会自动出图。'
   },
   {
     group: 'mid', groupLabel: '中 · 写词与过滤',
@@ -122,8 +122,8 @@ const APP_GUIDE_ITEMS = [
   },
   {
     group: 'left', groupLabel: '左 · AI 与分镜',
-    title: '切换提示词模式、专注执行模式与纯净对话模式', where: '左侧「AI 助手」顶部 · 普通与简洁模式',
-    text: '想让 AI 帮忙检查冲突、优化构图，用「提示词」；只想改指定的几处，用「专注执行」。两者共用对话、输入和附件，但在「系统提示词」里分别保存规则。\n「纯净对话」单独保留输入和对话，不加写词规则、技能，也不自动清理冲突。回复后照常填入画面及角色正负面，保留锁定内容、只读词块和发送过滤回填。可复制回复或重新应用。开启「AI 填入后生图」会自动生成，请留意点数。切换不清空历史，重启后仍沿用上次选择。'
+    title: '切换提示词模式、专注执行模式与自由释放模式', where: '左侧「AI 助手」顶部 · 普通与简洁模式',
+    text: '想让 AI 帮忙检查冲突、优化构图，用「提示词」；只想改指定的几处，用「专注执行」。两者共用对话、输入和附件。\n「自由释放」单独保留输入和对话，不加默认写词规则、机位协议或技能，也不自动删词。回复后照常回填画面及角色正负面，保留核心锁、只读词块、发送过滤与撤销。可复制回复或重新应用。内置 AI 仍走 DeepSeek 常规链路。开启「AI 填入后生图」会自动生成，请留意点数。切换不清空历史，重启后仍沿用上次选择。'
   },
   {
     group: 'left', groupLabel: '左 · AI 与分镜',
@@ -442,7 +442,7 @@ function bindStarterGuide(pop){
       ['importBtn','导入图片','选择要加入本地图库的图片，也可以把文件拖进工作台。导入本身不会生图。'],pick,
       ['reuseBtn','查看原图的提示词','有生成信息的图片可以载入提示词与参数。没有原词时，用「反推研究」从画面推测。'],study]],
     assistant:['AI 写词与对话','随时切换模式',[model,picker,
-      ['aiChatMode','选择模式','「提示词」帮你把关构图和冲突，「专注执行」只改你指定的地方，「纯净对话」自由聊完照常填词。'],
+      ['aiChatMode','选择模式','「提示词」帮你把关构图和冲突，「专注执行」只改你指定的地方，「自由释放」让模型按你的想法发挥并回填。'],
       ['chatInput','描述画面或修改要求','拖入参考图后，想保留动作和背景就点「只换画风」，想连场景一起换就点「只留角色重画」。「自动清旧冲突」默认开启。发送前先核对是否开启「AI 填入后生图」。'],
       ['chatSend','发送前检查','发送会调用 AI，成功时可能替换当前提示词。开启「填入后生图」还会自动生成。'],start,cost]],
     research:['从图找提示词','只分析，不自动生图',[study,
@@ -527,17 +527,17 @@ function bindStarterGuide(pop){
     steps=pure?[
       ['aiProvider','选择 AI 连接','支持 ChatGPT 订阅、本机 Codex、本机 Antigravity 和已连接的 API。'],
       ['chatModel','选择模型','需要附图时，请先选择支持看图的模型。'],
-      ['aiChatMode','随时切换模式','纯净对话不附带写词规则、技能或自动清冲突，照常填入提示词。'],
+      ['aiChatMode','随时切换模式','自由释放不附带默认写词规则、机位协议或技能，不自动删词，照常回填。'],
       ['chatInput','输入修改要求','可拖入图片或画师串，随当前画稿一起发送。回复可以复制或重新应用。'],
       ['chatSend','确认写入目标','检查写入的是哪张图或分镜，开启「填入后生图」还会自动生成。']
     ]:routes[route][2];
-    $('starterTaskName').textContent=pure?'与 AI 直接对话':routes[route][0];
+    $('starterTaskName').textContent=pure?'自由释放写词':routes[route][0];
     $('starterLab').hidden=route!=='first';
     $('starterSteps').innerHTML=steps.map(([id,name,body],i)=>
       '<button type="button" data-start-step="'+i+'"><span>'+(i+1)+'</span><b>'+name+'</b><small>'+body+'</small><em>定位</em></button>'
     ).join('');
     $('starterState').textContent=route==='assistant'?
-      (pure?'纯净对话会自动填入提示词。':'')+(aiAutoGenerateEnabled?'当前已开启 AI 填入后生图，发送前请留意费用。':'当前未开启 AI 填入后生图。'):
+      (pure?'自由释放会自动填入提示词。':'')+(aiAutoGenerateEnabled?'当前已开启 AI 填入后生图，发送前请留意费用。':'当前未开启 AI 填入后生图。'):
       route==='gallery'||route==='picture'?'定位只高亮，不会切图或导入。':
       route==='research'?'只做分析不需要连接 NovelAI 生图账号。':
       ($('accountBtn').classList.contains('connected')?'NovelAI 已连接 · 生图前再核对点数。':'NovelAI 未连接 · 可以先了解步骤，生图前再连接。');
@@ -693,7 +693,7 @@ function bindWalkthrough(pop){
       case 1: targets=[$('accountBtn')];break;
       case 2:
         revealChatPanel();
-        targets=[$(isPureChat()?'aiChatMode':'chatQuickActions'),$('chatInput')];
+        targets=[$('chatQuickActions'),$('chatInput')];
         break;
       case 3: targets=[$('aiQuickSwitcherBtn')];break;
       case 4:
@@ -727,7 +727,7 @@ function bindWalkthrough(pop){
     $('walkthroughCount').textContent=step+' / '+total;
     $('walkthroughProgress').style.transform='scaleX('+step/total+')';
     $('walkthroughTitle').textContent=title;
-    $('walkthroughText').textContent=step===2&&isPureChat()?'纯净对话不使用快捷指令。切回「提示词」或「专注执行」，点亮「优化提示词」等按钮，即可直接发送或补一句要求。':text;
+    $('walkthroughText').textContent=step===2&&isPureChat()?'自由释放里，点亮「优化提示词」等按钮只会添加一句简短要求。你可以直接发送，也可以补充画面想法。':text;
     next.textContent=step===total?'开始创作':'下一步';
     back.disabled=step===1;
     scrollTarget=targets.find(node=>!node.hidden);

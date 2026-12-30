@@ -165,10 +165,11 @@
             <div class="seg row" id="aiChatMode" role="group" data-tip="chatMode">
               <button data-chat-mode="prompt" class="active" aria-pressed="true" data-i="chatPrompt"></button>
               <button data-chat-mode="strict" aria-pressed="false" data-i="chatStrict"></button>
-              <button data-chat-mode="pure_chat" aria-pressed="false" data-i="chatPure"></button>
+              <button data-chat-mode="pure_chat" aria-pressed="false" data-i="chatPure" data-tip="freeTip"></button>
             </div>
             <button id="openSystemPrompt" aria-haspopup="dialog" aria-controls="systemPromptDialog"><i data-icon="pen"></i><span data-i="systemPrompt"></span></button>
           </div>
+          <small id="freeModeHint" role="status" data-i="freeHint" hidden></small>
           <div id="aiReference" hidden>
             <small id="referenceMode"></small>
             <button id="detachArtist" hidden><img alt="" hidden><i data-icon="layers"></i><span></span><i data-icon="close"></i></button>
@@ -824,6 +825,7 @@
     <div class="seg row" id="systemPromptTabs" role="group" aria-labelledby="systemPromptTitle">
       <button data-prompt-mode="prompt" class="active" aria-pressed="true" data-i="promptModeTab"></button>
       <button data-prompt-mode="strict" aria-pressed="false" data-i="strictModeTab"></button>
+      <button data-prompt-mode="pure_chat" aria-pressed="false" data-i="freeModeTab"></button>
     </div>
     <p id="systemPromptHelp" data-i="promptHelp"></p>
     <textarea id="systemPromptText" aria-labelledby="systemPromptTitle" aria-describedby="systemPromptBadge systemPromptCount" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>

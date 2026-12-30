@@ -40,7 +40,10 @@ class OtaManager(filesDir: File) {
         }
     }
     private data class Bundle(val version: String, val sequence: Long, val files: Map<String, Entry>)
-    private data class Loaded(val slot: String, val bundle: Bundle)
+    private data class Loaded(val slot: String, val bundle: Bundle, val directory: File)
+    private fun slotDirectory(slot: String, alternate: Boolean) =
+        File(root, if (alternate) "$slot.next" else slot)
+
     @Volatile private var loaded: Loaded? = null
 
     private fun readState(): JSONObject = try {
@@ -163,23 +166,21 @@ class OtaManager(filesDir: File) {
         val signature = fetch(client, "$url.sig", 128, manifest = true).toString(Charsets.US_ASCII)
         val bundle = verify(raw, signature, publicKey)
         val result = JSONObject().put("bundleVersion", bundle.version).put("sequence", bundle.sequence)
-        val state = synchronized(stateLock) { readState() }
-        val currentSequence = state.getLong("currentSequence")
-        val active = state.optString("activeSlot")
-        val pending = state.optString("pendingSlot")
+        val snapshot = synchronized(stateLock) { readState() }
+        val currentSequence = snapshot.getLong("currentSequence")
+        val active = snapshot.optString("activeSlot")
+        val pending = snapshot.optString("pendingSlot")
         if (bundle.sequence <= currentSequence) {
             val latest = pending.ifEmpty { active }
-            val record = state.optJSONObject(latest)
+            val record = snapshot.optJSONObject(latest)
             if (bundle.sequence < currentSequence || record == null ||
                 record.getLong("sequence") != bundle.sequence || record.getString("signature") != signature ||
                 record.getString("key") != publicKey) return outcome("otaRollback")
             return result.put("status", if (pending.isEmpty()) "otaUnchanged" else "otaApplied")
         }
-        // An unconfirmed launch or a staged update owns the other slot.
-        if (pending.isNotEmpty()) return outcome("otaError")
-        val slot = if (active == "slot_a") "slot_b" else "slot_a"
-        val directory = File(root, slot)
-        if (directory.exists() && !directory.deleteRecursively()) throw IOException("OTA slot busy")
+        // Keep both the running and pending generations intact during download.
+        val directory = File(root, "staging")
+        if (directory.exists() && !directory.deleteRecursively()) throw IOException("OTA staging busy")
         for ((path, entry) in bundle.files) {
             val hashed = path.substringBeforeLast('.') + "." + entry.sha256.take(8) + "." + path.substringAfterLast('.')
             val bytes = fetch(client, "$site/ota-mobile/$hashed", entry.size)
@@ -189,6 +190,21 @@ class OtaManager(filesDir: File) {
         write(File(directory, ".manifest"), raw)
         val record = JSONObject().put("key", publicKey).put("signature", signature).put("sequence", bundle.sequence)
         synchronized(stateLock) {
+            // A reload may have promoted the previous pending bundle during download.
+            val state = readState()
+            val active = state.optString("activeSlot")
+            val slot = state.optString("pendingSlot").ifEmpty {
+                if (active == "slot_a") "slot_b" else "slot_a"
+            }
+            require((slot == "slot_a" || slot == "slot_b") && slot != active)
+            // Publish through the AtomicFile record only after the entire bundle
+            // is in place. Old clients' records refer to the unsuffixed directory.
+            val alternate = state.has(slot) && !state.getJSONObject(slot).optBoolean("alternate")
+            val targetDir = slotDirectory(slot, alternate)
+            if (targetDir == loaded?.directory) return outcome("otaError")
+            if (targetDir.exists() && !targetDir.deleteRecursively()) throw IOException("OTA slot busy")
+            if (!directory.renameTo(targetDir)) throw IOException("Cannot publish OTA bundle")
+            record.put("alternate", alternate)
             state.put(slot, record).put("currentSequence", bundle.sequence)
             commit(state.put("pendingSlot", slot).put("attempts", 0))
         }
@@ -199,8 +215,8 @@ class OtaManager(filesDir: File) {
         if (slot.isEmpty()) return null
         return try {
             require(slot == "slot_a" || slot == "slot_b")
-            val directory = File(root, slot)
             val record = state.getJSONObject(slot)
+            val directory = slotDirectory(slot, record.optBoolean("alternate"))
             val raw = File(directory, ".manifest")
             require(raw.length() <= MAX_MANIFEST)
             val bundle = verify(raw.readBytes(), record.getString("signature"), record.getString("key"))
@@ -210,7 +226,7 @@ class OtaManager(filesDir: File) {
                 require(file.isFile && file.length() == entry.size)
                 entry.checkBytes(file.readBytes())
             }
-            Loaded(slot, bundle)
+            Loaded(slot, bundle, directory)
         } catch (e: Exception) {
             Log.w("OTA", "Discarding invalid $slot", e)
             null
@@ -252,16 +268,25 @@ class OtaManager(filesDir: File) {
         }
     }
 
-    fun status(): JSONObject {
+    fun status(): JSONObject = synchronized(stateLock) {
         val bundle = loaded?.bundle
-        return JSONObject().put("bundleVersion", bundle?.version ?: BuildConfig.VERSION_NAME)
+        val result = JSONObject().put("bundleVersion", bundle?.version ?: BuildConfig.VERSION_NAME)
             .put("sequence", bundle?.sequence ?: 0L)
+        val state = readState()
+        val pending = state.optString("pendingSlot")
+        if (pending.isNotEmpty() && pending != state.optString("activeSlot")) {
+            val next = load(state, pending)?.bundle
+            if (next != null && next.sequence == state.getLong("currentSequence")) {
+                result.put("pendingVersion", next.version).put("pendingSequence", next.sequence)
+            }
+        }
+        result
     }
 
     fun open(path: String): InputStream? {
         val running = loaded ?: return null
         if (path !in running.bundle.files) throw FileNotFoundException()
-        return File(File(root, running.slot), path).inputStream()
+        return File(running.directory, path).inputStream()
     }
 }
 

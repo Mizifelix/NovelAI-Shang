@@ -62,8 +62,8 @@ test('OTA: verify exact bytes, reject bad signatures and enforce the per-site se
     await publish(invalid)
     assert.equal((await check()).status,'otaInvalid')
   }
-  await publish({sequence:20, min_shell_version:'2.0.164'})
-  assert.deepEqual(await check(),{status:'otaShellOld', minShellVersion:'2.0.164'})
+  await publish({sequence:20, min_shell_version:'2.0.166'})
+  assert.deepEqual(await check(),{status:'otaShellOld', minShellVersion:'2.0.166'})
   assert.equal(storage.size,0)
   await publish()
   assert.deepEqual(await check(),{status:'otaVerified', sequence:12, bundleVersion:'1.3.0'})

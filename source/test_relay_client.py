@@ -894,7 +894,7 @@ class DesktopTests(Offline):
         self.assertIsNone(run['approval'])
 
     def test_director_budget_preserved_across_channel_change(self):
-        self.assertEqual(app.VERSION, '2.0.163')
+        self.assertEqual(app.VERSION, '2.0.165')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.api.save_director_budget_mode('original')
         self.login()
@@ -1145,6 +1145,19 @@ class HostedAITests(Offline):
         self.assertEqual(calls[1][2]['mode'], 'strict')
         self.assertNotIn('private', json.dumps(calls[1][2]))
 
+    def test_free_release_keeps_hosted_deepseek_wire_mode_and_local_patch(self):
+        self.login()
+        self.api.set_shang_hosted_ai(True)
+        self.api.save_ui_language('ja')
+        self.reply.update(content='<prompt_json>{"base_positive":null,"base_negative":"rain"}</prompt_json>')
+        result = self.ask('free', positive='night', chat_mode='pure_chat')
+        for endpoint in ('/v1/ai/quote', '/v1/ai/chat'):
+            self.assertEqual(self.calls(endpoint)[0][2]['mode'], 'prompt')
+        self.assertEqual(self.calls('/v1/ai/chat')[0][2]['language'], 'ja')
+        self.assertEqual(result['mode'], 'pure_chat')
+        self.assertEqual((result['prompts']['positive'], result['prompts']['negative']), ('night', 'rain'))
+        self.assertEqual(result['billing'], self.billing)
+
     def test_service_off_gifts_and_insufficient_credits(self):
         self.login()
         self.summary['ai_hosted_enabled'] = False
@@ -1222,6 +1235,42 @@ class OTATests(Offline):
         self.server.files['/v1/ota/manifest.sig'] = base64.b64encode(self.private.sign(raw))
         self.server.files['/ota/'+filename] = data
         return '/ota/'+filename
+
+    def test_channel_paths_and_signed_sources(self):
+        asset = self.publish()
+        self.assertTrue(self.ota.check_update()['available'])
+        self.assertTrue(self.ota.apply_update()['applied'])
+        self.assertTrue(asset.startswith('/ota/'))
+        self.assertEqual([row[1] for row in self.server.calls],
+                         ['/v1/ota/manifest', '/v1/ota/manifest.sig'] * 2 + [asset])
+        manifest = json.loads(self.server.files['/v1/ota/manifest'])
+        manifest.update(sequence=2, sources=[self.base.rstrip('/') + '/ota-private/'])
+        raw = json.dumps(manifest).encode()
+        self.server.files['/v1/ota/manifest'] = raw
+        self.server.files['/v1/ota/manifest.sig'] = base64.b64encode(self.private.sign(raw))
+        with self.assertRaisesRegex(ValueError, '通道'):
+            self.ota.check_update()
+
+    def test_public_92_file_whitelist_for_legacy_shells(self):
+        ui = app.live_ui_dir()
+        self.publish()
+        manifest = json.loads(self.server.files['/v1/ota/manifest'])
+        files = {}
+        for file in ui.iterdir():
+            if file.suffix in ('.html', '.js', '.css', '.json'):
+                data = file.read_bytes()
+                digest = sha(data)
+                files[file.name] = dict(path=ota_updater._hashed_name(file.name, digest),
+                                        sha256=digest, size=len(data))
+        self.assertEqual(len(files), 92)
+        manifest.update(files=files, min_shell_version='2.0.160')
+        raw = json.dumps(manifest).encode()
+        self.server.files['/v1/ota/manifest'] = raw
+        self.server.files['/v1/ota/manifest.sig'] = base64.b64encode(self.private.sign(raw))
+        for version in ('2.0.160', '2.0.162', app.VERSION):
+            ota = ota_updater.OTAUpdater(self.root, version, self.base)
+            self.assertTrue(ota.check_update()['available'])
+        self.assertTrue(self.ota.apply_update()['applied'])
 
     def test_missing_and_signature_before_parse(self):
         self.assertEqual(self.ota.check_update()['message'], '当前已是最新内置版')
@@ -1323,6 +1372,34 @@ class UIInventory(HTMLParser):
 
 
 class UIInvariants(unittest.TestCase):
+    def test_startup_update_silent_and_click_to_apply(self):
+        script = (app.live_ui_dir() / 'app.js').read_text(encoding='utf-8')
+        self.assertLess(script.index('await api.ota_ready('), script.index('setTimeout(checkStartupUpdate,2000)'))
+        check_ui(self, r"""
+  const bars=[],calls=[];
+  document.body={append:bar=>bars.push(bar)};
+  document.createElement=()=>({style:{},append(...children){this.children=children},remove(){bars.pop()}});
+  api={relay:async()=>{throw new Error('offline')}};
+  await checkStartupUpdate();
+  assert.deepEqual([bars,messages],[[],[]]);
+  api.relay=async()=>({available:false});
+  await checkStartupUpdate();
+  assert.equal(bars.length,0);
+  api.relay=async action=>{
+    calls.push(action);
+    return action==='check_update'?{available:true,version:'2.0.164'}:{applied:true};
+  };
+  await checkStartupUpdate();
+  assert.deepEqual(calls,['check_update']);
+  const [update,close]=bars[0].children;
+  assert.match(update.textContent,/2\.0\.164/);
+  await Promise.all([update.onclick(),update.onclick()]);
+  assert.deepEqual(calls,['check_update','apply_update']);
+  assert.equal(update.textContent,'已更新，请重启工作台生效');
+  close.onclick();
+  assert.equal(bars.length,0);
+""")
+
     def test_hosted_model_prices_thinking_and_settled_receipt(self):
         check_ui(self, r"""
   const model=$('relayAiModel'),thinking=$('relayAiThinking'),price=$('relayAiPrice'),unit=$('relayAiUnitPrice');
@@ -1631,6 +1708,10 @@ class UIInvariants(unittest.TestCase):
   await $('relayResetDefault').onclick();await flush();
   assert.equal($('relayMember').hidden,true);
   await visit();
+  Object.assign(seat,{afdian_ready:true,afdian_price_fen:5200});
+  await click({relay:'products'});
+  assert.match(grid.innerHTML,/微信 \/ 爱发电 ¥52\/月/);
+  assert.doesNotMatch(grid.innerHTML,/仅限微信支付/);
   $('relayUser').focus=noop;
   await click({productIndex:'0'});
   assert.equal($('relayPending').hidden,false);

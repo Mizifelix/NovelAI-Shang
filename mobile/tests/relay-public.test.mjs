@@ -29,6 +29,8 @@ test('Relay: all three locales have the same labels, statuses and placeholders',
       assert.ok(text?.trim(),key + ' · ' + lang)
       return text
     })
+    if (key === 'chatPure') assert.deepEqual(texts,['自由释放','Free Release','フリー解放'])
+    if (key === 'freeTip' || key === 'freeHint') for (const text of texts) assert.match(text,/GPT \/ Gemini \/ Claude/)
     if (key === 'relayAfdian') assert.deepEqual(texts,['爱发电','Afdian','愛発電'])
     if (key === 'shang_relay') assert.deepEqual(texts,['Shang 云端','Shang Cloud','Shang クラウド'])
     if (key === 'relayDefaultHost') assert.deepEqual(texts,['Shang 云端（默认）','Shang Cloud (Default)','Shang クラウド（デフォルト）'])

@@ -12,6 +12,32 @@ const send = (value, global, local, options) =>
 const block = (text, label = 'Current draft: ') =>
   JSON.parse(text.split('\n').find(line => line.startsWith(label)).slice(label.length))
 
+test('Free Release: omitted and null fields, empty cast and partial rows are lossless', () => {
+  const first = {id:'alpha',name:'A',prompt:'hat,  1.25::scarf::',negative:'tie',x:.3,y:.6}
+  const second = {name:'B',prompt:'blue eyes, {coat}',negative:'gloves',x:.7,y:.4}
+  const original = draft('  from above,  1.3::ink:: ', '  fog  ', [first,second])
+  const reference = {...draft('chalk'),text:'chalk'}
+  for (const settings of [defaultFilter(),rules({common:'ink, scarf, coat'})]) {
+    const sendPlan = send(structuredClone(original),settings,undefined,{freeRelease:true,reference})
+    assert.deepEqual(block(sendPlan.text).characters.map(c => c.id),['alpha','2'])
+    assert.ok(sendPlan.text.includes('Style reference: chalk'))
+    assert.ok(!sendPlan.text.includes('preserve weights'))
+    if (settings.enabled) assert.doesNotMatch(sendPlan.text,/ink|scarf|coat/)
+    for (const patch of [{negative:null},{prompt:null,characters:null},{characters:[]},
+      {characters:[{id:'alpha',prompt:null,negative:null}]}]) {
+      assert.deepEqual(sendPlan.restore(patch),original)
+    }
+    const update = sendPlan.restore({prompt:null,characters:[{id:2,prompt:'green eyes',x:0,y:1}]})
+    assert.deepEqual(update,draft(original.prompt,original.negative,[first,
+      {...second,prompt:settings.enabled ? 'green eyes, {coat}' : 'green eyes'}]))
+    const byPosition = sendPlan.restore({negative:'',characters:[{negative:'cap'}]})
+    assert.deepEqual(byPosition,draft(original.prompt,'',[{...first,negative:'cap'},second]))
+    const added = sendPlan.restore({characters:[{id:'C',prompt:'hat'},{id:'alpha',negative:'boots'}]})
+    assert.deepEqual(added.characters,[{...first,negative:'boots'},second,{id:'C',prompt:'hat',negative:''}])
+    assert.throws(() => sendPlan.restore({characters:[{id:'2',prompt:'X'},{prompt:'Y'}]}),SyntaxError)
+  }
+})
+
 const desktop = {
   enabled:false, scene_positive:'item_a, item_b\nitem_c', scene_negative:'item_d',
   character_positive:'item_e', character_negative:'item_f', minor_protection:true,

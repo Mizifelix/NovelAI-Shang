@@ -716,10 +716,10 @@ function renderAIProviders(local){
   picker.providerKey=key;picker.presets=aiState.presets;
   picker.innerHTML='<option value="chatgpt">ChatGPT · 订阅</option>'+aiState.profiles.map(p=>'<option value="'+escapeHTML(p.id)+'">'+escapeHTML(p.name)+' · API</option>').join('');
   if(showLocal){
-    const option=new Option(isPureChat()?'本机 Codex · 纯净对话':aiChatMode==='strict'?'本机 Codex · 专注执行':'本机 Codex · 提示词','local_codex');
+    const option=new Option(isPureChat()?'本机 Codex · 自由释放':aiChatMode==='strict'?'本机 Codex · 专注执行':'本机 Codex · 提示词','local_codex');
     option.title='使用已登录的 Codex CLI 写提示词，消耗模型额度；图片仍由 NovelAI 生成';
     picker.add(option,1);
-    picker.add(new Option(isPureChat()?'本机 Antigravity · 纯净对话':'本机 Antigravity · Google 订阅','local_agy'),2);
+    picker.add(new Option(isPureChat()?'本机 Antigravity · 自由释放':'本机 Antigravity · Google 订阅','local_agy'),2);
   }
   for(const [label,providers] of AI_PRESET_GROUPS){
     const group=document.createElement('optgroup');group.label='新连接 · '+label;

@@ -351,7 +351,7 @@ function installMock(png,archive) {
       calls.system = request.messages[0].content
       calls.text = request.messages[1].content
       const content = JSON.stringify({
-        prompt:'coast',negative:'rain',characters:[{prompt:'red scarf',negative:'hood'}]
+        prompt:'coast',negative:Array.isArray(calls.text) ? 'fog' : 'rain',characters:[{prompt:'red scarf',negative:'hood'}]
       })
       reply({choices:[{message:{content}}]})
     }
@@ -453,7 +453,7 @@ async function checkMigration() {
 }
 
 async function checkSystemPrompts(payload) {
-  const { DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT } = await import('./ai-client.js')
+  const { DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, PURE_CHAT_SYSTEM_PROMPT } = await import('./ai-client.js')
   const { t } = await import('./i18n.js')
   const field = $('#systemPromptText')
   const active = () => $('#aiChatMode .active[aria-pressed=true]').dataset.chatMode
@@ -463,7 +463,8 @@ async function checkSystemPrompts(payload) {
   click('#openSystemPrompt')
   check($('#systemPromptTabs .active').dataset.promptMode === 'strict','Open on current strict instructions')
   for (const [mode,key,original] of [
-    ['strict','aiStrictPrompt',STRICT_SYSTEM_PROMPT], ['prompt','aiSystemPrompt',DEFAULT_SYSTEM_PROMPT]
+    ['strict','aiStrictPrompt',STRICT_SYSTEM_PROMPT], ['prompt','aiSystemPrompt',DEFAULT_SYSTEM_PROMPT],
+    ['pure_chat','ai_free_instructions_v1',PURE_CHAT_SYSTEM_PROMPT]
   ]) {
     click('[data-prompt-mode=' + mode + ']')
     check(field.value === original && !$('#systemPromptBadge.custom'),'Official default: ' + mode)
@@ -486,6 +487,8 @@ async function checkSystemPrompts(payload) {
   click('#systemPromptDialog [data-close]')
   click('[data-chat-mode=pure_chat]')
   click('#openSystemPrompt')
+  check($('#systemPromptTabs .active').dataset.promptMode === 'pure_chat' &&
+    field.value === PURE_CHAT_SYSTEM_PROMPT,'Free Release opens its own instructions')
   const file = $('#systemPromptFile')
   file.onclick = event => {
     event.preventDefault()
@@ -503,14 +506,15 @@ async function checkSystemPrompts(payload) {
   await load(payload,'promptImported')
   const matches = () => active() === payload.ai_chat_mode && localStorage.aiChatMode === payload.ai_chat_mode &&
     localStorage.aiSystemPrompt === payload.ai_fixed_instructions_v1 &&
-    localStorage.aiStrictPrompt === payload.ai_strict_instructions_v1
-  check(matches(),'Desktop import updates both instruction sets and selection')
+    localStorage.aiStrictPrompt === payload.ai_strict_instructions_v1 &&
+    localStorage.ai_free_instructions_v1 === payload.ai_free_instructions_v1
+  check(matches(),'Desktop import updates all three instruction sets and selection')
   await load({ai_chat_mode:'prompt',ai_fixed_instructions_v1:'ignore',ai_strict_instructions_v1:42},'promptInvalid')
   check(matches(),'Failed import is atomic')
   click('#exportSystemPrompt')
   await until(() => calls.exported,'System prompt export')
-  check(Object.keys(calls.exported).length === 3 && Object.entries(payload).every(([k,v]) => calls.exported[k] === v),
-    'Export exactly the three desktop fields')
+  check(Object.keys(calls.exported).length === 4 && Object.entries(payload).every(([k,v]) => calls.exported[k] === v),
+    'Export exactly the four desktop fields')
   await load({ai_chat_mode:'strict',ai_fixed_instructions_v1:payload.ai_fixed_instructions_v1},'promptImported')
   check(matches() && field.value === payload.ai_fixed_instructions_v1,
     'Partial desktop import shows supplied instructions without clearing the other set')
@@ -539,7 +543,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.163','Android version')
+  check($('.brand').title === brand + ' · 2.0.165','Android version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -645,9 +649,9 @@ async function setup(lang,theme,first,mode) {
   check(getComputedStyle($('#aiChatMode'),'::before').transitionDuration.includes('0.26s'),'Chat mode spring')
   click('#openSystemPrompt')
   await fit('system prompts')
-  const strict = mode === 'strict'
-  check($('#systemPromptDialog').open && $('#systemPromptTabs .active[aria-pressed=true]').dataset.promptMode ===
-    (strict ? 'strict' : 'prompt') && $('#systemPromptText').value === localStorage[strict ? 'aiStrictPrompt' : 'aiSystemPrompt'] &&
+  const key = {prompt:'aiSystemPrompt',strict:'aiStrictPrompt',pure_chat:'ai_free_instructions_v1'}[mode]
+  check($('#systemPromptDialog').open && $('#systemPromptTabs .active[aria-pressed=true]').dataset.promptMode === mode &&
+    $('#systemPromptText').value === localStorage[key] &&
     $('#systemPromptBadge.custom'),'Restore selected instructions')
   await until(() => pillAligned($('#systemPromptTabs')),'Instruction pill alignment')
   for (const button of document.querySelectorAll('#aiChatMode button,#openSystemPrompt,#systemPromptDialog button:not([data-close])')) {
@@ -1067,7 +1071,8 @@ async function afterPaint(payload,mode) {
   click('[data-ai=write]')
   await idle()
   check(calls.system.includes(payload.ai_fixed_instructions_v1) === (mode === 'prompt') &&
-    calls.system.includes(payload.ai_strict_instructions_v1) === (mode === 'strict'),'Isolated system instructions: ' + mode)
+    calls.system.includes(payload.ai_strict_instructions_v1) === (mode === 'strict') &&
+    calls.system.includes(payload.ai_free_instructions_v1) === (mode === 'pure_chat'),'Isolated system instructions: ' + mode)
   check(document.body.dataset.page === 'studio' && calls.last.action === 'generate' && calls.last.input === 'coast' &&
     typeof calls.text === 'string' && !calls.text.includes('data:image'),
     'Inline AI to image')
@@ -2134,7 +2139,11 @@ test('Chrome: one-shot shortcuts, DeepSeek preference and all seven walkthrough 
     click('[data-ai=optimize]')
     click('[data-chat-mode=pure_chat]')
     click('[data-ai=style]')
-    check(!armed() && $('[data-ai=style]').disabled && calls.llm === 2,'Pure chat disarms the shortcuts')
+    check(armed() === 'style' && calls.llm === 2,'Free Release accepts a new short intent')
+    click('[data-ai=write]')
+    await idle()
+    check(calls.llm === 3 && !armed() && calls.text.startsWith('Change the art style.\n夜晚下雪') &&
+      !calls.text.includes('never copy reference') && !calls.system.includes('Danbooru'),'Minimal free shortcut')
     click('[data-chat-mode=prompt]')
   }
   async function tour() {
@@ -3151,7 +3160,8 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
     await call(checkMigration)
     assert.deepEqual(errors,[])
     t.diagnostic('IndexedDB v1 → v3: preserved metadata and PNG, resized WebP, sync bridge and deletion verified')
-    const payload = {ai_chat_mode:'strict',ai_fixed_instructions_v1:'示例 · Lake',ai_strict_instructions_v1:'例 · Forest'}
+    const payload = {ai_chat_mode:'strict',ai_fixed_instructions_v1:'示例 · Lake',ai_strict_instructions_v1:'例 · Forest',
+      ai_free_instructions_v1:'Free · clouds'}
     await call(checkSystemPrompts,payload)
     let previous = payload.ai_chat_mode
     let total = 0

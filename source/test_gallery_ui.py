@@ -127,7 +127,7 @@ STABILITY_CHECKS = r"""
     renderChatState=showLeftPanel=bindAIIntegrations=()=>{};
     sendChatPrompt=()=>{sends++;};await bindChatGPT();
     ok(isPureChat()&&$('aiChatMode').lastElementChild.getAttribute('aria-pressed')==='true'&&
-      $('chatInput').placeholder.includes('直接与 AI 对话'),'saved pure chat restored before first input');
+      $('chatInput').placeholder.includes('自由释放模式'),'saved pure chat restored before first input');
     aiChatMode='prompt';renderAIChatMode();
     for(const props of [{},{repeat:true},{repeat:true},{isComposing:true},{}])key($('chatInput'),'Enter',{ctrlKey:true,...props});
     ok(sends===2,'two presses, not repeats or IME');

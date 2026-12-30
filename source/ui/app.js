@@ -325,18 +325,22 @@ function mapOutboundCharacters(characters,owners) {
     .sort((a,b)=>(a.source_index??owners.length)-(b.source_index??owners.length))
     .map((c,i)=>({...c,id:i+1}));
 }
-function restoreOutboundResult(result,current,settings=sendFilter,coreSource=current) {
+function restoreOutboundResult(result,current,settings=sendFilter,coreSource=current,pure=false,enabled=true) {
   const next=clone(result);
   next.characters=mapOutboundCharacters(next.characters,coreSource.characters);
   next.characters.forEach(owner=>{if(owner.source_index!==null)owner.name=replyCharacterName(owner.name,coreSource.characters[owner.source_index].name);});
-  if(!settings.enabled){renumberCharacterNames(next.characters);return next;}
+  if(!settings.enabled&&!pure){renumberCharacterNames(next.characters);return next;}
   const minorProtection=settings.minor_protection!==false;
   const restoreOwner=(owner,before,fixed,scope,local=settings)=>{
     for(const side of ['positive','negative']) {
+      // A null edit is not a request to reformat filtered tags or split their weights.
+      const keep=pure&&owner.unchanged?.includes(side);
+      if(keep)owner[side]=enabled?before[side]:ordinaryPromptText(before,fixed,side,false);
+      if(!settings.enabled)continue;
       // Remove echoed protected tags across variable/core fields before restoring their original slots.
       const sources=[before[side],fixed.core?.[side]||'',fixed[side]===before[side]?'':fixed[side],...activePromptChunks(fixed,side).map(chunk=>chunk.text)];
       const [text,core]=restoreSendTagFields([owner[side],owner.core?.[side]],sources,outboundFilterKeywords(scope+'_'+side,local),minorProtection);
-      owner[side]=text;
+      if(!keep)owner[side]=text;
       if(typeof owner.core?.[side]==='string')owner.core[side]=core;
     }
   };
@@ -678,8 +682,8 @@ function queueDocumentWrite(write) {
   return trackDocumentWrite(saveChain.then(write,write));
 }
 async function applyChatTargetResult(result,target,filterSettings,protectionSource=null,request=null) {
-  const instruction=request?.operation==='pure_chat'?null:request?.instructionText||'';
-  const plan=planChatReplacement(result,target.draft,target.scene,filterSettings,protectionSource,target.draft.advanced_prompts_enabled,instruction);
+  const plan=planChatReplacement(result,target.draft,target.scene,filterSettings,protectionSource,
+    target.draft.advanced_prompts_enabled,request?.instructionText||'',request?.chat_mode||request?.operation);
   if(request)request.viewCleanup=plan.viewCleanup||null;
   const applied=await applyChatTargetPlan(target,plan,request);
   if(applied&&localChatTarget(target)&&(!request||aiSelectedRequestId===request.id))appendChatViewWarning(plan.draft,plan.viewCleanup);
@@ -2583,6 +2587,7 @@ let thirdProfileId='',thirdProfileName='',routeEpoch=0,balanceRequest=0;
 function channelLabel(mode){
   return mode==='third_party'&&thirdProfileName?'🌐 自定义服务 · '+thirdProfileName:relayLabels[mode];
 }
+const SHANG_FREE_HINT='自由释放专为 GPT / Gemini / Claude 优化；当前内置 AI 走 DeepSeek 常规链路';
 const shangAI={loggedIn:false,selected:false,config:null,model:'',thinking:false,
   session:0,revision:0,sending:false,saving:false,refreshing:false};
 function setShangAIConfig(config){
@@ -2679,13 +2684,13 @@ async function sendShangPrompt(){
   if(!message.trim()){input.focus();return;}
   if(switchingImage||chatActionsBusy()){chatStatus('请等当前工作区加载完成再发送');return;}
   const key=aiAttachmentScope().key;
-  if(isPureChat()||aiAttachments.length||aiAttachmentPending.has(key)||chatReferenceDrafts.get(key)?.length||
+  if(aiAttachments.length||aiAttachmentPending.has(key)||chatReferenceDrafts.get(key)?.length||
      $('chatUseCurrentImage').checked||($('aiUseEditSourceToggle').checked&&aiActiveEdit()?.source)){
-    chatStatus('内置 AI 仅支持文字写词和优化，图片、附件或纯净对话请切换自有 API',true);
+    chatStatus('内置 AI 仅支持文字写词和优化，图片、附件请切换自有 API',true);
     return;
   }
   let request,failure;
-  const model=$('relayAiModel').value,thinking=$('relayAiThinking').checked;
+  const model=$('relayAiModel').value,thinking=$('relayAiThinking').checked,pure=isPureChat();
   shangAI.sending=true;
   renderShangAI();
   try{
@@ -2693,20 +2698,21 @@ async function sendShangPrompt(){
     const protectionSource=target.scene?clone({positive:target.scene.positive,negative:target.scene.negative,characters:target.scene.actions}):clone(draft);
     if(aiChatMode==='strict')protectionSource.strictTurn=true;
     // A hosted task has no workspace model to pin when the user switches documents.
-    request=beginAIRequest({pid:currentAI(),model:''},'prompt',{target,context,filterSettings,protectionSource,
+    request=beginAIRequest({pid:currentAI(),model:''},pure?'pure_chat':'prompt',{target,context,filterSettings,protectionSource,
       message,instructionText:message,chat_mode:aiChatMode});
     resetV2AIModes();
     failureAutoSeen.add(failureAnalysisKey(request.activity));
-    chatStatus('Shang 内置 AI 正在写词…');
+    chatStatus(pure?SHANG_FREE_HINT+'，正在写词…':'Shang 内置 AI 正在写词…');
     await flushDirtyDraft();
     if(request.conversationDeleted)throw Error('原对话已删除，未发送');
     if(session!==shangAI.session||!shangAI.selected)throw Error('内置 AI 连接已变更，未发送');
     request.dispatched=true;
     const reply=await api.ai_ask(request.pid,message,model,context,{thinking},[],request.id,null,target.draft,filterSettings,
-      request.cid,null,request.workspaceId,null,null,null,null,false,request.chat_mode,null,true);
+      request.cid,null,request.workspaceId,null,null,null,null,pure,request.chat_mode,null,true);
     showShangBilling(reply,session);
     if(reply.error)throw Error(reply.error);
     request.result=reply.prompts;
+    if(pure)request.text=reply.prompts.reply||chatOutputText(reply.prompts);
     request.applying=true;
     const applied=await applyChatTargetResult(reply.prompts,target,filterSettings,protectionSource,request);
     if(applied)notifyActiveFlowApplied(request);
@@ -3640,12 +3646,13 @@ function bindRelayAccount(){
     return '¥'+(fen/100).toFixed(2);
   }
   const points=n=>Number(n).toLocaleString('zh-CN');
+  const hasAfdianPrice=seat=>seat.afdian_ready&&seat.afdian_price_fen;
   function seatCard(seat){
     const name=(seat.name||seat.sku).replace(/^Shang 图像工作台\s*·\s*/,'');
     const daily=seat.seat_daily_v5_full??seat.seat_daily_v5_medium;
     const benefits=[];
     if(seat.seat_monthly_anlas!=null)benefits.push(points(seat.seat_monthly_anlas)+' Anlas/月');
-    if(seat.seat_daily_v5_unlimited||seat.seat_daily_v5_half_units===0||daily===0)benefits.push('每日 V5 不限次');
+    if(seat.seat_daily_v5_unlimited||seat.seat_daily_v5_half_units===0||daily===0)benefits.push('不设日限（官方 V5 恢复池）');
     else if(daily!=null)benefits.push('每日 '+points(daily)+' 次 V5');
     benefits.push('V4.5 无限');
     const stock=seat.sold_out||seat.remaining_seats===0?'已售罄':
@@ -3657,6 +3664,7 @@ function bindRelayAccount(){
         <b style="font-size:18px">${amount(seat.price_fen).replace(/\.00$/,'')}/月</b>
         ${stock?'<small style="border-radius:12px;padding:2px 7px;background:var(--gold-soft);color:var(--gold)">'+stock+'</small>':''}
       </span>
+      ${hasAfdianPrice(seat)?'<small>微信 / 爱发电 '+amount(seat.afdian_price_fen).replace(/\.00$/,'')+'/月</small>':''}
       <small>${benefits.join(' · ')}</small>
       <span style="color:var(--gold)">前往官网购买 ↗</span>
     </button>`;
@@ -3680,8 +3688,8 @@ function bindRelayAccount(){
     if(seats.length){
       const qq=channels?.seat_support_qq||'513978792';
       packs.push(`<section class="relay-stack" style="grid-column:1/-1;margin-top:6px;gap:6px">
-        <strong>月度云端席位 · 官网微信购买 ↗</strong>
-        <small>仅限微信支付 · 加 Q 群 ${escapeHTML(qq)} 核销</small>
+        <strong>月度云端席位 · 官网购买 ↗</strong>
+        <small>${seats.some(hasAfdianPrice)?'支持微信 / 爱发电':'仅限微信支付'} · 加 Q 群 ${escapeHTML(qq)} 核销</small>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px">
           ${seats.map(seatCard).join('')}
         </div>
@@ -5263,6 +5271,48 @@ function refreshAdvancedPromptUI() {
   }
 }
 
+DeskI18n.add({
+  '发现新版界面 {0} · 点击立即热更新':['UI update {0} available · Update now','新しい UI {0} が利用可能です · 今すぐ更新'],
+  '正在热更新…':['Updating…','更新中…'],
+  '已更新，请重启工作台生效':['Updated. Restart the workspace to apply.','更新しました。再起動すると反映されます。'],
+  '热更新失败 · 点击重试':['Update failed · Retry','更新に失敗しました · 再試行'],
+  '微信 / 爱发电 {0}/月':['WeChat Pay / Afdian {0}/month','WeChat Pay / 愛発電 {0}/月'],
+  '月度云端席位 · 官网购买 ↗':['Monthly cloud seats · Buy online ↗','月間クラウドシート · 公式サイトで購入 ↗'],
+  '支持微信 / 爱发电 · 加 Q 群 {0} 核销':['WeChat Pay / Afdian · Confirm in QQ group {0}','WeChat Pay / 愛発電 · QQ グループ {0} で確認']
+});
+
+async function checkStartupUpdate(){
+  let result;
+  try{result=await api.relay('check_update',{});}
+  catch{return;} // 启动检查不打扰离线用户，手动检查仍显示错误。
+  if(result.available!==true)return;
+  const bar=document.createElement('div'),action=document.createElement('button'),close=document.createElement('button');
+  bar.style.cssText='position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:10000;display:flex;align-items:center;max-width:95vw;border-radius:12px;background:#215743;color:white;box-shadow:0 4px 18px #0004;-webkit-app-region:no-drag';
+  for(const button of [action,close]){
+    button.type='button';
+    button.style.cssText='background:transparent;color:inherit;border:0;padding:10px 14px;height:auto;cursor:pointer;font-weight:600';
+  }
+  action.textContent='发现新版界面 '+result.version+' · 点击立即热更新';
+  action.onclick=async()=>{
+    if(action.disabled)return;
+    action.disabled=close.disabled=true;
+    action.textContent='正在热更新…';
+    try{
+      const update=await api.relay('apply_update',{});
+      action.textContent=update.applied?'已更新，请重启工作台生效':update.message;
+    }catch(error){
+      action.textContent='热更新失败 · 点击重试';
+      action.disabled=false;
+      toastFailure(error);
+    }finally{close.disabled=false;}
+  };
+  close.textContent='×';
+  close.title='关闭';
+  close.onclick=()=>bar.remove();
+  bar.append(action,close);
+  document.body.append(bar);
+}
+
 window.addEventListener('pywebviewready',async()=>{
   api=galleryCacheAPI(window.pywebview.api);
   const ota=new URLSearchParams(location.search).get('ota');
@@ -5415,4 +5465,5 @@ window.addEventListener('pywebviewready',async()=>{
   await Promise.all(bgInits);
   window.__deskInitDone=true;
   if(otaBoot)await api.ota_ready(Number(ota));
+  if(!document.body.classList.contains('remote-web-client'))setTimeout(checkStartupUpdate,2000);
 });

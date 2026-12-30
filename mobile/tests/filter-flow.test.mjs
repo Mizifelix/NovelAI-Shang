@@ -260,6 +260,64 @@ async function resume() {
   click('nav [data-page=write]')
 }
 
+async function freeReleaseFlow() {
+  const {t} = await import('./i18n.js')
+  await idle()
+  click('nav [data-page=params]')
+  click('#model [data-value="nai-diffusion-4-full"]')
+  click('nav [data-page=write]')
+  click('[data-for=positive]')
+  input('#prompt','  from above, 1.5::mist::  ')
+  input('#undesired','rain')
+  click('[data-for=cast]')
+  for (const value of ['scarf','boots, {mist}']) {
+    click('#addChar')
+    input('#people > div:last-child [data-field=prompt] > input',value)
+  }
+  click('[data-for=ai]')
+  click('[data-chat-mode=pure_chat]')
+  check(!$('#freeModeHint').hidden && $('#instruction').placeholder === t('freeDescribe'),'Localized free mode')
+  click('#sendFilter')
+  click('#filterSettings')
+  input('#rule-common','mist')
+  click('#filterSheet [data-close]')
+  input('#instruction','Change only the second character')
+  const saved = () => JSON.parse(localStorage.draft)
+  await until(() => localStorage.draft && saved().characters.length === 2,'Snapshot of two characters')
+  const before = saved()
+  // restore() supplies default coordinates before spreading the stored fields;
+  // property order is not part of the draft.
+  const serialize = draft => JSON.stringify({...draft,characters:draft.characters.map(c => ({x:c.x,y:c.y,...c}))})
+  window.answer = '<prompt_json>{"prompt":null,"characters":[{"id":"2","prompt":"hat"}]}</prompt_json>'
+  click('[data-ai=write]')
+  await idle()
+  const edited = saved()
+  check(!calls.ai[0].includes('mist') && edited.prompt === before.prompt && edited.negative === before.negative &&
+    edited.characters[0].prompt === 'scarf' && edited.characters[1].prompt === 'hat, {mist}' &&
+    edited.characters.every((c,i) => c.x === before.characters[i].x && c.y === before.characters[i].y),
+    'Partial response restores the correct filtered slot, original positions and untouched text')
+  click('#autoRun')
+  click('#undoFill')
+  await idle()
+  check(!calls.generation.length && serialize(saved()) === serialize(before),'Exact undo with no image request')
+  click('[data-for=ai]')
+  for (const [patch,key] of [
+    [{characters:[]},'freeUnchanged'],
+    [{prompt:'new sky',characters:Array.from({length:7},(_,i) => ({prompt:'role ' + i}))},'freeLimit']
+  ]) {
+    window.answer = JSON.stringify(patch)
+    click('[data-ai=write]')
+    await idle()
+    check($('#toast').textContent === t(key).replace('{n}',6) && !calls.generation.length &&
+      $('#model').value === before.model && serialize(saved()) === serialize(before),key)
+  }
+  window.answer = '{"prompt":"first"} {"prompt":"second"}'
+  click('[data-ai=write]')
+  await idle()
+  check($('#aiLiveStatus').dataset.state === 'error' && $('#prompt').value === before.prompt &&
+    !calls.generation.length,'Ambiguous patches cannot fill or generate')
+}
+
 async function liveFlow() {
   click('nav [data-page=write]')
   const state = () => $('#aiLiveStatus').dataset.state
@@ -440,6 +498,9 @@ function runPages(pages) {
 
 test('Chrome: studio direct generation, local rename and one-shot AI writing', () =>
   runPages([[390,[studioFlow]]]))
+
+test('Chrome: Free Release merges by ID, preserves filters and never switches the model or generates on undo', () =>
+  runPages([[360,[freeReleaseFlow]]]))
 
 test('Chrome: desktop filter import, invalid file isolation and Android JSON round trip', () =>
   runPages([[360,[exchangeFilters]]]))

@@ -206,7 +206,7 @@ def public_history(history):
     return [{**item,'attachments':[public_attachment(a) for a in item.get('attachments',[])]}
             if 'attachments' in item else item for item in history]
 
-def content_blocks(text, attachments, protocol):
+def content_blocks(text, attachments, protocol, *, pure_chat=False):
     from assistant_settings import STRICT_TURN
     blocks = [{'type':'input_text' if protocol == 'responses' else 'text','text':text}]
     for item in attachments:
@@ -214,6 +214,11 @@ def content_blocks(text, attachments, protocol):
             reference = item['reference']
             if reference['purpose'] == 'image_info':
                 usage = '本轮图片信息，角色 id 是原图槽位；按本轮需求取用，原图参数仅供参考，不改当前画稿参数'
+            elif pure_chat:
+                usage = '画风参考' if reference['purpose'] == 'style' else '画面参考'
+                usage += '；id 是资料角色编号，target_id 是画稿角色编号，action_only 表示动作参考'
+                if item.get('style_characters_stripped'):
+                    usage += '；参考人物已过滤'
             elif item.get('style_characters_stripped'):
                 usage = '已按总过滤自动剥离参考原图的人物词，仅提取画风，请保持当前画稿角色'
             else:
@@ -235,7 +240,7 @@ def content_blocks(text, attachments, protocol):
                     else:
                         usage += f'目标角色 {target} 可直接采用参考角色 {source} 的身份、外貌、服装与动作（新槽则新增该角色），遵守已锁定限制。'
             if 'current_artist' in reference and reference['purpose'] == 'style':
-                usage += '；画师串以 current_artist 为准，其他字段为保留的原参考'
+                usage += '；current_artist 为当前画师串' if pure_chat else '；画师串以 current_artist 为准，其他字段为保留的原参考'
             if item.get('with_image'):
                 usage += '；紧随本卡的附图是本卡净图' if reference['purpose'] == 'image_info' else '；紧随本卡的附图是本卡例图'
             blocks.append({'type': 'input_text' if protocol == 'responses' else 'text',

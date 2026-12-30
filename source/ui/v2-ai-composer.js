@@ -20,11 +20,15 @@ const v2AIRules={
     style:'只换画风：完全替换可修改区域的旧画师和旧画风，清除旧媒介、线条、上色、光影、色调、质感、年份与旧画质模板词，未锁核心也要检查，旧的画师和画风全部去掉，不降权混留。同步清除旧文字、对白、气泡、拟声词、标题、水印、署名和 logo，只画本轮明确要求保留或绘制的文字。彻底剥离参考原图的人物外貌、体型、年龄、服装与具体场景，只抽取画师串与画师配比、媒介、线条笔触、上色方式、光影质感、色彩与配套正负面。按新画风权重配方重平衡全稿权重密度，四区同步清除直接冲突的负面。默认保留当前角色、外貌服饰、动作、构图、背景与主体必要权重，主体长句只弱化冲突或多余的旧渲染修饰。默认不照搬参考主体，本轮另有要求时优先按其执行；不改锁定内容、只读词块和分镜基础。',
     character_swap:'只留角色重画：默认仅保留当前角色身份、核心外貌设定与姓名，保护已锁定核心、只读词块和分镜基础。彻底删除可修改区（含未锁核心）的旧画师串、旧画风、旧文字、对白、气泡、拟声词、标题、水印、署名、logo、旧背景场景与环境道具、旧动作、构图、氛围及冲突负面。采用本轮参考的画师串和画风，默认不照搬参考人物，本轮另有要求时优先按其执行。只画本轮明确要求保留或绘制的文字。按本轮参考与需求从头重写画面及各角色四区正负面，构建全新的镜头构图、动作互动、环境光影与新画风，未提及的旧内容也不保留，不改生成参数。',
 };
+const v2AIFreeIntents={
+  polish:'优化提示词。',composition:'调整画面构图。',variation:'延展画面。',
+  style:'只换画风。',character_swap:'保留角色，重新设计画面。',viewpoint:'换个机位。',lighting:'细化光影。'
+};
 const v2AIKeys=new Map(Object.entries(v2AIRules).map(([key,rule])=>[rule,key]));
 const v2AIModes=new Set();
-function v2AIInstruction(key){return v2AIRules[key];}
+function v2AIInstruction(key){return isPureChat()?v2AIFreeIntents[key]:v2AIRules[key];}
 function v2AIMessage(input){
-  if(isPureChat()||!v2AIModes.size)return input;
+  if(!v2AIModes.size)return input;
   const lines=Array.from(v2AIModes,v2AIInstruction);
   if(input.trim())lines.push(input);
   return lines.join('\n\n');
@@ -46,7 +50,7 @@ function v2AIDisplayText(message){
   const {keys,text}=splitV2AIMessage(message);
   if(!keys.length)return message;
   const tags=keys.map(key=>{
-    const label=v2AIInstruction(key).split('：',1)[0];
+    const label=v2AIRules[key].split('：',1)[0];
     return '['+DeskI18n.translate(label)+']';
   });
   return tags.join('')+(text?' '+text:'');
@@ -75,7 +79,7 @@ function refillV2AIMessage(message){
   return text;
 }
 function stageV2AIInstruction(key) {
-  if(switchingImage||isPureChat())return;
+  if(switchingImage)return;
   $('chatInput').focus({preventScroll:true});
   if(!v2AIModes.delete(key)){
     if(key==='style')v2AIModes.delete('character_swap');
@@ -86,7 +90,7 @@ function stageV2AIInstruction(key) {
 }
 function isChatSendKey(event){
   return event.key==='Enter'&&!event.isComposing&&(event.ctrlKey||event.metaKey||
-    (!event.shiftKey&&!event.altKey&&!isPureChat()&&v2AIModes.size>0));
+    (!event.shiftKey&&!event.altKey&&v2AIModes.size>0));
 }
 function stageAIInstructionText(instruction){
   const input=$('chatInput');
@@ -135,11 +139,14 @@ function syncV2AIComposer() {
   const target=$('v2AITarget');
   if(!target)return;
   syncAIActiveFlow();
-  const id=editorAIWorkspace(),pure=isPureChat(),strict=aiChatMode==='strict',prefix=pure?'纯净':strict?'专注':'';
+  const id=editorAIWorkspace(),pure=isPureChat(),strict=aiChatMode==='strict',prefix=strict?'专注':'';
   const label=workflowActive?'本镜 · '+workflowScene().title:draftImageId?'本图 · '+(selected?.title?.trim() || '未命名图片'):draft.title?'普通画稿 · '+draft.title:'独立新画稿';
-  target.textContent=target.title=(pure?'纯净模式 · ':strict?'专注执行 · ':'')+label;
+  target.textContent=target.title=(pure?'自由释放 · ':strict?'专注执行 · ':'')+label;
   target.dataset.workspace=id;
-  for(const button of document.querySelectorAll('[data-v2-ai-action]'))button.disabled=switchingImage||pure;
+  for(const button of document.querySelectorAll('[data-v2-ai-action]')){
+    button.disabled=switchingImage;
+    button.title=pure?'本轮仅添加短句：'+v2AIFreeIntents[button.dataset.v2AiAction]:button.dataset.promptTitle;
+  }
   const send=$('chatSend');
   if(!$('chatInput').value.trim()&&aiAttachments.some(usesImageInformation)){
     send.textContent=prefix+(aiAutoGenerateEnabled?'按图信息填入并生成 '+draft.count+' 张':'按图信息发送并填入');
@@ -210,7 +217,7 @@ function bindV2AIComposer() {
   ]) {
     const button=document.createElement('button');
     button.type='button';button.className='quiet';button.dataset.v2AiAction=key;button.textContent=label;
-    button.title=title;button.setAttribute('aria-pressed','false');
+    button.dataset.promptTitle=title;button.setAttribute('aria-pressed','false');
     button.onclick=()=>stageV2AIInstruction(key);quick.append(button);
   }
   const toggle=document.createElement('button');

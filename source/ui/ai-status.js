@@ -231,7 +231,7 @@ async function viewTaskChat(id){
   $('aiRequestPanel').classList.toggle('task-revealed',!item);
   (item||$('aiRequestPanel')).scrollIntoView({block:'nearest'});
 }
-const AI_NOTICE_LABELS={prompt:'AI 写词',pure_chat:'AI 对话',workflow_core:'分镜核心识别',paste:'AI 分框',filter:'AI 筛词'};
+const AI_NOTICE_LABELS={prompt:'AI 写词',pure_chat:'自由释放',workflow_core:'分镜核心识别',paste:'AI 分框',filter:'AI 筛词'};
 function trackAIRequest(request){
   const name=request.reverseImages?'AI 反推':request.chat_mode==='strict'?'AI 改词':AI_NOTICE_LABELS[request.operation];
   if(!name||!window.taskNotify)return;
@@ -406,7 +406,7 @@ function renderAIActivity(state,previous=null){
   if(panel.dataset.status!==state.status)panel.dataset.status=state.status;
   setAIText('aiRequestState',aiActivityStatusText(state));
   setAIText('aiRequestTime',Number(state.elapsed).toFixed(1)+' s');
-  const meta=state.model+' · '+(pure?'纯净对话':state.operation==='character_sort'?'角色归档':state.operation==='workflow_core'?'分镜核心识别':state.operation==='image_name'?'图片命名':state.operation==='paste'?'原文分框':state.operation==='filter'?'筛除':state.operation==='prompt_review'?'AI 深度审查':state.operation==='failure_diagnosis'?'失败分析':'提示词生成')+' · 收到 '+state.received_chars+' 字';
+  const meta=state.model+' · '+(pure?'自由释放':state.operation==='character_sort'?'角色归档':state.operation==='workflow_core'?'分镜核心识别':state.operation==='image_name'?'图片命名':state.operation==='paste'?'原文分框':state.operation==='filter'?'筛除':state.operation==='prompt_review'?'AI 深度审查':state.operation==='failure_diagnosis'?'失败分析':'提示词生成')+' · 收到 '+state.received_chars+' 字';
   const served=[state.service_tier?'档位 '+state.service_tier:'',state.speed?'速度 '+state.speed:''].filter(Boolean);
   setAIText('aiRequestMeta',meta+(served.length?' · 服务端返回：'+served.join(' / '):''));
   const summary=state.pid==='local_agy'&&state.status==='thinking'&&state.summary.slice(-200);
@@ -424,7 +424,7 @@ function renderAIActivity(state,previous=null){
 function selectedAIRequest(){return aiRequests.get(aiSelectedRequestId);}
 function aiRequestInputText(task){return task?(task.inputText??task.activity.input_text??task.paste?.text??''):'';}
 function aiRequestLabel(task){
-  return (task.operation==='pure_chat'?'纯净对话':task.operation==='character_sort'?'角色归档':task.operation==='workflow_core'?'核心识别':task.operation==='image_name'?'命名':task.operation==='paste'?'分框':task.operation==='filter'?'筛除':task.operation==='prompt_review'?'深度审查':task.operation==='failure_diagnosis'?'失败分析':'提示词')+' '+task.sequence+(task.conversationTitle?' · '+task.conversationTitle:'')+(task.workspaceTitle?' · '+task.workspaceTitle:'')+' · '+task.model+' · '+aiActivityStatusText(task.activity);
+  return (task.operation==='pure_chat'?'自由释放':task.operation==='character_sort'?'角色归档':task.operation==='workflow_core'?'核心识别':task.operation==='image_name'?'命名':task.operation==='paste'?'分框':task.operation==='filter'?'筛除':task.operation==='prompt_review'?'深度审查':task.operation==='failure_diagnosis'?'失败分析':'提示词')+' '+task.sequence+(task.conversationTitle?' · '+task.conversationTitle:'')+(task.workspaceTitle?' · '+task.workspaceTitle:'')+' · '+task.model+' · '+aiActivityStatusText(task.activity);
 }
 function renderAIRequests(){
   const picker=$('aiRequestSelect'),options=new Map([...picker.options].map(node=>[node.value,node]));

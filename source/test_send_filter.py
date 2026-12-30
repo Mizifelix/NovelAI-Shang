@@ -1022,6 +1022,98 @@ class SendFilterTests(unittest.TestCase):
         filtered = filter_outbound_editor_text(envelope, rules, characters)
         self.assertTrue(filtered.endswith('\n本次需求：\n角色3换成狂三；新增角色是约会大作战的时歧狂三'))
 
+    def test_free_schema_and_partial_role_delta_respect_identity_and_locks(self):
+        from chatgpt_client import parse_prompt_reply, response_schema, validate_result
+        for pure in (False, True):
+            props = response_schema(pure_chat=pure)['schema']['properties']
+            role = props['characters']['items']['properties']
+            for side in ('positive', 'negative'):
+                expected = ['string', 'null'] if pure else 'string'
+                self.assertEqual(props['base_' + side if pure else side]['type'], expected)
+                self.assertEqual(role[side]['type'], expected)
+            self.assertEqual(props['reply' if pure else 'message']['type'], 'string')
+        context = role_context()
+        context.update(negative='rain', core=dict(**owner('fixed', 'blur'), positive_locked=True, negative_locked=True))
+        context['characters'][1]['core']['negative_locked'] = True
+        before = copy.deepcopy(context)
+        for changes in (None, [], [dict(id=2, positive=None, negative=None)]):
+            out = validate_result(dict(base_positive=None, characters=changes), context, pure_chat=True)
+            self.assertEqual((out['positive'], out['negative']), ('scene', 'rain'))
+            self.assertEqual([(c['positive'], c['negative']) for c in out['characters']],
+                             [(c['positive'], c['negative']) for c in context['characters']])
+        answer = dict(reply='done', base_negative=None, negative='ignored', core=owner('overwrite', 'overwrite'),
+                      readonly={}, seed=42, characters=[
+                          dict(id='2', name='角色 1', positive='wave', negative=None, core=owner('new', 'new')),
+                          dict(id=1, positive=None, negative='haze', prompt_chunks={})])
+        for story in (None, {'name': 'scene'}):
+            result = parse_prompt_reply(answer, dict(context, story=story), pure_chat=True)
+            self.assertEqual((result['positive'], result['negative'], result['core']), ('scene', 'rain', owner(None, None)))
+            self.assertFalse({'seed', 'readonly'} & result.keys())
+            roles = result['characters']
+            self.assertEqual([(c['source_index'], c['name'], c['positive'], c['negative']) for c in roles],
+                             [(0, context['characters'][0]['name'], 'private body 0, pose', 'haze'), (1, 'Alice', 'wave', 'private negative 1'),
+                              (2, context['characters'][2]['name'], 'private body 2, pose', 'private negative 2')])
+            self.assertEqual(roles[1]['core'], owner(None, None))
+            self.assertNotIn('prompt_chunks', roles[0])
+        self.assertEqual(context, before)
+        self.assertEqual(parse_prompt_reply({'characters': []}, context)['characters'], [])
+
+    def test_free_keep_filtered_fields_locally_without_replaying_private_text_or_flags(self):
+        from chatgpt_client import assistant_input, parse_prompt_reply
+        from chat_sessions import assistant_turn
+        source = dict(role_context(), negative='rain, hidden')
+        rules = dict(role_settings(), scene_negative='hidden')
+        filtered = filter_outbound_context(source, rules)
+        answer = dict(base_positive='sky', unchanged=['positive'], characters=[
+            dict(id=2, positive='coat', negative=None, unchanged=['positive'])])
+        out = parse_prompt_reply(answer, filtered, original_context=source, pure_chat=True)
+        self.assertEqual(out['unchanged'], ['negative'])
+        self.assertEqual(out['negative'], 'rain')
+        self.assertEqual([c['unchanged'] for c in out['characters']],
+                         [['positive', 'negative'], ['negative'], ['positive', 'negative']])
+        self.assertNotRegex(json.dumps(out), 'hidden|private')
+        saved = assistant_turn('change', [], 'test', {}, out, True)
+        for settings_ in (rules, DEFAULT_SEND_FILTER):
+            _, messages = assistant_input([saved['user'], saved['assistant']], 'next', [], source, settings_, True)
+            self.assertNotRegex(messages[1]['content'], 'hidden|private|unchanged')
+            self.assertIn('coat', messages[1]['content'])
+        self.assertEqual(json.loads(saved['assistant']['content']), out)
+
+    def test_free_only_explicit_deletions_and_merged_limit(self):
+        from chatgpt_client import parse_prompt_reply
+        roles = [dict(id=i, name=str(i), **owner('pose', 'hat')) for i in (1, 2)]
+        context = dict(**owner('sky', ''), characters=roles, character_limit=2)
+        empty = dict(reply='删除所有角色', characters=[])
+        for text in ('', '不要删除所有角色', '请写上「删除所有角色」', '移除角色 1 的帽子'):
+            self.assertEqual(len(parse_prompt_reply(empty, context, pure_chat=True, message=text)['characters']), 2)
+        removed = parse_prompt_reply(empty, context, pure_chat=True, message='移除角色 1')
+        self.assertEqual([c['source_index'] for c in removed['characters']], [1])
+        self.assertEqual(parse_prompt_reply(empty, context, pure_chat=True, message='请删除所有角色')['characters'], [])
+        for changes in ([dict(id=3, positive='new')], [dict(id=2), dict(id=2)], [dict(positive='unknown')]):
+            with self.assertRaises(ValueError):
+                parse_prompt_reply(dict(characters=changes), context, pure_chat=True)
+        added = parse_prompt_reply(dict(characters=[dict(id=3, positive='new')]), dict(context, character_limit=3),
+                                   pure_chat=True)
+        self.assertEqual([c['source_index'] for c in added['characters']], [0, 1, None])
+        for locked in (dict(context, story={}), dict(context, readonly=dict(characters=[owner('fixed', '')])),
+                       dict(context, characters=[dict(roles[0], core=dict(negative_locked=True)), roles[1]])):
+            with self.assertRaises(ValueError):
+                parse_prompt_reply(empty, locked, pure_chat=True, message='删除角色1')
+
+    def test_free_prompt_json_requires_one_complete_result(self):
+        from chatgpt_client import decode_reply_json
+        answer = dict(reply='原文 </prompt_json>', base_positive='moon', base_negative=None, characters=[])
+        value = json.dumps(answer, ensure_ascii=False)
+        tagged = '<prompt_json>\n' + value + '\n</prompt_json>'
+        fenced = '```json\n' + value + '\n```'
+        for reply in (tagged, fenced):
+            self.assertEqual(decode_reply_json('已完成，结果如下：\n' + reply), answer)
+        for bad in ('<prompt_json>' + value, value + '</prompt_json>', tagged + tagged, tagged + fenced,
+                    '<prompt_json>{"outer":{"ok":true}</prompt_json>', '<prompt_json>{} {}</prompt_json>',
+                    '{"base_positive":<prompt_json>"x"</prompt_json>}', '{}\n' + tagged, tagged + '{"x":'):
+            with self.subTest(bad=bad), self.assertRaises(json.JSONDecodeError):
+                decode_reply_json(bad)
+
     def test_role_deletion_restores_sources_without_cross_slot_protected_tags(self):
         from chatgpt_client import parse_prompt_reply
         context = role_context(); before = copy.deepcopy(context); rules = role_settings()
@@ -2163,6 +2255,40 @@ const $=id=>({mangaSafeSpace:{value:'auto'},mangaStyle:{value:'original'},mangaS
         script+=chat[chat.index('async function applyChatResult('):chat.index('async function sendChatPrompt(')]+'\n'
         script+=chat[chat.index('async function applyPendingChatResult('):chat.index('async function openChatInstructions(')]+'\n'
         return app,chat,script
+
+    def test_free_delta_roundtrip_through_planner_checkpoint_and_undo(self):
+        from app import Api, DEFAULT
+        from chatgpt_client import parse_prompt_reply
+        _, _, script = self.chat_planner_script()
+        current = dict(copy.deepcopy(DEFAULT), positive='day', negative='1.2::rain,   mist::,\nblur',
+                       seed=123, steps=31, advanced_prompts_enabled=True,
+                       characters=[dict(name=name, core_id=str(i), **owner('pose', '1.5::hat::,  glasses'))
+                                   for i, name in enumerate(('甲', '乙'))])
+        rules = settings(scene_negative='rain', character_negative='hat')
+        context = dict(current, character_limit=6, story=None,
+                       readonly=dict(style=owner('', ''), characters=[owner('', ''), owner('', '')], basis=None))
+        visible = filter_outbound_context(context, rules)
+        output = dict(base_positive='from behind, facing viewer', base_negative=None, seed=999, steps=1,
+                      characters=[dict(id=2, positive='turning', negative=None)])
+        reply = parse_prompt_reply(output, visible, original_context=context, pure_chat=True)
+        script += 'const data=' + json.dumps([reply, current, rules]) + ';\n'
+        script += """const [reply,current,rules]=data;
+console.log(JSON.stringify(planChatReplacement(reply,current,null,rules,null,true,'换机位','pure_chat')));
+"""
+        plan = json.loads(run_node(script, capture_output=True, text=True, encoding='utf-8', check=True).stdout)
+        with TemporaryLibrary() as root:
+            api = Api(Path(root))
+            api.save_draft(current)
+            self.assertTrue(api.ai_apply_target(dict(kind='draft', draft=current), plan))
+            applied = api._store.get('ordinary_draft', None)
+            self.assertEqual((applied['seed'], applied['steps']), (123, 31))
+            self.assertEqual((applied['positive'], applied['negative']), (output['base_positive'], current['negative']))
+            self.assertEqual([(c['name'], c['positive'], c['negative']) for c in applied['characters']],
+                             [('甲', 'pose', '1.5::hat::,  glasses'), ('乙', 'turning', '1.5::hat::,  glasses')])
+            snapshot = api.revision(api.revisions()[0]['id'])
+            self.assertEqual(snapshot, current)
+            api.save_draft(snapshot)
+            self.assertEqual(api._store.get('ordinary_draft', None), current)
 
     def test_full_reference_snapshot_and_action_only_locked_role(self):
         _, _, script = self.chat_planner_script()

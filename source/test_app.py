@@ -1280,7 +1280,7 @@ class AppTests(OfflinePromptTests):
         reopened = Api(self.root)
         self.assertEqual(reopened.ai_chat_mode(), 'pure_chat')
         self.assertEqual(reopened.bootstrap()['ai_chat_mode'], 'pure_chat')
-        with self.assertRaisesRegex(ValueError, '纯净对话开关'):
+        with self.assertRaisesRegex(ValueError, '自由释放开关'):
             reopened.ai_ask('chatgpt', 'hi', 'offline', None, {}, [], 'bad', pure_chat='false')
         for ids in (None, 'photo', [{}]):
             with self.subTest(ids=ids), self.assertRaisesRegex(ValueError, '附件列表无效'):
@@ -1299,25 +1299,31 @@ class AppTests(OfflinePromptTests):
         self.assertEqual(reopened.ai_history('test'), result['history'])
 
     def test_strict_mode_and_instruction_edits_persist_independently(self):
-        from assistant_settings import DEFAULT_INSTRUCTIONS, STRICT_EXECUTION_INSTRUCTIONS, STRICT_INSTRUCTIONS_KEY
+        from assistant_settings import (DEFAULT_INSTRUCTIONS, STRICT_EXECUTION_INSTRUCTIONS,
+                                        STRICT_INSTRUCTIONS_KEY, PURE_CHAT_INSTRUCTIONS)
         api = self.api
         defaults = dict(prompt=DEFAULT_INSTRUCTIONS, default_prompt=DEFAULT_INSTRUCTIONS,
-                        strict_prompt=STRICT_EXECUTION_INSTRUCTIONS, default_strict_prompt=STRICT_EXECUTION_INSTRUCTIONS)
+                        strict_prompt=STRICT_EXECUTION_INSTRUCTIONS, default_strict_prompt=STRICT_EXECUTION_INSTRUCTIONS,
+                        free_prompt=PURE_CHAT_INSTRUCTIONS, default_free_prompt=PURE_CHAT_INSTRUCTIONS)
         self.assertEqual(api.ai_instructions(), defaults)
         api.ai_save_instructions('普通固定词')
         edited = api.save_ai_instructions('精确改词', 'strict')
         self.assertEqual(edited, dict(defaults, prompt='普通固定词', strict_prompt='精确改词'))
         self.assertEqual(api._store.get(STRICT_INSTRUCTIONS_KEY, None), '精确改词')
+        edited = dict(edited, free_prompt='自由发挥，不用模板')
+        self.assertEqual(api.ai_save_instructions(edited['free_prompt'], 'pure_chat'), edited)
+        self.assertEqual(api._store.get('ai_free_instructions_v1', None), edited['free_prompt'])
         for mode in ('strict', 'pure_chat', 'prompt'):
             self.assertEqual(api.set_ai_chat_mode(mode), mode)
             restarted = Api(self.root)
             self.assertEqual(restarted.bootstrap()['ai_chat_mode'], mode)
             self.assertEqual(restarted.ai_instructions(), edited)
         with self.assertRaisesRegex(ValueError, '模式'):
-            api.ai_save_instructions('无效', 'pure_chat')
+            api.ai_save_instructions('无效', 'free')
         with self.assertRaisesRegex(ValueError, '模式'):
             api.ai_reset_instructions('unknown')
         self.assertEqual(api.ai_instructions(), edited)
+        self.assertEqual(api.ai_reset_instructions('pure_chat'), dict(edited, free_prompt=PURE_CHAT_INSTRUCTIONS))
         self.assertEqual(api.ai_reset_instructions('strict'), dict(defaults, prompt='普通固定词'))
         self.assertEqual(api.ai_reset_instructions(), defaults)
 
@@ -1827,6 +1833,11 @@ class AppTests(OfflinePromptTests):
                     role, = json.loads(body)['characters']
                     self.assertNotIn('target_id',role)
                     self.assertEqual(role['positive'],'coat, waving')
+                    free = content_blocks('换成画师串里的角色', files, protocol, pure_chat=True)[1]['text']
+                    label, data = free.split('\n', 1)
+                    self.assertEqual(data, body)
+                    self.assertIn('target_id', label)
+                    self.assertNotRegex(label, '默认换画风|自由判定|原创补齐|status=|逐字保留|直接采用')
 
     def test_full_reference_modes_on_wire_and_new_slot_guard(self):
         from continuous_generation import frame_context
@@ -2835,7 +2846,8 @@ class AppTests(OfflinePromptTests):
         self.assertEqual(self.api._store.get(INSTRUCTIONS_KEY, None), custom)
 
     def test_2096_default_migrates_on_read_but_custom_edits_survive_restart(self):
-        from assistant_settings import DEFAULT_INSTRUCTIONS, INSTRUCTIONS_KEY, STRICT_EXECUTION_INSTRUCTIONS, assistant_instructions
+        from assistant_settings import (DEFAULT_INSTRUCTIONS, INSTRUCTIONS_KEY, STRICT_EXECUTION_INSTRUCTIONS,
+                                        PURE_CHAT_INSTRUCTIONS, assistant_instructions)
         previous = ('你是 NovelAI 提示词编辑助手，按本次需求/当前稿输出完整画面及各角色正负面，准确英文标签/简洁自然语言，保留原措辞、权重语法、画师标签。'
                     '只改涉及部分，其余完整保留，禁“同上”/省略号，不改生成参数；背景/环境/镜头/构图/衣装/动作/表情随需求，不固化旧背景。'
                     '主体明确、细节完整、动作构图一致，删矛盾/重复/无关质量词。核心遵守当前协议，仅获准精简未锁核心。参考当前图仅用本次图/编辑条件对照差异，禁历史图/参数覆盖。')
@@ -2847,7 +2859,9 @@ class AppTests(OfflinePromptTests):
                 expected = DEFAULT_INSTRUCTIONS if saved == previous else saved
                 self.assertEqual(reopened.ai_instructions(), {'prompt': expected, 'default_prompt': DEFAULT_INSTRUCTIONS,
                                                              'strict_prompt': STRICT_EXECUTION_INSTRUCTIONS,
-                                                             'default_strict_prompt': STRICT_EXECUTION_INSTRUCTIONS})
+                                                             'default_strict_prompt': STRICT_EXECUTION_INSTRUCTIONS,
+                                                             'free_prompt': PURE_CHAT_INSTRUCTIONS,
+                                                             'default_free_prompt': PURE_CHAT_INSTRUCTIONS})
                 self.assertTrue(assistant_instructions(reopened._store, skills=[]).startswith(expected + '\n\n'))
                 self.assertEqual(reopened._store.get(INSTRUCTIONS_KEY, None), saved)
 
@@ -3304,9 +3318,26 @@ class AppTests(OfflinePromptTests):
                             self.assertEqual(text.count(marker), int(enabled))
                         self.assertEqual(self.api._store.get(INSTRUCTIONS_KEY, ''), custom)
 
-    def test_creative_fill_policy_across_core_modes_cleanup_and_pure_chat(self):
-        from assistant_settings import PURE_CHAT_INSTRUCTIONS, assistant_instructions, viewpoint_turn_reminder
-        policies = [PURE_CHAT_INSTRUCTIONS]
+    def test_free_instructions_exclude_writing_protocols_and_skills(self):
+        from assistant_settings import (DEFAULT_INSTRUCTIONS, PURE_CHAT_INSTRUCTIONS, REPLACE_CLEAN_INSTRUCTIONS,
+                                        STRICT_EXECUTION_INSTRUCTIONS, VIEWPOINT_PROTOCOL_INSTRUCTIONS,
+                                        _CREATIVE_DIRECTION, free_instructions)
+        api = self.api
+        api.save_ai_replace_clean(True)
+        api.ai_save_instructions('自定义常规指令')
+        api.ai_save_instructions('自定义严格指令', 'strict')
+        text = free_instructions(api._store)
+        self.assertEqual(text, PURE_CHAT_INSTRUCTIONS)
+        self.assertLess(len(text), 160)
+        for rule in (DEFAULT_INSTRUCTIONS, STRICT_EXECUTION_INSTRUCTIONS, _CREATIVE_DIRECTION,
+                     VIEWPOINT_PROTOCOL_INSTRUCTIONS, REPLACE_CLEAN_INSTRUCTIONS, '自定义', '技能'):
+            self.assertNotIn(rule, text)
+        for term in ('JSON', 'null', '锁定核心', '只读词块', '角色身份', '不修改生成参数'):
+            self.assertIn(term, text)
+
+    def test_creative_fill_policy_across_core_modes_and_cleanup(self):
+        from assistant_settings import assistant_instructions, viewpoint_turn_reminder
+        policies = []
         for clean in (False, True):
             self.api.save_ai_replace_clean(clean)
             for core in (False, True):
@@ -3424,8 +3455,8 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(restarted.bootstrap()['draft'], original)
 
     def test_director_budget_survives_new_webview_origin(self):
-        self.assertEqual(VERSION, '2.0.163')
-        self.assertEqual(PUBLIC_VERSION, '2.0.163-public.1')
+        self.assertEqual(VERSION, '2.0.165')
+        self.assertEqual(PUBLIC_VERSION, '2.0.165-public.1')
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.assertEqual(self.api.save_director_budget_mode('original'), 'original')
         with self.assertRaisesRegex(ValueError, '档位'):
@@ -4544,7 +4575,10 @@ class AppTests(OfflinePromptTests):
             self.assertEqual(second['version'], first['version'])
             self.assertIsNone(second['lineages'])
             self.assertIsNone(self.api.image_lineages(version))
-            self.api.favorite(iid, True)
+            # Artist sync reads the image by design; this test restricts the gallery snapshot to metadata.
+            with patch.object(self.api, 'artist_style_save_from_gallery') as sync:
+                self.api.favorite(iid, True)
+                sync.assert_called_once_with(iid)
             saved = self.api.gallery_snapshot('', True, '分类', '@roots', 'Alice', version)
             self.assertGreater(saved['version'], first['version'])
             self.assertEqual(saved['images'][0]['favorite'], 1)

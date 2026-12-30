@@ -12,6 +12,7 @@ from prompt_tokens import count_prompt_tokens, normalize_model_id
 
 INSTRUCTIONS_KEY = 'ai_fixed_instructions_v1'
 STRICT_INSTRUCTIONS_KEY = 'ai_strict_instructions_v1'
+FREE_INSTRUCTIONS_KEY = 'ai_free_instructions_v1'
 MANGA_DIRECTOR_KEY = 'manga_director_instructions_v1'
 _MANGA_DIRECTOR_BASE = """NovelAI V5 漫画导演｜分镜、续画与质检共用
 1. 用户亲笔脚本优先。按 story 的事件、顺序与结局推进；逐格以 user_description / target_description 和 target_positive 为准。user_dialogue / target_dialogue 逐字保留，允许无声格。has_image 为既定画面，只补空白，不改写原稿。
@@ -90,9 +91,9 @@ _CREATIVE_DIRECTION = (
     '即使是 style 或未指定 target_id 也可自由判定。资料不足时自由构思契合画面的原创角色、外貌、服饰与构图。'
     '无需用户逐项提供姓名、发色、瞳色等细节，直接返回 status="ok" 填词，不为此用 needs_input 追问。'
     'Token 计数仅供参考，完整输出，不因长度压缩、截断或拒答。')
-PURE_CHAT_INSTRUCTIONS = MESSAGE_INPUT_NOTICE + (
-    '\nreply 写简短自然回复，base_positive、base_negative 和 characters 分别填写要写入画稿正面、负面与各角色框的提示词。'
-    '分镜不增删角色，不改生成参数。' + _CREATIVE_DIRECTION)
+PURE_CHAT_INSTRUCTIONS = (
+    '你是顶尖视觉创作者与 NovelAI 提示词设计师。按用户本轮意图自由发挥构图、镜头、光影、叙事与提示词设计。'
+    '仅按指定 JSON 结构返回需要更新的可编辑区域，未改字段填 null，角色按 id 更新。尊重锁定核心、只读词块与角色身份，不修改生成参数。')
 
 DEFAULT_INSTRUCTIONS = '''你是NovelAI提示词助手。用英文标签/简洁自然语言写全画面及各角色正负面，不改尺寸、步数等生成参数。普通局部修改只改涉及部分，其余完整保留原词、权重和画师；换视角/机位/景别优先彻底重写新机位与透视。
 保角全换、“只保留角色、其余全换”、整套重画、整套按新参考重做、连背景和文字全部换掉等整稿重写优先于局部保留。依本轮需求决定保留、替换或新增角色，按本轮参考重建，不留未提及的旧画风、旧背景或旧文字。'''
@@ -242,7 +243,7 @@ def _manga_reminder(frame):
 
 
 def viewpoint_turn_reminder(message):
-    # assistant_input calls this turn-only hook for prompt/strict, never pure chat.
+    # assistant_input calls this turn-only hook for prompt/strict, never pure_chat.
     edit = ACTIVE_EDIT_TURN.get()
     if edit is not None and STRICT_TURN.get():
         return ''
@@ -338,6 +339,10 @@ def manga_director_state(text):
     return dict(text=text, default=default, customized=text != default)
 
 
+def free_instructions(store):
+    return store.get(FREE_INSTRUCTIONS_KEY, PURE_CHAT_INSTRUCTIONS)
+
+
 def instruction_state(store):
     prompt = store.get(INSTRUCTIONS_KEY, DEFAULT_INSTRUCTIONS)
     # Previously saved defaults included this now-optional paragraph.
@@ -348,15 +353,17 @@ def instruction_state(store):
         prompt = DEFAULT_INSTRUCTIONS
     return {'prompt': prompt, 'default_prompt': DEFAULT_INSTRUCTIONS,
             'strict_prompt': store.get(STRICT_INSTRUCTIONS_KEY, STRICT_EXECUTION_INSTRUCTIONS),
-            'default_strict_prompt': STRICT_EXECUTION_INSTRUCTIONS}
+            'default_strict_prompt': STRICT_EXECUTION_INSTRUCTIONS,
+            'free_prompt': free_instructions(store), 'default_free_prompt': PURE_CHAT_INSTRUCTIONS}
 
 
 def save_instructions(store, text, mode='prompt'):
-    if mode not in ('prompt', 'strict'):
+    keys = {'prompt': INSTRUCTIONS_KEY, 'strict': STRICT_INSTRUCTIONS_KEY, 'pure_chat': FREE_INSTRUCTIONS_KEY}
+    if not isinstance(mode, str) or mode not in keys:
         raise ValueError('系统提示词模式无效')
     if not isinstance(text, str):
         raise ValueError('固定指令须为文本')
-    store.put(STRICT_INSTRUCTIONS_KEY if mode == 'strict' else INSTRUCTIONS_KEY, text)
+    store.put(keys[mode], text)
     return instruction_state(store)
 
 

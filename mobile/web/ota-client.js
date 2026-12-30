@@ -76,7 +76,7 @@ export async function checkOta({baseUrl, publicKey = DEFAULT_OTA_PUBLIC_KEY, sig
     return {status:'otaInvalid'}
   }
   const {sequence, bundle_version:bundleVersion, min_shell_version:minShellVersion} = manifest
-  const shell = globalThis.ShangAndroid ? JSON.parse(ShangAndroid.getAppInfo()).version : '2.0.163'
+  const shell = globalThis.ShangAndroid ? JSON.parse(ShangAndroid.getAppInfo()).version : '2.0.165'
   if (!validVersion(shell) || !shellSupports(shell, minShellVersion)) {
     return {status:'otaShellOld', minShellVersion}
   }

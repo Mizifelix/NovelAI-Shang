@@ -81,7 +81,7 @@ function renderConcisePromptFeed(){
     return;
   }
   const recent=pure?[]:aiQuickTools?.instructions.slice(0,3);
-  const label=pure?'直接与 AI 对话，回复后自动填入提示词。':[conciseAutoAuditEnabled?'平时仅本地规则过滤':'审查过滤已关闭',conciseFailAutoAIActive()?'未过才用 AI':'未过不自动调用 AI',aiAutoGenerateEnabled?'填入后生图':'填入后手动生图'].join(' · ');
+  const label=pure?'自由释放：描述你的画面，回复后自动回填。':[conciseAutoAuditEnabled?'平时仅本地规则过滤':'审查过滤已关闭',conciseFailAutoAIActive()?'未过才用 AI':'未过不自动调用 AI',aiAutoGenerateEnabled?'填入后生图':'填入后手动生图'].join(' · ');
   const signature=JSON.stringify([label,recent?.map(item=>v2AIDisplayText(item.text))]);
   if(list.dataset.scope===scope&&list.firstElementChild?.emptySignature===signature)return;
   const empty=document.createElement('div');empty.className='concise-prompt-empty';

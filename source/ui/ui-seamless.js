@@ -93,7 +93,7 @@ function quickCommandItems(){
 
     ...[['strict','专注执行模式（不自由发挥）','严格 strict'],
         ['prompt','提示词模式','写词 prompt'],
-        ['pure_chat','纯净对话模式','聊天 pure chat']].map(([mode,label,aliases])=>
+        ['pure_chat','自由释放模式','聊天 free release フリー解放']].map(([mode,label,aliases])=>
       ai('切换至'+label,aliases,()=>document.querySelector('#aiChatMode [data-chat-mode="'+mode+'"]'),'',null,button=>{
         revealAssistant();button.click();
       })),
@@ -106,7 +106,7 @@ function quickCommandItems(){
     ai('反推研究','看图 反推提示词 reverse research','reverseResearchOpen'),
     ai('快速切换 AI 模型（Alt+M）','模型 常用 置顶 switch model','aiQuickSwitcherBtn','Alt+M'),
     ai('AI 连接与模型管理','接口 API model','aiSettings'),
-    ai('系统提示词','固定指令 system instructions','chatFixedPrompt','',needPrompt),
+    ai('系统提示词','固定指令 system instructions','chatFixedPrompt'),
     ai('总过滤设置','发送过滤 filter','topSendFilterSettingsBtn','',()=>$('topSendFilterSettingsBtn').hidden?'请先开启总过滤':''),
 
     gallery('放大预览当前图','大图 zoom preview','zoomImageBtn','',needImage),

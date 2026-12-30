@@ -219,6 +219,13 @@ export function rememberModelCapabilities(config) {
   localStorage.modelCapabilities = JSON.stringify([...savedCatalogs]);
 }
 
+function outputLimit(row) {
+  for (const value of [row.outputTokenLimit, row.max_output_tokens, row.max_tokens]) {
+    const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+    if (Number.isSafeInteger(n) && n > 0) return n;
+  }
+}
+
 // Follow only model-list cursors on this host, never a URL supplied by a relay.
 export async function listModels(config, signal) {
   const { url, protocol, base, model } = endpoint(config, true);
@@ -245,7 +252,7 @@ export async function listModels(config, signal) {
       const name = gemini ? id.replace(/^models\//, '') : id;
       if (nonChat.test(name)) continue;
       models.add(name);
-      if (row.supported_reasoning_levels || row.supported_reasoning_modes || row.effort ||
+      if (outputLimit(row) || row.supported_reasoning_levels || row.supported_reasoning_modes || row.effort ||
           row.capabilities || row.service_tiers) {
         declared.set(name, modelCapabilities({ ...config, model:name }, row));
       }
@@ -326,7 +333,10 @@ export function modelCapabilities(config, metadata) {
     if (!metadata.service_tiers && /^claude-(?:opus-5-5|fable-5-2|mythos-5-2)$/.test(version) &&
         /^https:\/\/api\.anthropic\.com(?:[/:?#]|$)/i.test(config.baseUrl)) speed.push('fast');
   }
-  return { thinking:['default',...new Set([...thinking,...modes])], effort:['default',...effort], speed:['default',...speed] };
+  const options = { thinking:['default',...new Set([...thinking,...modes])], effort:['default',...effort], speed:['default',...speed] };
+  const limit = outputLimit(metadata);
+  if (limit) options.outputTokenLimit = limit;
+  return options;
 }
 
 export function modelOptions(config) {
@@ -342,9 +352,26 @@ export function modelOptions(config) {
   return selected;
 }
 
-export function buildAIRequest(config, { system, text, jpeg, compact = false, maxTokens = 2048, promptTask = false }) {
+const nullableText = { type:['string','null'] };
+const promptPatch = {
+  type:'object', additionalProperties:false, required:['prompt','negative','characters'],
+  properties:{
+    prompt:nullableText, negative:nullableText,
+    characters:{ type:['array','null'], items:{
+      type:'object', additionalProperties:false, required:['id','prompt','negative'],
+      properties:{ id:nullableText, prompt:nullableText, negative:nullableText },
+    } },
+  },
+};
+const patchFormat = 'Return ONLY JSON: {"prompt":null,"negative":null,"characters":[{"id":"1","prompt":null,"negative":null}]}. Use strings for edits, null for unchanged fields.';
+const patchProtocols = ['responses','gemini','claude'];
+
+export function buildAIRequest(config, { system, text, jpeg, compact = false, chatMode, maxTokens, promptTask = false, nativeFormat = true }) {
   const { url, model, protocol, base } = endpoint(config);
   const headers = apiHeaders(protocol, config.key, config.headers);
+  const free = chatMode === 'pure_chat';
+  const structured = free && nativeFormat && patchProtocols.includes(protocol);
+  if (free && !structured) system += '\n' + patchFormat;
   // The short connection probe and gallery organizer keep their existing token caps.
   const { thinking, effort, speed } = compact ? defaults : modelOptions(config);
   const name = shortName(model);
@@ -353,7 +380,8 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false, ma
   const mode = thinking === 'standard' || thinking === 'pro';
   // Responses and reasoning-only Chat families express explicit on/off via effort.
   const reasoning = level || (thinking === 'on' ? 'medium' : thinking === 'off' ? 'none' : undefined);
-  const limit = compact ? 64 : maxTokens;
+  const ceiling = free ? Math.min(outputLimit(config) ?? Infinity, modelCapabilities(config).outputTokenLimit ?? Infinity) : Infinity;
+  const limit = compact ? 64 : Math.min(maxTokens ?? (free ? 8192 : 2048), ceiling);
   const detail = compact ? { detail: 'low' } : {};
   const data = jpeg?.split(',')[1];
   let body;
@@ -361,11 +389,16 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false, ma
     const parts = [{ text }];
     if (jpeg) parts.push({ inlineData: { mimeType: 'image/jpeg', data } });
     const generationConfig = { maxOutputTokens: limit };
+    if (structured) {
+      generationConfig.responseMimeType = 'application/json';
+      generationConfig.responseJsonSchema = promptPatch;
+    }
     if (reasoning) {
       const budget = { none:0, minimal:512, low:1024, medium:2048, high:4096, xhigh:8192, max:16384, ultra:32768 }[reasoning];
       generationConfig.thinkingConfig = /^gemini-[34]\b/.test(name) && reasoning !== 'none'
         ? { thinkingLevel:reasoning.toUpperCase() } : { thinkingBudget:budget };
-      generationConfig.maxOutputTokens += budget;
+      generationConfig.maxOutputTokens = Math.min(limit + budget, ceiling);
+      if (generationConfig.thinkingConfig.thinkingBudget >= generationConfig.maxOutputTokens) throw new Error(t('badRequest'));
     }
     url.pathname = (base || '/v1beta') + '/models/' + encodeURIComponent(model.replace(/^models\//, '')) + ':generateContent';
     body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }], generationConfig };
@@ -378,15 +411,18 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false, ma
       body.thinking = { type };
       if (thinking === 'on') {
         body.thinking.budget_tokens = 4096;
-        body.max_tokens += body.thinking.budget_tokens;
+        body.max_tokens = Math.min(limit + body.thinking.budget_tokens, ceiling);
+        if (body.thinking.budget_tokens >= body.max_tokens) throw new Error(t('badRequest'));
       }
     }
     if (level) body.output_config = { effort:level };
+    if (structured) body.output_config = { ...body.output_config, format:{ type:'json_schema', schema:promptPatch } };
   } else if (protocol === 'responses') {
     const content = [{ type: 'input_text', text }];
     if (jpeg) content.push({ type: 'input_image', image_url: jpeg, ...detail });
     url.pathname = (base || '/v1') + '/responses';
     body = { model, instructions: system, input: [{ role: 'user', content }], max_output_tokens: limit, store: false };
+    if (structured) body.text = { format:{ type:'json_schema', name:'PromptPatch', strict:true, schema:promptPatch } };
     if (reasoning || mode) body.reasoning = { effort:reasoning, mode:mode ? thinking : undefined };
   } else {
     let route = base || '/v1';
@@ -409,7 +445,7 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false, ma
     }
   }
   if (speed !== 'default') body[protocol === 'claude' ? 'speed' : protocol === 'gemini' ? 'serviceTier' : 'service_tier'] = speed;
-  if (promptTask) {
+  if (promptTask && !free) {
     body = applyDeepSeekOptimization(body, {
       model, enabled:config.deepseekOptimizationEnabled ?? globalThis.localStorage?.deepseekOptimizationEnabled !== 'false',
       supportsThinking:protocol === 'openai' && url.hostname === 'api.deepseek.com',
@@ -418,7 +454,7 @@ export function buildAIRequest(config, { system, text, jpeg, compact = false, ma
   return { protocol, url: url.href, method: 'POST', headers, body: JSON.stringify(body), responseType: 'text' };
 }
 
-function answerText(content) {
+function answerText(content, free = false) {
   const parts = Array.isArray(content) ? content : [content];
   const chunks = parts.map(part => {
     if (typeof part === 'string') return part;
@@ -426,6 +462,8 @@ function answerText(content) {
     if (part?.thought || /^(?:thinking|reasoning|reasoning_content|analysis)$/.test(part?.type)) return '';
     return part?.text?.value ?? part?.text ?? '';
   }).filter(Boolean);
+  // Do not remove inline markup or join the two halves of malformed patch JSON.
+  if (free) return chunks.join('').trim();
   // Do not insert a newline in the middle of a JSON string split across content blocks.
   const sections = /^\s*\**(?:prompt|positive|正面|正向|主画面)/i.test(chunks[0]);
   const tagLines = chunks.every(chunk => /[,，]/.test(chunk) && !/["`]/.test(chunk));
@@ -433,28 +471,33 @@ function answerText(content) {
     .replace(/<(think(?:ing)?|analysis|reasoning)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '').trim();
 }
 
-function messageText(message) {
+function messageText(message, free = false) {
   if (message?.refusal) throw new Error(t('aiRefused'));
-  const text = answerText(message?.content);
-  if (text || !message?.reasoning_content) return text;
+  const text = answerText(message?.content, free);
+  if (free || text || !message?.reasoning_content) return text;
   // Some relays put the entire answer there. Never treat reasoning prose as tags.
   const structured = promptObject(answerText(message.reasoning_content));
   return structured ? JSON.stringify(structured) : '';
 }
 
-export function parseAIResponse(protocol, result) {
+export function parseAIResponse(protocol, result, chatMode) {
   if (result.choices?.[0]?.finish_reason === 'content_filter' || result.incomplete_details?.reason === 'content_filter' ||
       result.stop_reason === 'refusal' || result.promptFeedback?.blockReason ||
       ['SAFETY','PROHIBITED_CONTENT','BLOCKLIST','RECITATION'].includes(result.candidates?.[0]?.finishReason)) {
     throw new Error(t('aiRefused'));
   }
+  const free = chatMode === 'pure_chat';
+  if (free && (result.status === 'incomplete' || result.incomplete_details ||
+      result.choices?.[0]?.finish_reason === 'length' || result.stop_reason === 'max_tokens' ||
+      result.candidates?.[0]?.finishReason === 'MAX_TOKENS')) throw new Error(t('invalidReply'));
   let text;
-  if (protocol === 'gemini') text = answerText(result.candidates?.[0]?.content?.parts);
-  else if (protocol === 'claude') text = messageText(result);
+  if (protocol === 'gemini') text = answerText(result.candidates?.[0]?.content?.parts, free);
+  else if (protocol === 'claude') text = messageText(result, free);
   else if (protocol === 'responses') {
-    text = answerText(result.output_text || result.output?.filter(item => item.type === 'message').flatMap(item => item.content));
-  } else text = messageText(result.choices?.[0]?.message);
+    text = answerText(result.output_text || result.output?.filter(item => item.type === 'message').flatMap(item => item.content), free);
+  } else text = messageText(result.choices?.[0]?.message, free);
   if (!text) throw new Error(t('aiEmpty'));
+  if (free) return text;
   return text.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
 }
 
@@ -549,6 +592,54 @@ export function checkAIRefusal(text) {
   if (refusal.test(text)) throw new Error(t('aiRefused'));
 }
 
+// A patch must be one complete object. Do not repair commas, extract nested
+// fragments or interpret explanatory prose as tags, unlike the full-draft parser.
+export function parsePromptPatch(text) {
+  const invalid = () => { throw new Error(t('invalidReply')); };
+  text = text.replace(/^\s*<(think(?:ing)?|analysis|reasoning)\b[^>]*>[\s\S]*?<\/\1\s*>/i, '');
+  const start = text.indexOf('{'), end = text.lastIndexOf('}');
+  const prefix = text.slice(0, start).trim(), suffix = text.slice(end + 1).trim();
+  checkAIRefusal(prefix + ' ' + suffix);
+  if (start < 0 || end < start) invalid();
+  const open = prefix.match(/<prompt_json\s*>$|```(?:json)?$/i)?.[0];
+  const close = suffix.match(/^<\/prompt_json\s*>|^```/i)?.[0];
+  if (open?.[0] !== close?.[0]) invalid();
+  const outside = prefix.slice(0, prefix.length - (open?.length || 0)) + suffix.slice(close?.length);
+  if (/[{}\[\]]|```|<\/?(?:prompt_json|think(?:ing)?|analysis|reasoning)\b/i.test(outside)) invalid();
+  let patch;
+  try {
+    patch = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    invalid(); // A raw JSON.parse error can expose text from the provider.
+  }
+  if (patch.refusal) throw new Error(t('aiRefused'));
+  if (patch.characters != null && !Array.isArray(patch.characters)) invalid();
+  const ids = new Set();
+  for (const owner of [patch, ...(patch.characters ?? [])]) {
+    const role = owner !== patch;
+    const keys = role ? ['id','name','prompt','negative','x','y'] : ['prompt','negative','characters'];
+    if (!owner || typeof owner !== 'object' || Array.isArray(owner) ||
+        Object.keys(owner).some(key => !keys.includes(key)) ||
+        !('prompt' in owner || 'negative' in owner || 'characters' in owner)) invalid();
+    for (const side of ['prompt','negative']) {
+      if (owner[side] == null) continue;
+      if (typeof owner[side] !== 'string') invalid();
+      checkAIRefusal(owner[side]);
+    }
+    if (!role) continue;
+    const { id, name, x, y } = owner;
+    if (id != null) {
+      if (!(typeof id === 'string' && id.trim() || Number.isSafeInteger(id) && id > 0) || ids.has(String(id))) invalid();
+      ids.add(String(id));
+    }
+    if (name != null && typeof name !== 'string') invalid();
+    for (const coordinate of [x,y]) {
+      if (coordinate != null && !(Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 1)) invalid();
+    }
+  }
+  return patch;
+}
+
 export function parseAIPromptResult(raw) {
   const text = raw?.content !== undefined || raw?.reasoning_content ? messageText(raw) : answerText(raw);
   const block = text.match(/```(?:json|text)?\s*([\s\S]*?)```/i)?.[1].trim();
@@ -573,10 +664,19 @@ export function parseAIPromptResult(raw) {
 
 async function complete(config, input, signal, received) {
   const { protocol, ...payload } = buildAIRequest(config, input);
-  const output = await request({ ...payload, signal });
+  let output;
+  try {
+    output = await request({ ...payload, signal });
+  } catch (error) {
+    // A relay can reject the native schema. Retry only a parameter rejection,
+    // on the same endpoint with the same reasoning settings and output budget.
+    if (input.chatMode !== 'pure_chat' || !patchProtocols.includes(protocol) || ![400,422].includes(error.status)) throw error;
+    const retry = buildAIRequest(config, { ...input, nativeFormat:false });
+    output = await request({ ...payload, body:retry.body, signal });
+  }
   await received?.();
   signal?.throwIfAborted();
-  return parseAIResponse(protocol, JSON.parse(output));
+  return parseAIResponse(protocol, JSON.parse(output), input.chatMode);
 }
 
 export function testProvider(config, signal) {
@@ -622,25 +722,27 @@ export const STRICT_SYSTEM_PROMPT = `你是 NovelAI 提示词执行助手。严�
 只删除本轮明确要求移除或直接冲突的旧词，只新增或替换明确指定的目标英文标签。用户给出精确英文 tag 或权重时原样写入。
 不改生成参数，遵守锁定与只读规则，直接返回完整画稿。`;
 
-export const PURE_CHAT_SYSTEM_PROMPT = '请直接回应本轮消息。画稿正面、负面与角色分别写入 prompt、negative 和 characters。';
+export const PURE_CHAT_SYSTEM_PROMPT = '你是视觉创作者与提示词设计师。按用户本轮意图自由发挥，只更新需要修改的画稿字段，未改填 null，角色按 id 更新。';
 
 export function parseSystemPromptImport(raw) {
   if (typeof raw === 'string') raw = JSON.parse(raw.replace(/^\uFEFF/, ''));
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Expected a settings object');
   const keys = Object.keys(raw);
-  if (!keys.length || keys.some(key => !['ai_chat_mode', 'ai_fixed_instructions_v1', 'ai_strict_instructions_v1'].includes(key) ||
+  if (!keys.length || keys.some(key => !['ai_chat_mode', 'ai_fixed_instructions_v1', 'ai_strict_instructions_v1', 'ai_free_instructions_v1'].includes(key) ||
       typeof raw[key] !== 'string')) throw new Error('Invalid system prompt fields');
-  const { ai_chat_mode: chatMode, ai_fixed_instructions_v1: systemPrompt, ai_strict_instructions_v1: strictPrompt } = raw;
+  const { ai_chat_mode: chatMode, ai_fixed_instructions_v1: systemPrompt, ai_strict_instructions_v1: strictPrompt,
+    ai_free_instructions_v1: freePrompt } = raw;
   if (chatMode !== undefined && !['prompt', 'strict', 'pure_chat'].includes(chatMode)) throw new Error('Invalid AI mode');
   // An omitted desktop field leaves the phone setting intact; an empty one resets it.
-  return { chatMode, systemPrompt, strictPrompt };
+  return { chatMode, systemPrompt, strictPrompt, freePrompt };
 }
 
-export function exportSystemPromptPayload({ chatMode, systemPrompt, strictPrompt }) {
+export function exportSystemPromptPayload({ chatMode, systemPrompt, strictPrompt, freePrompt }) {
   return {
     ai_chat_mode: chatMode,
     ai_fixed_instructions_v1: systemPrompt ?? '',
     ai_strict_instructions_v1: strictPrompt ?? '',
+    ai_free_instructions_v1: freePrompt ?? '',
   };
 }
 
@@ -652,21 +754,24 @@ const tasks = {
   reverse: 'Describe the supplied image to reproduce its subjects, composition, style and lighting.',
 };
 
+const freeIntents = { optimize:'Refine the prompt.', angle:'Change the camera angle.', style:'Change the art style.', reverse:'Describe this image.' };
+
 // Append the filtered text unchanged. The built-ins never enter the editable draft.
-export function quickInstruction(modes, text) {
-  return [...modes.map(mode => tasks[mode]), text].filter(Boolean).join('\n');
+export function quickInstruction(modes, text, chatMode) {
+  const intents = chatMode === 'pure_chat' ? freeIntents : tasks;
+  return [...modes.map(mode => intents[mode]), text].filter(Boolean).join('\n');
 }
 
 const draftFormat = 'Return ONLY JSON: {"prompt":"...","negative":"...","characters":[{"prompt":"...","negative":"..."}]}. ' +
   'Use [] for no characters. Optional character fields: name (string), x and y (numbers).';
 
-export async function askAI(config, { action, text = '', image, signal, received, chatMode = 'prompt', systemPrompt, strictPrompt }) {
+export async function askAI(config, { action, text = '', image, signal, received, chatMode = 'prompt', systemPrompt, strictPrompt, freePrompt }) {
   if (action === 'reverse' && !image) throw new Error('Select an image');
   let instructions;
   if (chatMode === 'strict') {
     instructions = strictPrompt?.trim() || STRICT_SYSTEM_PROMPT;
   } else if (chatMode === 'pure_chat') {
-    instructions = PURE_CHAT_SYSTEM_PROMPT;
+    instructions = freePrompt?.trim() || PURE_CHAT_SYSTEM_PROMPT;
   } else if (chatMode === 'prompt') {
     instructions = (systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT) + '\n' + tasks[action] +
       ' Use comma-separated English NovelAI tags. Put scene tags in prompt, undesired features in negative and individual ' +
@@ -675,10 +780,11 @@ export async function askAI(config, { action, text = '', image, signal, received
   } else {
     throw new Error('Invalid AI mode');
   }
-  const system = instructions + '\n' + draftFormat;
+  const system = chatMode === 'pure_chat' ? instructions : instructions + '\n' + draftFormat;
   const jpeg = image ? await preview(image, 1280, 0.88) : undefined;
   const promptTask = chatMode === 'prompt' && Object.hasOwn(tasks, action);
-  return parseAIPromptResult(await complete(config, { system, text, jpeg, promptTask }, signal, received));
+  const answer = await complete(config, { system, text, jpeg, promptTask, chatMode }, signal, received);
+  return chatMode === 'pure_chat' ? parsePromptPatch(answer) : parseAIPromptResult(answer);
 }
 
 function namingHint(prompt) {

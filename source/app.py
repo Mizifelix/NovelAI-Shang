@@ -51,7 +51,7 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.163'
+VERSION = '2.0.165'
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
@@ -3011,8 +3011,10 @@ class Api:
     save_ai_instructions = ai_save_instructions
 
     def ai_reset_instructions(self, mode='prompt'):
-        from assistant_settings import DEFAULT_INSTRUCTIONS, STRICT_EXECUTION_INSTRUCTIONS, save_instructions
-        return save_instructions(self._store, STRICT_EXECUTION_INSTRUCTIONS if mode == 'strict' else DEFAULT_INSTRUCTIONS, mode)
+        from assistant_settings import DEFAULT_INSTRUCTIONS, STRICT_EXECUTION_INSTRUCTIONS, PURE_CHAT_INSTRUCTIONS, save_instructions
+        default = PURE_CHAT_INSTRUCTIONS if mode == 'pure_chat' else (
+            STRICT_EXECUTION_INSTRUCTIONS if mode == 'strict' else DEFAULT_INSTRUCTIONS)
+        return save_instructions(self._store, default, mode)
 
     def manga_director_instructions(self):
         from assistant_settings import MANGA_DIRECTOR_KEY, manga_director_state
@@ -3066,8 +3068,13 @@ class Api:
             raise ValueError('内置 AI 模型或思考模式已变化，请刷新后重新发送')
         if config['ai_paid_credits'] <= 0 or config['ai_paid_credits'] < config['min_credits']:
             raise ValueError(AI_CREDIT_HINT)
+        # The hosted DeepSeek endpoint accepts only prompt/strict. Keep the local
+        # operation for activity tracking and incremental application of the reply.
+        pure_chat = chat_mode == 'pure_chat'
+        operation = 'pure_chat' if pure_chat else 'prompt'
         payload = dict(action='optimize' if prompt_result_has_text(draft) else 'write',
-                       text=text, draft=draft, mode=chat_mode, max_output_tokens=config['max_output_tokens'], **options)
+                       text=text, draft=draft, mode='prompt' if pure_chat else chat_mode,
+                       max_output_tokens=config['max_output_tokens'], **options)
         quote = self._relay.ai_quote(**payload, route=route)
         cap = quote['max_credits']
         if quote['eligible'] is not True:
@@ -3085,7 +3092,7 @@ class Api:
         if not self._store.get('shang_hosted_ai', False):
             raise ValueError('内置 AI 已关闭，未发送')
 
-        trace = self._ai._begin(pid, request_id, config['model_label'], 'prompt', conversation_id, workspace_id)
+        trace = self._ai._begin(pid, request_id, config['model_label'], operation, conversation_id, workspace_id)
         trace.emit('input_text', message)
         try:
             reply = self._relay.ai_chat(**payload, language=self._store.get('ui_language', 'zh-CN'),
@@ -3100,7 +3107,7 @@ class Api:
         label = billing.get('model_label') or reply.get('model_label')
         thinking = billing.get('thinking', reply.get('thinking', options.get('thinking', False)))
         reasoning_tokens = reply['usage'].get('reasoning_tokens')
-        result = dict(pid=pid, request_id=request_id, workspace_id=workspace_id, mode='prompt',
+        result = dict(pid=pid, request_id=request_id, workspace_id=workspace_id, mode=operation,
                       model=model, model_label=label or (config['model_label'] if model == config['model'] else model),
                       thinking=thinking or bool(reasoning_tokens),
                       billing=billing, relay_request_id=reply['request_id'])
@@ -3109,7 +3116,7 @@ class Api:
             trace.emit('usage', reply['usage'])
             trace.emit('text_done', content if isinstance(content, str) else dumps(content))
             parsed = decode_reply_json(content) if isinstance(content, str) else content
-            result['prompts'] = parse_prompt_reply(parsed, draft, allow_empty, context)
+            result['prompts'] = parse_prompt_reply(parsed, draft, allow_empty, context, pure_chat=pure_chat, message=message)
         except ValueError as error:
             # A settled request still has a receipt even if its text cannot be applied.
             trace.finish('error', str(error))
@@ -3128,7 +3135,7 @@ class Api:
         # The UI snapshots the mode at submission. Never re-read it during a request.
         if chat_mode is None:
             if pure_chat is not None and type(pure_chat) is not bool:
-                raise ValueError('纯净对话开关须为布尔值')
+                raise ValueError('自由释放开关须为布尔值')
             chat_mode = self.ai_chat_mode() if pure_chat is None else ('pure_chat' if pure_chat else 'prompt')
         if chat_mode not in AI_CHAT_MODES:
             raise ValueError('AI 对话模式无效')
@@ -3154,8 +3161,8 @@ class Api:
         manga = context.pop('active_manga_context', None)
         active_manga = self._manga_turn(manga, budget_draft, send_filter) if chat_mode == 'prompt' else None
         if shang_hosted_ai is True:
-            if pure_chat or attachment_ids or references or current_image_id or transient_edit_image or reverse_images:
-                raise ValueError('内置 AI 仅支持文字写词和优化，图片、附件或纯净对话请切换自有 API')
+            if attachment_ids or references or current_image_id or transient_edit_image or reverse_images:
+                raise ValueError('内置 AI 仅支持文字写词和优化，图片、附件请切换自有 API')
             with ExitStack() as turn:
                 turn.callback(ACTIVE_EDIT_TURN.reset, ACTIVE_EDIT_TURN.set(active_edit))
                 turn.callback(ACTIVE_MANGA_TURN.reset, ACTIVE_MANGA_TURN.set(active_manga))
@@ -3764,8 +3771,9 @@ class Api:
         history = [{'role': 'user', 'content': '', 'attachments': items}]
         checked = filter_outbound_history(history, settings, context)[0]
         with ExitStack() as turn:
-            turn.callback(STRICT_TURN.reset, STRICT_TURN.set(self.ai_chat_mode() == 'strict'))
-            blocks = content_blocks('', checked['attachments'], 'responses')
+            mode = self.ai_chat_mode()
+            turn.callback(STRICT_TURN.reset, STRICT_TURN.set(mode == 'strict'))
+            blocks = content_blocks('', checked['attachments'], 'responses', pure_chat=mode == 'pure_chat')
         payload, _ = prepare_outbound_payload({'input': [{'role': 'user', 'content': blocks}]}, settings)
         return '\n\n'.join(block['text'] for block in payload['input'][0]['content'][1:] if block['type'] == 'input_text')
 

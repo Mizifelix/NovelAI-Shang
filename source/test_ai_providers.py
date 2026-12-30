@@ -19,9 +19,9 @@ import urllib.error
 
 from ai_model_options import DEFAULT, external_capabilities, resolve_auto_profile
 from ai_providers import (AIProviders, PRESETS, is_heju_auto, model_request_profile, validate_url,
-                          _build_incomplete_retry_candidates, _retry_output_limit)
+                          _build_incomplete_retry_candidates, _retry_output_limit, _is_free_model)
 from ai_runtime import AIReplyError, RequestTrace, read_chat_stream, read_claude_stream
-from assistant_settings import INSTRUCTIONS_KEY, MESSAGE_INPUT_NOTICE, PURE_CHAT_INSTRUCTIONS
+from assistant_settings import FREE_INSTRUCTIONS_KEY, INSTRUCTIONS_KEY, MESSAGE_INPUT_NOTICE, PURE_CHAT_INSTRUCTIONS
 from chatgpt_client import ChatGPTClient, decode_reply_json, read_completed_response, response_schema
 from send_filter_settings import DEFAULT_SEND_FILTER
 from test_app import OfflinePromptTests
@@ -100,13 +100,14 @@ class OfflineTests(OfflinePromptTests):
         return result
 
     def assert_pure_request(self, instructions, question, card):
-        from assistant_settings import DEFAULT_INSTRUCTIONS, REPLACE_CLEAN_INSTRUCTIONS, VIEWPOINT_PROTOCOL_INSTRUCTIONS
+        from assistant_settings import (DEFAULT_INSTRUCTIONS, REPLACE_CLEAN_INSTRUCTIONS, STRICT_EXECUTION_INSTRUCTIONS,
+                                        VIEWPOINT_PROTOCOL_INSTRUCTIONS, _CREATIVE_DIRECTION)
         self.assertEqual(instructions, PURE_CHAT_INSTRUCTIONS)
-        self.assertIn('无法读取工作区', instructions)
-        self.assertIn('禁止尝试读取工作区、文件或调用任何工具', instructions)
-        for field in ('reply', 'base_positive', 'base_negative', 'characters'):
+        self.assertLess(len(instructions), 200)
+        for field in ('JSON', 'null', '锁定核心', '只读词块', '生成参数'):
             self.assertIn(field, instructions)
         for rule in (DEFAULT_INSTRUCTIONS, REPLACE_CLEAN_INSTRUCTIONS, VIEWPOINT_PROTOCOL_INSTRUCTIONS,
+                     STRICT_EXECUTION_INSTRUCTIONS, _CREATIVE_DIRECTION,
                      'CUSTOM-SYSTEM', 'CUSTOM-SKILL', '直接观察第一张示例图'):
             self.assertNotIn(rule, instructions + question + card)
         for text in ('morning sky', 'rain', 'red coat', 'hat', 'readonly style', 'positive_locked'):
@@ -308,7 +309,7 @@ class OfflineTests(OfflinePromptTests):
             if pure:
                 self.assert_pure_result(answer)
                 for term in ('read_file', '附图 1：image-0.png', '附图 2：image-1.png',
-                             str(folders[-1] / 'image-0.png'), str(folders[-1] / 'image-1.png'), 'base_positive', 'card stars'):
+                             str(folders[-1] / 'image-0.png'), str(folders[-1] / 'image-1.png'), PURE_CHAT_INSTRUCTIONS, 'card stars'):
                     self.assertIn(term, content)
                 self.assertNotIn(MESSAGE_INPUT_NOTICE, content)
                 self.assertNotIn('hidden1', content)
@@ -609,7 +610,8 @@ class OfflineTests(OfflinePromptTests):
         def cli(args, *, cwd, input, **kwargs):
             folders.append(cwd)
             system, turns = input.decode().rsplit('\n', 1)
-            self.assertEqual(system, PURE_CHAT_INSTRUCTIONS)
+            expected = PURE_CHAT_INSTRUCTIONS if len(folders) == 1 else 'CUSTOM-FREE'
+            self.assertEqual(system, MESSAGE_INPUT_NOTICE + '\n' + expected)
             prompts.append(json.loads(turns))
             self.assertEqual(args[-1], '-')
             self.assertNotIn(str(SOURCE), str(args) + str(kwargs['env']) + turns)
@@ -638,6 +640,8 @@ class OfflineTests(OfflinePromptTests):
               patch('ai_providers.assistant_instructions', side_effect=AssertionError),
               patch('ai_providers.instructions_for_model', side_effect=AssertionError)):
             for index, question in enumerate(('改夜景。', '继续。')):
+                if index:
+                    self.api.store.put(FREE_INSTRUCTIONS_KEY, 'CUSTOM-FREE')
                 result = self.api.ask(pid, question, 'vision', PURE_CONTEXT, DEFAULT,
                                       [PURE_CARD, photo] if not index else [], str(index), PURE_FILTER,
                                       skills=['CUSTOM-SKILL'], pure_chat=True)
@@ -737,6 +741,7 @@ class OfflineTests(OfflinePromptTests):
 
     def test_pure_chat_mixed_replay_for_api_and_chatgpt(self):
         from chat_sessions import write_history
+        self.api.store.put(FREE_INSTRUCTIONS_KEY, 'CUSTOM-FREE')
         client = self.api.chatgpt = ChatGPTClient(self.api.store, lambda data: data)
         client.state.update(active='account', profiles=[dict(client_id='account')])
         client.models['account'] = [dict(slug='opaque', modes=['default'], efforts=['default'], speeds=['default'], image_input=True)]
@@ -765,7 +770,7 @@ class OfflineTests(OfflinePromptTests):
                     self.assertFalse(body['store'])
                     sent = json.dumps(body['input'], ensure_ascii=False)
                     if pure:
-                        self.assertEqual(body['instructions'], PURE_CHAT_INSTRUCTIONS)
+                        self.assertEqual(body['instructions'], 'CUSTOM-FREE')
                         self.assertEqual(body['text']['format'], response_schema(pure_chat=True))
                         self.assertNotRegex(sent, 'legacy|draw-|new tags')
                         self.assertIn('editor-only', sent)
@@ -777,6 +782,7 @@ class OfflineTests(OfflinePromptTests):
                         self.assertEqual([m['mode'] for m in result['history'][-2:]], ['pure_chat'] * 2)
                         self.assertEqual(json.loads(result['history'][-1]['content']), result['prompts'])
                     else:
+                        self.assertNotIn('CUSTOM-FREE', body['instructions'])
                         self.assertEqual(body['text']['format']['name'], 'novelai_prompts')
                         self.assertIn('legacy tags', sent)
                         self.assertIn('editor-only', sent)
@@ -822,6 +828,60 @@ class OfflineTests(OfflinePromptTests):
                     self.assertEqual(json.loads(reply['content'])['reply'], PURE_ANSWER['reply'])
                     self.assertTrue(latest['content'][0]['text'].endswith('继续'))
                     self.assertNotRegex(json.dumps(payload['input'], ensure_ascii=False), '文档原文|card stars|base64')
+
+    def test_free_model_detection_is_independent_of_wire_protocol(self):
+        for model in ('GPT-5', 'openai/o3', 'relay/openai/gpt-5.1', 'models/gemini-3-pro',
+                      'anthropic/Claude-Sonnet-4', 'us.anthropic.claude-opus-4'):
+            self.assertTrue(_is_free_model(PROFILE, model), model)
+        for profile in (dict(PROFILE, id='chatgpt'), dict(PROFILE, provider='openai'),
+                        dict(PROFILE, base_url='https://api.anthropic.com/v1'),
+                        dict(PROFILE, base_url='https://generativelanguage.googleapis.com/v1beta')):
+            self.assertTrue(_is_free_model(profile, 'opaque'))
+        for model in ('opaque', 'grok-4', 'notgpt-5', 'openai/deepseek-chat', 'proxy/DeepSeek-v4'):
+            self.assertFalse(_is_free_model(PROFILE, model), model)
+
+    def test_pure_chat_truncation_only_changes_output_budget_even_if_relay_rejects_limit(self):
+        for protocol, model in (('openai_responses', 'openai/gpt-5'), ('openai_chat', 'gpt-5'),
+                                ('openai_chat', 'google/gemini-3-pro'), ('gemini', 'gemini-3-pro'),
+                                ('openai_chat', 'anthropic/claude-sonnet-4'), ('anthropic', 'claude-sonnet-4')):
+            self.api.models['relay'] = [dict(id=model, max_output_tokens=8192, **OPENAI)]
+            profile = dict(PROFILE, protocol=protocol)
+            options = dict(DEFAULT, effort='high')
+            answer = '已完成。<prompt_json>' + json.dumps(PURE_ANSWER) + '</prompt_json>'
+            key = 'max_tokens'
+            if protocol == 'openai_responses':
+                key = 'max_output_tokens'
+                replies = [reply_stream('responses', '{', 'max_output_tokens'), conversation_stream(answer)]
+            elif protocol == 'anthropic':
+                options['mode'] = 'enabled'
+                replies = [reply_stream('claude', '{', 'max_tokens'), reply_stream('claude', answer, 'end_turn')]
+            elif protocol == 'gemini':
+                key = 'maxOutputTokens'
+                replies = [io.BytesIO(json.dumps({'candidates': [{'finishReason': reason,
+                           'content': {'parts': [{'text': content}]}}]}).encode())
+                           for reason, content in [('MAX_TOKENS', '{'), ('STOP', answer)]]
+            else:
+                replies = [reply_stream('chat', '{', 'length'), reply_stream('chat', answer, 'stop')]
+            replies.insert(1, urllib.error.HTTPError(PROFILE['base_url'], 400, 'parameter', {}, io.BytesIO(b'limit')))
+            with (self.subTest(protocol=protocol, model=model),
+                  patch('ai_providers.apply_deepseek_optimization', side_effect=AssertionError),
+                  patch('ai_providers.open_response', side_effect=replies) as wire):
+                self.assertEqual(self.api._complete(profile, model, 'custom', [dict(role='user', content='换机位')],
+                    response_schema(pure_chat=True), options, pure_chat=True), PURE_ANSWER)
+                bodies = [json.loads(call.args[0].data) for call in wire.call_args_list]
+                configs = [body.get('generationConfig', body) for body in bodies]
+                self.assertEqual([config[key] for config in configs], [8192, 32768, 8192])
+                for body, config in zip(bodies, configs):
+                    self.assertNotIn('精简思考', json.dumps(body, ensure_ascii=False))
+                    if protocol == 'openai_responses':
+                        self.assertEqual(config['reasoning'], {'effort': 'high'})
+                    elif protocol == 'anthropic':
+                        self.assertEqual(config['thinking'], {'type': 'enabled', 'budget_tokens': 4096})
+                        self.assertEqual(config['output_config']['effort'], 'high')
+                    elif protocol == 'gemini':
+                        self.assertEqual(config['thinkingConfig'], {'thinkingLevel': 'high'})
+                    else:
+                        self.assertEqual(config['reasoning_effort'], 'high')
 
     def test_pure_chat_truncation_retries_then_preserves_partial_activity(self):
         for endpoint, protocol in [('responses', 'responses'), ('chat', 'chat'), ('messages', 'claude')]:

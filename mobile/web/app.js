@@ -22,7 +22,7 @@ import {
 } from './gallery-store.js'
 import {
   askAI, quickInstruction, parseAIPromptResult, planSeries, organizeImage, PRESETS, testProvider, smartParseAPIInput, detectProviderFromInput, presetModels, listModels,
-  DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, parseSystemPromptImport, exportSystemPromptPayload
+  DEFAULT_SYSTEM_PROMPT, STRICT_SYSTEM_PROMPT, PURE_CHAT_SYSTEM_PROMPT, parseSystemPromptImport, exportSystemPromptPayload
 } from './ai-client.js'
 import {
   FILTER_FIELDS, FILTER_PRESETS, defaultFilter, draftFilter, ruleCount, prepareSend, filterText,
@@ -1638,8 +1638,21 @@ $('otaRestart').onclick = () => {
   if (task) return notify(t('working'))
   ShangAndroid.reloadApp()
 }
+function showOtaBanner(button) {
+  $('otaBanner')?.remove()
+  button.id = 'otaBanner'
+  button.className = 'primary'
+  button.style.cssText = 'display:block;width:calc(100% - 24px);max-width:608px;margin:0 auto 8px;padding:10px;height:auto;white-space:normal'
+  document.querySelector('header').append(button)
+}
+function downloadApk() {
+  return paymentLink('https://nai.shangworlds.com/downloads/','otaDownload')
+}
 function updateReady(bundleVersion) {
   $('otaRestart').hidden = false
+  const restart = localLabel('button','otaReadyBanner',bundleVersion)
+  restart.onclick = $('otaRestart').onclick
+  showOtaBanner(restart)
   return t('otaApplied').replace('{n}',bundleVersion)
 }
 $('relayCheck').onclick = () => relayWork(async signal => {
@@ -1650,6 +1663,10 @@ $('relayCheck').onclick = () => relayWork(async signal => {
   if (sequence) localStorage.setItem('shang.otaKey:' + baseUrl,publicKey)
   if (status === 'otaApplied') return reportRelay(updateReady(bundleVersion))
   reportRelay(t(status) + (sequence ? ' · #' + sequence : minShellVersion ? ' · ' + minShellVersion : ''))
+  if (status === 'otaShellOld' || (status === 'otaVerified' && !window.ShangAndroid?.applyMobileOta)) {
+    $('relayReport').append(' ',downloadApk())
+    if ($('otaRestart').hidden) showOtaBanner(downloadApk())
+  }
 })
 
 function selectPolarity(mode) {
@@ -2766,6 +2783,7 @@ function showProvider() {
   updateAttachment()
   const hosted = writer === 'hosted'
   $('aiAttachImage').disabled = $('reverse').disabled = $('openSystemPrompt').disabled = hosted
+  renderChatMode()
   $('aiAttachImage').checked = !hosted && localStorage.aiAttachImage === 'true'
   $('connectGuide').hidden = !!provider || hosted
   const rail = $('providerRail')
@@ -2994,11 +3012,27 @@ $('providerForm').onsubmit = event => {
 
 const chatButtons = all('#aiChatMode button')
 let chatMode
+function activeChatMode() {
+  // The built-in relay speaks the original prompt/strict contract only.
+  return writer === 'hosted' && chatMode === 'pure_chat' ? 'prompt' : chatMode
+}
+function renderChatMode() {
+  const mode = activeChatMode()
+  const free = mode === 'pure_chat'
+  for (const button of chatButtons) {
+    button.disabled = writer === 'hosted' && button.dataset.chatMode === 'pure_chat'
+    pressed(button,button.dataset.chatMode === mode)
+  }
+  $('freeModeHint').hidden = !free
+  const field = $('instruction')
+  field.dataset.p = free ? 'freeDescribe' : 'describe'
+  field.placeholder = t(field.dataset.p)
+  if (studioField() === field) studioInput.placeholder = field.placeholder
+}
 function setChatMode(mode) {
+  if (mode !== chatMode) clearQuickModes()
   chatMode = mode
-  if (mode === 'pure_chat') clearQuickModes()
-  for (const button of quickButtons) button.disabled = mode === 'pure_chat'
-  active('#aiChatMode button',chatButtons.find(button => button.dataset.chatMode === mode))
+  renderChatMode()
   localStorage.aiChatMode = mode
 }
 setChatMode(chatButtons.some(button => button.dataset.chatMode === localStorage.aiChatMode) ? localStorage.aiChatMode : 'prompt')
@@ -3006,7 +3040,8 @@ for (const button of chatButtons) button.onclick = () => setChatMode(button.data
 
 const promptTargets = {
   prompt:{key:'aiSystemPrompt', standard:DEFAULT_SYSTEM_PROMPT},
-  strict:{key:'aiStrictPrompt', standard:STRICT_SYSTEM_PROMPT}
+  strict:{key:'aiStrictPrompt', standard:STRICT_SYSTEM_PROMPT},
+  pure_chat:{key:'ai_free_instructions_v1', standard:PURE_CHAT_SYSTEM_PROMPT}
 }
 const promptText = $('systemPromptText')
 let editingPrompt, promptDrafts
@@ -3036,12 +3071,13 @@ function editPrompt(mode) {
 function readPrompts(mode) {
   promptDrafts = {
     prompt:localStorage.aiSystemPrompt || DEFAULT_SYSTEM_PROMPT,
-    strict:localStorage.aiStrictPrompt || STRICT_SYSTEM_PROMPT
+    strict:localStorage.aiStrictPrompt || STRICT_SYSTEM_PROMPT,
+    pure_chat:localStorage.ai_free_instructions_v1 || PURE_CHAT_SYSTEM_PROMPT
   }
   editPrompt(mode)
 }
 $('openSystemPrompt').onclick = () => {
-  readPrompts(chatMode === 'strict' ? 'strict' : 'prompt')
+  readPrompts(chatMode)
   $('systemPromptDialog').showModal()
   $('systemPromptDialog').scrollTop = 0
 }
@@ -3079,14 +3115,18 @@ $('systemPromptFile').onchange = async event => {
   }
   if (next.systemPrompt !== undefined) storePrompt('prompt',next.systemPrompt)
   if (next.strictPrompt !== undefined) storePrompt('strict',next.strictPrompt)
+  if (next.freePrompt !== undefined) storePrompt('pure_chat',next.freePrompt)
   if (next.chatMode !== undefined) setChatMode(next.chatMode)
-  readPrompts(next.systemPrompt !== undefined ? 'prompt' : next.strictPrompt !== undefined ? 'strict' : editingPrompt)
+  const imported = {prompt:next.systemPrompt,strict:next.strictPrompt,pure_chat:next.freePrompt}
+  readPrompts(imported[chatMode] !== undefined ? chatMode :
+    Object.keys(imported).find(mode => imported[mode] !== undefined) ?? editingPrompt)
   haptic('success')
   notify(t('promptImported'))
 }
 $('exportSystemPrompt').onclick = () => {
   const payload = exportSystemPromptPayload({
-    chatMode, systemPrompt:localStorage.aiSystemPrompt, strictPrompt:localStorage.aiStrictPrompt
+    chatMode, systemPrompt:localStorage.aiSystemPrompt, strictPrompt:localStorage.aiStrictPrompt,
+    freePrompt:localStorage.ai_free_instructions_v1
   })
   return exportJSON(JSON.stringify(payload,null,2),'SHANG-system-prompts.json')
 }
@@ -3096,13 +3136,15 @@ function outgoing(action, hosted = false, modes = []) {
   // Style filtering must still strip reference characters when combined with other modes.
   if (modes.includes('style')) action = 'style'
   // Only the prompt-mode reverse shortcut starts from the image alone.
-  const contextAction = action === 'reverse' && chatMode !== 'prompt' ? 'write' : action
+  const mode = activeChatMode()
+  const freeRelease = mode === 'pure_chat'
+  const contextAction = action === 'reverse' && mode !== 'prompt' ? 'write' : action
   const current = draft(false)
-  if (chatMode === 'strict') {
+  if (mode !== 'prompt') {
     current.prompt = $('prompt').value
     current.negative = $('undesired').value
   }
-  const send = prepareSend({action:contextAction, instruction:$('instruction').value.trim(),
+  const send = prepareSend({action:contextAction, freeRelease, instruction:$('instruction').value.trim(),
     draft:hosted ? {prompt:'',negative:'',characters:[]} : current, reference:aiStyle},filters,localRules)
   if (hosted) {
     // Serialize the draft alone: never parse user prose as a draft or send local rules and hidden tags.
@@ -3111,10 +3153,11 @@ function outgoing(action, hosted = false, modes = []) {
     send.restore = context.restore
     send.removed.push(...context.removed)
   }
-  if (chatMode === 'pure_chat' && aiStyle) {
-    send.text = send.text.replace(/^Style reference \(preserve weights and repetitions\): /m,'Style reference: ')
+  if (freeRelease) {
+    send.original = current
+    if (action === 'reverse') modes = ['reverse']
   }
-  if (modes.length) send.text = quickInstruction(modes,send.text)
+  if (modes.length) send.text = quickInstruction(modes,send.text,mode)
   return send
 }
 let scope = 'global'
@@ -3285,8 +3328,11 @@ async function askHosted({config,model,thinking},input,language,signal,received)
   await received()
   return parseAIPromptResult(content)
 }
+function sameWords(a,b) {
+  return a.prompt === b.prompt && a.negative === b.negative &&
+    JSON.stringify(a.characters) === JSON.stringify(b.characters)
+}
 function ask(action,image,auto = action === 'write' && $('autoRun').checked, modes = action === 'write' ? [...quickModes] : []) {
-  if (chatMode === 'pure_chat') modes = []
   const hosted = writer === 'hosted'
   if (writer === 'choose' || (!hosted && !provider && hostedConfig) || (hosted && image)) return $('chooseAI').click()
   if (!hosted && !provider) return openAPI()
@@ -3296,12 +3342,14 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked, mod
   const label = t(action === 'write' ? 'ai' : action)
   const instruction = $('instruction').value.trim()
   const language = document.documentElement.lang
-  const prompts = {chatMode, systemPrompt:localStorage.aiSystemPrompt, strictPrompt:localStorage.aiStrictPrompt}
+  const mode = activeChatMode()
+  const prompts = {chatMode:mode, systemPrompt:localStorage.aiSystemPrompt, strictPrompt:localStorage.aiStrictPrompt,
+    freePrompt:localStorage.ai_free_instructions_v1}
   work(async signal => {
     stage(actor,t('prepare'),label,false,'write')
     const send = outgoing(action,hosted,modes)
     // Preserve the relay's single-action contract. Combined tasks travel together as text.
-    const input = hosted && {action:modes.length === 1 ? modes[0] : action,text:send.text,draft:send.draft,mode:chatMode}
+    const input = hosted && {action:modes.length === 1 ? modes[0] : action,text:send.text,draft:send.draft,mode}
     let attachment = image
     if (!hosted && action !== 'reverse' && $('aiAttachImage').checked) {
       attachment = aiStyle?.cover || (current && await getImageBlob(current.id))
@@ -3321,7 +3369,14 @@ function ask(action,image,auto = action === 'write' && $('autoRun').checked, mod
     const params = { ...draft(false), prompt:$('prompt').value, negative:$('undesired').value }
     const style = draftStyle
     const previousInstruction = filledInstruction
-    if (!restore(answer,false)) return
+    const free = mode === 'pure_chat'
+    if (free) {
+      if (!sameWords(params,send.original)) return notify(t('freeDraftChanged'))
+      const limit = characterLimit(params.model)
+      if (answer.characters.length > limit) return notify(t('freeLimit').replace('{n}',limit))
+      if (sameWords(params,answer)) return notify(t('freeUnchanged'))
+    }
+    if (!restore(answer,false,free)) return
     filledInstruction = action === 'write' ? instruction : previousInstruction
     beforeAI = {params,style,count:characters.length}
     showFill()
@@ -4470,10 +4525,17 @@ if (!navigator.webdriver && tourPrefs[0].checked && !document.querySelector('dia
 // Confirm only after initialization and a paint, never when a download merely finishes.
 requestAnimationFrame(() => requestAnimationFrame(async () => {
   window.ShangAndroid?.confirmOtaReady?.()
-  const {relayUrl} = getRelayConfig()
-  const key = localStorage.getItem('shang.otaKey:' + relayUrl)
-  if (!window.ShangAndroid?.applyMobileOta || channel !== 'shang_relay' ||
-      relayUrl !== DEFAULT_RELAY || (key && key !== DEFAULT_OTA_PUBLIC_KEY)) return
-  const {status,bundleVersion} = await checkOta({baseUrl:relayUrl})
-  if (status === 'otaApplied') notify(updateReady(bundleVersion))
+  const android = window.ShangAndroid
+  if (android?.getOtaStatus) {
+    const {pendingVersion} = JSON.parse(android.getOtaStatus())
+    if (pendingVersion) updateReady(pendingVersion)
+  }
+  if (!android?.applyMobileOta) return
+  for (const site of new Set([DEFAULT_RELAY,getRelayConfig().relayUrl])) {
+    const key = localStorage.getItem('shang.otaKey:' + site)
+    if (key && key !== DEFAULT_OTA_PUBLIC_KEY) return
+  }
+  const result = await checkOta({baseUrl:DEFAULT_RELAY}).catch(() => null)
+  if (result?.status === 'otaApplied') updateReady(result.bundleVersion)
+  if (result?.status === 'otaShellOld' && $('otaRestart').hidden) showOtaBanner(downloadApk())
 }))

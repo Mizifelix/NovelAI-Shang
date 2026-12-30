@@ -5,12 +5,12 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const fields={},noop=()=>{},messages=[];
 const context=vm.createContext({
   assert,noop,messages,setTimeout,clearTimeout,setImmediate,
-  window:{addEventListener:noop},ResizeObserver:class{},IntersectionObserver:class{},
+  MutationObserver:class{},window:{addEventListener:noop},ResizeObserver:class{},IntersectionObserver:class{},
   document:{getElementById:id=>fields[id]??={}},
   ensurePromptCores:value=>value,rememberAIAppliedTarget:noop,appendChatViewWarning:noop,
   planChatReplacement:result=>({draft:result}),renderConciseAutoAudit:noop,preciseReferences:()=>[]
 });
-for(const name of ['app.js','ai-prompt-versions.js','continuous-generation.js']){
+for(const name of ['locale.js','app.js','ai-prompt-versions.js','continuous-generation.js']){
   const filename=path.join(__dirname,'ui',name);
   vm.runInContext(fs.readFileSync(filename,'utf8'),context,{filename});
 }

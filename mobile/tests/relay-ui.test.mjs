@@ -963,7 +963,10 @@ async function hostedWriting() {
   click('#studioPolarity [data-value=ai]')
   check($('#studioHostedAI').ariaPressed === 'false' && !localStorage.provider,'No automatic selection')
   check(!$('.hosted-options') && $('#relayRemember').checked,'Legacy config has no model controls; remember by default')
+  click('[data-chat-mode=pure_chat]')
   click('#studioHostedAI')
+  check($('[data-chat-mode=pure_chat]').disabled && $('[data-chat-mode=prompt]').ariaPressed === 'true' &&
+    localStorage.aiChatMode === 'pure_chat','Relay uses prompt without overwriting the personal mode')
   click('#seePrompt')
   click('#sendFilter')
   click('#filterSettings')
@@ -975,7 +978,7 @@ async function hostedWriting() {
   await wait(() => state.jobs.length === 1 && $('#aiLiveStatus').dataset.state === 'done','Studio writing and generation')
   check(state.chat.action === 'write' && state.chat.text.includes('sunrise') && state.chat.draft.prompt === 'lake' &&
     !('model' in state.chat) && !('thinking' in state.chat) &&
-    state.chat.mode === 'prompt' && state.chat.language === 'zh-CN' &&
+    state.chat.mode === 'prompt' && state.quote.mode === 'prompt' && state.chat.language === 'zh-CN' &&
     $('#prompt').value.includes('1.5::mist::') && $('#prompt').value.includes('sunrise'),'Write and restore filtered tags')
   check(state.dialogs.length === 1 && state.dialogs[0].includes(t('relayConfirm').replace('{n}',50)),
     'Only the image quote needs confirmation')
