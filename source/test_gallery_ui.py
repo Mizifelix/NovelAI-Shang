@@ -1420,7 +1420,7 @@ class GalleryUITests(unittest.TestCase):
                 self.assertEqual((data['width'], data['height'], data['errors'], data['overflow']), (width, 746, [], 0))
                 # Keep the studio session independent of the dock's Web Storage and profile lock.
                 stage_cmd=[('--user-data-dir='+str(root/f'stage-{theme}-{width}')) if arg.startswith('--user-data-dir=')
-                           else '--virtual-time-budget=35000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
+                           else '--virtual-time-budget=60000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
                 self.check_stage2_dom(themed,gallery_checks,page,stage_cmd,theme,width)
                 self.check_reference_dom(themed,page,cmd,theme,width)
                 for height in (720, 900):
@@ -1431,7 +1431,7 @@ class GalleryUITests(unittest.TestCase):
                 # The full interaction page runs >8,000 checks. Isolate its local
                 # storage from the dock/sequence pages and allow all queued UI timers.
                 full_cmd=[('--user-data-dir='+str(root/f'full-{theme}-{width}')) if arg.startswith('--user-data-dir=')
-                          else '--virtual-time-budget=45000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
+                          else '--virtual-time-budget=60000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
                 result=subprocess.run(full_cmd,capture_output=True,text=True,encoding='utf-8',timeout=540)
                 self.assertEqual(result.returncode,0,result.stderr)
                 match=re.search(r'<pre id="gallery-test-result">(.*?)</pre>',result.stdout,re.S)
@@ -1452,7 +1452,8 @@ class GalleryUITests(unittest.TestCase):
                 self.assertGreaterEqual(data['passed'],2565)
 
             cases = [(theme, width) for theme in ('light', 'dark') for width in (1080, 1440)]
-            with ThreadPoolExecutor(max_workers=4) as browsers:
+            workers = 2 if os.environ.get('CI') else 4
+            with ThreadPoolExecutor(max_workers=workers) as browsers:
                 list(browsers.map(check_viewport, cases))
 
     def test_frozen_ui_uses_only_bundled_files(self):

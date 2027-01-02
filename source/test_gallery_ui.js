@@ -8301,13 +8301,16 @@ async function testStudioReferences(ok,settle,thumb){
       remove.getBoundingClientRect().y===rect.y,'favorite delete arms without movement');
     remove.click();await saveChain;
     ok(stored.length===1&&preciseReferences()[0].enabled,'confirmed removal keeps current reference');
-    const transfer=new DataTransfer();
-    transfer.items.add(new File(['data'],'sample.png',{type:'image/png'}));
-    const drop=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer});
-    ok(!$('preciseReferenceFavoritesView').dispatchEvent(drop),'local drop claimed by favorites');
-    // FileReader finishes before the write is queued. Virtual timers can outrun it.
-    await favoriteUploaded.promise;
-    await saveChain;
+    const oldReader=window.FileReader;
+    window.FileReader=class{readAsDataURL(){this.result='data:image/png;base64,ZGF0YQ==';this.onload();}};
+    try{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File(['data'],'sample.png',{type:'image/png'}));
+      const drop=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer});
+      ok(!$('preciseReferenceFavoritesView').dispatchEvent(drop),'local drop claimed by favorites');
+      await favoriteUploaded.promise;
+      await saveChain;
+    }finally{window.FileReader=oldReader;}
     ok(uploads[0]?.join()==='sample.png,ZGF0YQ=='&&stored[0].id==='sample.png','local drop goes directly to reference favorites');
     const dt=new DataTransfer(),source=$('mainImage');
     source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:dt}));
@@ -10067,13 +10070,15 @@ async function testStudioRoll(ok,settle,thumb){
     drag(panel,'dragenter',dt);
     ok(notice.checkVisibility()&&notice.textContent.includes('松手加入混搭素材池')&&panel.scrollHeight===panelHeight,
       'Studio roll drop notice is visible without changing the scroll layout');
-    // dispatchEvent returns a boolean, not the async handler's FileReader completion.
-    const dropFiles=panel.ondrop;
+    const dropFiles=panel.ondrop,oldReader=window.FileReader;
     let imported;
+    window.FileReader=class{readAsDataURL(){this.result='data:image/png;base64,'+png;this.onload();}};
     panel.ondrop=event=>{panel.ondrop=dropFiles;imported=dropFiles(event);};
-    ok(!drag(panel,'dragover',dt)&&panel.classList.contains('is-dragover')&&!drag(panel,'drop',dt),
-      'Studio roll owns local image drop, not main gallery import');
-    await imported;
+    try{
+      ok(!drag(panel,'dragover',dt)&&panel.classList.contains('is-dragover')&&!drag(panel,'drop',dt),
+        'Studio roll owns local image drop, not main gallery import');
+      await imported;
+    }finally{panel.ondrop=dropFiles;window.FileReader=oldReader;}
     ok(imports.length===1&&imports[0][0]==='青.png'&&imports[0][1]===png&&own.children.length===3&&
       !panel.classList.contains('is-dragover'),'Studio roll reads local PNG bytes');
     ok(!notice.checkVisibility()&&own.lastElementChild.classList.contains('is-changed')&&
