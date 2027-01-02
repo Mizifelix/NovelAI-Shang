@@ -32,7 +32,7 @@ class AndroidProject(unittest.TestCase):
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
         version = "2.0.172"
-        self.assertIn("APP_VERSION = '2.0.178'", read(MOBILE.parent / "source/app.py"))
+        self.assertIn("VERSION = '2.0.178'", read(MOBILE.parent / "source/app.py"))
         self.assertIn("t('brand') + ' · 2.0.172'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
             self.assertRegex(root, rf'id\("{re.escape(plugin)}"\) version "\d+\.\d+\.\d+" apply false')

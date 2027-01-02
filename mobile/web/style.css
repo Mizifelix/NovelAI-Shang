@@ -1297,9 +1297,11 @@ body:has(#walkthrough[open]) #sizes :is(b,span,small) {display:none}
   }
 }
 @media (max-height:640px) {
-  #tourTitle {font-size:17px}
-  #tourTip {font-size:13px; margin:4px 0 10px}
-  body:has(#walkthrough[open]) #modelHint {display:none}
+  #tourCard {padding:2px 12px 10px}
+  #tourTitle {font-size:16px}
+  #tourTip {font-size:12.5px; line-height:1.4; margin:3px 0 8px}
+  body:has(#walkthrough[open]) #modelHint,
+  body:has(#walkthrough[open]) #model small {display:none}
   body:has(#walkthrough[open]) #cover :is(h2,small) {display:none}
   body:has(#walkthrough[open]) #instruction {height:108px; min-height:0}
 }

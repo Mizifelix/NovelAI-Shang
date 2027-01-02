@@ -51,8 +51,8 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-APP_VERSION = '2.0.178'
-VERSION = APP_VERSION
+VERSION = '2.0.178'
+APP_VERSION = VERSION
 PURE_LOCAL_WORKBENCH = True
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')

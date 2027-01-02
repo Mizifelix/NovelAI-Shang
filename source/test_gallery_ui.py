@@ -1420,7 +1420,7 @@ class GalleryUITests(unittest.TestCase):
                 self.assertEqual((data['width'], data['height'], data['errors'], data['overflow']), (width, 746, [], 0))
                 # Keep the studio session independent of the dock's Web Storage and profile lock.
                 stage_cmd=[('--user-data-dir='+str(root/f'stage-{theme}-{width}')) if arg.startswith('--user-data-dir=')
-                           else arg for arg in cmd]
+                           else '--virtual-time-budget=35000' if arg.startswith('--virtual-time-budget=') else arg for arg in cmd]
                 self.check_stage2_dom(themed,gallery_checks,page,stage_cmd,theme,width)
                 self.check_reference_dom(themed,page,cmd,theme,width)
                 for height in (720, 900):
