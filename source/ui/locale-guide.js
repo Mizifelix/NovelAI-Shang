@@ -299,8 +299,8 @@ DeskI18n.add({
   "**本地库**　☆ 标星 → ⭐ 仅看收藏 · 🎲 随机混搭": ["**Library**　☆ Star → ⭐ Favorites only · 🎲 Random mix","**ライブラリ**　☆ を付ける → ⭐ お気に入りのみ・🎲 ランダムミックス"],
   "🤖 AI 写词全家桶 · 三种模式": ["🤖 AI prompts · Three modes","🤖 AI プロンプト・3 つのモード"],
   "切换模型 · Alt+M": ["Switch model · Alt+M","モデル切り替え・Alt+M"],
-  "**内置**　Shang 内置 DeepSeek · 按用量计费": ["**Built-in**　Shang DeepSeek · Pay per use","**内蔵**　Shang の DeepSeek・従量課金"],
-  "**自有 API**　在「连接」粘贴 Key · Gemini 等 21 个平台": ["**Your API**　Paste a key under Connections · 21 providers including Gemini","**自分の API**　「接続」にキーを貼り付け・Gemini など 21 サービス"],
+  "**自有 API**　在「连接」粘贴 Key · 支持 DeepSeek / OpenAI / Gemini / Claude 等 21 个平台": ["**Your API**　Paste a key under Connections · 21 providers including DeepSeek, OpenAI, Gemini & Claude","**自分の API**　「接続」にキーを貼り付け・DeepSeek / OpenAI / Gemini / Claude など 21 サービス対応"],
+  "**本机 CLI**　可直连已登录的本机 Codex / Antigravity CLI": ["**Local CLI**　Connect directly to signed-in local Codex / Antigravity CLI","**ローカル CLI**　サインイン済みのローカル Codex / Antigravity CLI に直接接続"],
   "**提示词**　中文描述 → 自动排冲突，回填英文词": ["**Prompt**　Describe the scene; AI resolves conflicts and fills English tags","**プロンプト**　描写から矛盾を整理し、英語タグを入力"],
   "**专注执行**　只改指定内容，不自由发挥": ["**Strict**　Change only what you specify","**指示厳守**　指定した箇所のみを変更"],
   "**自由释放**　减少固定规则，照常回填": ["**Free Release**　Fewer preset rules, same writeback","**フリー解放**　固定ルールを減らし、通常どおり反映"],
@@ -403,5 +403,6 @@ DeskI18n.add({
   "留空或按 ↻ 每次抽新图。想保留某张图的构图，填回它的 Seed，只改一处词看看。": ["Leave blank or press ↻ for a new image. Reuse a seed and change one tag to refine the composition.","空欄か ↻ でランダムに。構図を保ちたい場合は元のシードを入力し、タグを一つだけ変えてみましょう。"],
   "看报价再生成": ["Check the quote before generating","見積もりを確認してから生成"],
   "采样器和噪声计划先用默认值，选 1 张，核对预计点数 / Anlas 和余额。确认后手动点「生成图片」，定位不会出图。": ["Keep the default sampler and schedule. Select one image, check credits / Anlas and balance, then click Generate. Locating a control never generates an image.","サンプラーとノイズ設定は既定のまま。1 枚を選び、ポイント / Anlas と残高を確認してから「画像生成」を押します。場所の確認だけでは生成されません。"],
-  "选择 Shang 云端、自定义服务或官方账号。官方账号使用 Persistent API Token，不是 AI 助手密钥。": ["Choose Shang Cloud, a custom endpoint or an official account. The official account needs a Persistent API Token, not an AI assistant key.","Shang クラウド、カスタム接続、公式アカウントから選びます。公式アカウントには AI 用キーではなく Persistent API Token を使用します。"]
+  "选择 Shang 云端、自定义服务或官方账号。官方账号使用 Persistent API Token，不是 AI 助手密钥。": ["Choose Shang Cloud, a custom endpoint or an official account. The official account needs a Persistent API Token, not an AI assistant key.","Shang クラウド、カスタム接続、公式アカウントから選びます。公式アカウントには AI 用キーではなく Persistent API Token を使用します。"],
+  "选择官方 NovelAI 账号或自定义第三方服务。官方账号使用 Persistent API Token，不是 AI 助手密钥。": ["Choose an official NovelAI account or a custom endpoint. The official account needs a Persistent API Token, not an AI assistant key.","公式 NovelAI アカウントまたはカスタム接続から選びます。公式アカウントには AI 用キーではなく Persistent API Token を使用します。"]
 });

@@ -13,16 +13,17 @@ function shellSupports(version, minimum) {
 }
 
 const waiting = new Map()
-let serial = 0
 
 globalThis.__shangOtaCallback = (id, json) => waiting.get(id)?.(json)
 
 async function applyNative(baseUrl, publicKey, signal) {
-  const id = String(++serial)
-  let abort
+  // A late callback from before a WebView reload must not match the new page.
+  const id = crypto.getRandomValues(new Uint32Array(3)).join('-')
+  let abort, timer
   try {
     const reply = await new Promise((resolve,reject) => {
       waiting.set(id,resolve)
+      timer = setTimeout(() => reject(new Error('OTA callback timeout')),150000)
       abort = () => reject(signal.reason)
       signal?.addEventListener('abort',abort,{once:true})
       ShangAndroid.applyMobileOta(id,JSON.stringify({baseUrl,publicKey}))
@@ -30,6 +31,7 @@ async function applyNative(baseUrl, publicKey, signal) {
     return JSON.parse(reply)
   } finally {
     signal?.removeEventListener('abort',abort)
+    clearTimeout(timer)
     waiting.delete(id)
   }
 }

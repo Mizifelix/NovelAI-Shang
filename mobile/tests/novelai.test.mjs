@@ -651,7 +651,7 @@ async function checkV5UI(archive) {
       const reply = body => queueMicrotask(() => window.__shangHttpCallback(id, JSON.stringify({ status:200, body })))
       if (/^https:\/\/nai\.shangworlds\.com\/v1\/(products|pricing)$/.test(url)) {
         check(method === 'GET' && !body && !new Headers(headers).has('Authorization'), 'Public relay catalog')
-        return catalog.add(id) // Switching to NovelAI should cancel both in-flight requests.
+        return catalog.add(id)
       }
       if (url === 'https://image.novelai.net/user/subscription') return reply(JSON.stringify({
         tier:3, active:true, usage, trainingStepsLeft:{ fixedTrainingStepsLeft:120, purchasedTrainingSteps:3 }
@@ -665,7 +665,7 @@ async function checkV5UI(archive) {
     get('caption').textContent === '832 × 1216 · V5 Full' && price().includes('刷新余额后估算') &&
     !price().includes('30'), 'V5 default and unknown account')
   get('settings').click()
-  check(catalog.size === 2, 'Public catalog started')
+  check(!catalog.size && !get('relayShop'), 'Opening settings never starts product or price requests')
   change('token','offline')
   for (const [quota,expected] of [[undefined,'30 点 · V5 额度未返回按上限预估'], [true,'30 点 · V5 额度已耗尽'], [false,'0 点 · V5 额度内']]) {
     usage = quota === undefined ? undefined : { isNegative:quota }

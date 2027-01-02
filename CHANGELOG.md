@@ -1,3 +1,75 @@
+# 2.0.178-public.1
+
+## 简体中文
+
+- **纯本地开源工作台**：Windows 桌面端与 Android 独立版全面下架内置云端中转、云端登录、托管 AI 写词与充值入口，默认仅保留「官方 NovelAI 账号」「自定义服务（兼容 `/nai`）」与自有 AI API / 本机 CLI，旧配置自动回退为本地模式。
+- **Android 首页交互升级（OTA `#14`）**：首页输入框新增 `正面词 / 负面词 / AI 写词` 快捷切换；新增首页快捷参数条（模型、尺寸与横竖互换、步数 `23/28/35/50`、CFG `4.5/5/6/7` 一键同步）；空画布入口改为「官方 Token」「自定义服务」「+ 导入参考/底图」。
+- **桌面端体验修复**：支持热更新自动应用并重启、修复标签关闭按钮、优化 1080px 英文漫画工作台顶栏排版并更新三语说明与发布文档。
+
+## 日本語
+
+- **完全ローカル・オープンソース版へ刷新**：Windows 版・Android 版から内蔵クラウド中継・クラウドログイン・ホスト AI・課金導線を廃止し、「公式 NovelAI アカウント」「カスタム接続」「独自 AI API / ローカル CLI」のみを使用する構成へ統一しました。
+- **Android ホーム画面アップグレード（OTA `#14`）**：ホーム入力欄に「ネガティブ」タブを追加し、モデル・サイズ・ステップ数（`23/28/35/50`）・CFG（`4.5/5/6/7`）のクイックパラメーターバーを搭載しました。
+- **デスクトップ版の修正**：UI 更新の自動再起動適用、タブ閉じ不具合の修正、1080px 英語表示時のマンガ制作ヘッダー幅調整、および三言語ドキュメントの更新を行いました。
+
+## English
+
+- **Pure local open-source workbench:** Removed built-in cloud relay, cloud sign-in, hosted AI, and billing portals from both Windows and Android apps. Defaults to Official NovelAI, Custom Endpoint, and BYO AI API / local CLI with automatic fallback for legacy configs.
+- **Android Home upgrade (OTA `#14`):** Added a `Negative` prompt tab directly on the home canvas composer plus a 1-tap Home Quick-Params Bar (model, size & swap, steps `23/28/35/50`, CFG `4.5/5/6/7`) synced bidirectionally with the Parameters tab.
+- **Desktop polish:** Added automatic restart on UI update, fixed tab close actions, resolved a 1080px English Manga Studio header overflow, and refreshed trilingual docs and release notes.
+
+# Android 2.0.171 · test 3 / 测试三 / テスト 3
+
+## Android 2.0.172 · #12
+- 首次使用提示选择手机文件夹：新目录自动保存，旧目录校验后恢复图库、画师串、提示词预设与参考收藏；不覆盖非空工作台。旧版请覆盖安装新版 APK，不要卸载。目录权限和重装须在真机另验。
+- Choose a local folder on first launch to back up or restore your gallery, styles, prompts and favorite references. Upgrade the APK in place. Do not uninstall.
+- 初回起動時に端末の保存先を選択。既存のフォルダから作品・画風・プロンプト・お気に入りの参照画像を復元します。アンインストールせず上書きしてください。
+
+
+- 参考图收藏随本机图库同步，重装后选回原目录或 Shang-Gallery 即可还原。无需导出文件；恢复不会自动挂载参考图。
+- Favorite references are protected locally with the gallery. Select the same folder after reinstalling. Restored references stay detached.
+- お気に入りの参照画像も端末に自動保存します。再インストール後は元のフォルダから復元でき、参照画像は自動適用されません。
+
+# Android 2.0.171 · test 2 / 测试二 / テスト 2
+
+- 创作资产保护新增本地画师串、封面、归类、星标和提示词预设；可核对数量。参考收藏另导出，不能靠旧版恢复新数据。
+- Local protection adds saved styles, covers, categories, favorites and prompt presets, with counts. Export reference favorites separately.
+- 端末保存に画風・カバー・分類・お気に入り・プロンプトと件数表示を追加。参照画像は別途書き出してください。
+
+# Android 2.0.171 · #12 candidate / 测试包 / テスト版
+
+- 本地测试：账号页「推荐站点」，登录名或注册邮箱，错误可重试。快捷登录需官网配套版本。图库可选本机目录，重装后从同一目录恢复。请先覆盖安装并备份作品。
+- Local test: Recommended site, username or registered email, visible retry states and optional local gallery recovery. Quick sign-in needs the matching site. Install over the existing app.
+- ローカルテスト：おすすめサイト、ユーザー名または登録メール、ログイン再試行、端末フォルダからの復元。自動ログインには対応サイトが必要です。上書きインストールしてください。
+
+# Android UI 2.0.170 · OTA #11
+
+- 账号卡只显示当前点数；官网付费在浏览器中完成。自建连接移至高级设置。
+- Show only current points and website checkout. Custom connections are under advanced settings.
+- 現在のポイントだけを表示し、支払いは公式サイトで。独自接続は詳細設定に移動。
+
+- 简体中文：账号与连接、AI 写词模型分开设置。本站计费与购买移至官网额度中心，需在浏览器登录；应用不再显示商品或发起订单。回到应用后刷新本站余额。Android 安装包仍为 2.0.169。
+- English: Separate account connections and prompt models. Open billing in the web portal and sign in there. No in-app product catalog or ordering. Return to refresh your balance. The Android package stays at 2.0.169.
+- 日本語：アカウント接続と AI プロンプトの設定を分離。料金と購入は公式サイトにログインして確認できます。アプリ内で注文せず、復帰時に残高を更新します。APK は 2.0.169 のままです。
+
+# Android 2.0.169 · OTA #10
+
+- 简体中文：官网更新使用与本站连接一致的网络设置，第三方地址仍隔离。修复更新文件损坏却误报最新、覆盖安装后旧界面抢先加载和更新提示消失。旧版若连清单都无法获取，请用同签名新版 APK 覆盖安装，不要卸载。
+- English: Official updates follow the app's network settings. Third-party hosts remain isolated. Repair corrupt updates, prefer the new APK over older built-in generations, and restore pending prompts after a lost callback. If the old updater cannot connect, install the matching signed APK in place.
+- 日本語：公式更新の接続設定をアプリと統一し、外部サイトは引き続き分離します。更新ファイルの破損、上書き後に古い画面が開く問題、更新通知の消失を修正。旧版で接続できない場合は同じ署名の新版 APK を上書きしてください。
+
+# Android UI 2.0.168 · OTA #9
+
+- 简体中文：修复大图编辑取整超限，局部重绘的底图和蒙版共用同一尺寸。V5 局部重绘与精准参考冲突时，仅本次不带参考并在报价中注明。空蒙版可切换图生图，不自动提交。
+- English: Keep edit inputs and masks on the same grid within 1 MP. A single quote identifies the one-time omission of incompatible V5 references. An empty mask can switch modes without sending a request.
+- 日本語：編集画像とマスクのサイズを揃え、1MP以内に調整。V5 部分修正では今回のみ精密参照を外し、見積もりに表示します。空のマスクから送信せず画像変換に切替可能です。
+
+# Android UI 2.0.167 · OTA #8
+
+- 简体中文：局部重绘采用双色斜纹，放大仍可看到涂抹；三种连接方式均自动检查更新，更新就绪后可直接点首页顶部应用。APK 壳未变。
+- English: Inpainting uses a two-tone mask that stays visible when zoomed. All three modes check for updates automatically. Tap the persistent header to apply a verified update. No APK change.
+- 日本語：拡大しても見える2色のマスクを採用。全接続方式で更新を自動確認し、検証後は画面上部をタップして適用できます。APK の変更はありません。
+
 # 2.0.163-public.1
 
 ## 简体中文

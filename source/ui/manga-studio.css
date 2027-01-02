@@ -775,9 +775,10 @@ body.workspace26 #liveMangaBoard #mangaStudioDialog{
     &>header{grid-area:1/1/2/-1}
     & .manga-inspector{grid-area:2/1;padding:10px}
     & #mangaPageRail{grid-area:2/3}
-    & .manga-actions{grid-area:3/1/4/-1;margin:4px 8px}
+    & .manga-actions{grid-area:3/1/4/-1;margin:4px 8px;flex-wrap:wrap;justify-content:center}
     &>header,& .manga-actions{gap:4px;padding-inline:6px}
-    & :is(header,.manga-actions) button{padding-inline:6px}
+    & :is(header,.manga-actions) button{padding-inline:4px}
+    & .manga-book-bar{min-width:0;gap:3px}
     & #mangaEmpty{display:none}
   }
 }

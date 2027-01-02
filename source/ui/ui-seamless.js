@@ -256,7 +256,7 @@ function syncPreviewTitleBadge(){
   badge.hidden=!selected;
   badge.disabled=!!selected?.missing;
   badge.firstElementChild.textContent=selected?.title||'';
-  badge.title=badge.textContent+' · 点此改名（F2）';
+  badge.title=badge.textContent+' · 点此快捷改名（F2）';
 }
 
 function syncImageTitleState(){
@@ -357,9 +357,106 @@ function bindStudioIcons(){
   }
 }
 
+function bindQuickReturnFlow(){
+  const mangaClose=$('mangaClose');
+  if(mangaClose){
+    mangaClose.textContent='← 返回工作台';
+    mangaClose.title='返回编辑工作台 · Esc';
+  }
+  const inpaintBar=$('stageInpaintBar');
+  if(inpaintBar&&!inpaintBar.querySelector('.stage-inpaint-return')){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='quick-return-pill stage-inpaint-return';
+    btn.textContent='← 退出直涂';
+    btn.title='退出局部重绘并返回看图 · Esc';
+    btn.onclick=()=>{
+      if(typeof setImageEditMode==='function')setImageEditMode('generate');
+      if(typeof setImageEditOpen==='function')setImageEditOpen(false);
+    };
+    (inpaintBar.lastElementChild||inpaintBar).append(btn);
+  }
+  const coordsLayer=$('stageCoordsLayer');
+  if(coordsLayer&&!coordsLayer.querySelector('.stage-coords-return')){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='quick-return-pill stage-coords-return';
+    btn.textContent='← 完成站位';
+    btn.title='完成站位调整并返回看图 · Esc';
+    btn.onpointerdown=e=>e.stopPropagation();
+    btn.onclick=e=>{
+      e.stopPropagation();
+      if(typeof closeStageCoords==='function')closeStageCoords();
+      if(typeof setCoordsOpen==='function')setCoordsOpen(false);
+    };
+    coordsLayer.append(btn);
+  }
+  const stageMangaActions=document.querySelector('#stageMangaBar .stage-manga-actions');
+  if(stageMangaActions&&!stageMangaActions.querySelector('.stage-manga-return')){
+    const btn=document.createElement('button');
+    btn.type='button';
+    btn.className='quick-return-pill stage-manga-return';
+    btn.textContent='← 返回看图';
+    btn.title='退出气泡编辑并返回看图 · Esc';
+    btn.onclick=()=>{
+      if(typeof closeLiveMangaBoard==='function'&&!$('liveMangaBoard').hidden)closeLiveMangaBoard();
+      else if(typeof stageManga==='object'&&stageManga?.close)stageManga.close();
+    };
+    stageMangaActions.append(btn);
+  }
+  const overlayTooltips={
+    inpaint:'局部直涂（在主图直接涂抹，点「← 退出直涂」或按 Esc 返回）',
+    manga:'本图加气泡（进入后点左上「← 返回工作台」或按 Esc 返回）',
+    coords:'人物站位（拖动人物圆点，点「← 完成站位」或按 Esc 返回）'
+  };
+  for(const [action,tip] of Object.entries(overlayTooltips)){
+    const el=$('stageOverlayBar')?.querySelector(`[data-stage-action="${action}"]`);
+    if(el)el.title=tip;
+  }
+  document.addEventListener('keydown',event=>{
+    if(event.key!=='Escape'||event.defaultPrevented||event.repeat||event.isComposing||event.keyCode===229)return;
+    if(document.querySelector('dialog[open]:not(#mangaStudioDialog),:popover-open'))return;
+    const active=document.activeElement,tag=active?.tagName;
+    if(active?.id==='artistSearch'&&$('artistPanel')&&!$('artistPanel').hidden){
+      event.preventDefault();
+      if(active.value){active.value='';active.dispatchEvent(new Event('input',{bubbles:true}));}
+      else if(typeof closeArtistPanel==='function')closeArtistPanel();
+      return;
+    }
+    if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||active?.isContentEditable)return;
+    if($('stageCoordsLayer')&&!$('stageCoordsLayer').hidden){
+      event.preventDefault();
+      if(typeof closeStageCoords==='function')closeStageCoords();
+      if(typeof setCoordsOpen==='function')setCoordsOpen(false);
+    }else if($('artistPreviewPanel')&&!$('artistPreviewPanel').hidden){
+      event.preventDefault();
+      if(typeof closeArtistPreview==='function')closeArtistPreview();
+    }else if($('artistPanel')&&!$('artistPanel').hidden){
+      event.preventDefault();
+      if(typeof closeArtistPanel==='function')closeArtistPanel();
+    }else if($('preciseReferencePanel')?.open){
+      event.preventDefault();
+      if(typeof setPreciseReferenceOpen==='function')setPreciseReferenceOpen(false);
+    }else if($('imageEditPanel')&&!$('imageEditPanel').hidden){
+      event.preventDefault();
+      if(typeof setImageEditOpen==='function')setImageEditOpen(false);
+    }else if($('stageInpaintLayer')&&!$('stageInpaintLayer').hidden){
+      event.preventDefault();
+      if(typeof setImageEditMode==='function')setImageEditMode('generate');
+    }else if($('liveMangaBoard')&&!$('liveMangaBoard').hidden&&!$('mangaClose')?.inert){
+      event.preventDefault();
+      if(typeof closeLiveMangaBoard==='function')closeLiveMangaBoard();
+    }else if($('lineageWorkspace')&&!$('lineageWorkspace').hidden){
+      event.preventDefault();
+      if(typeof showLineageEditor==='function')showLineageEditor();
+    }
+  });
+}
+
 function bindUISeamless(){
   bindStudioIcons();
   bindQuickCommands();
+  bindQuickReturnFlow();
   $('emptyCommands').onclick=openQuickCommands;
   const total=$('costTotal');
   new MutationObserver(()=>$('costPanel').classList.toggle('free',/^预计 0 点/.test(DeskI18n.original(total))))

@@ -126,9 +126,11 @@ test('Chrome: API guides, DeepSeek default, model memory, instant switching, del
     await run(async () => {
       check($('#apiShortcut').textContent.includes('API') && $('#settings').offsetWidth,'Header API and settings')
       click('#apiShortcut')
-      check($('#config').open && $('#credentials') && $('#providerForm'),'Two connection cards')
-      check($('#config').scrollTop > 0 && $('#providerForm').getBoundingClientRect().top >=
-        $('#config h2').getBoundingClientRect().bottom,'API shortcut opens the assistant form below the heading')
+      check($('#config').open && $('#modelsTab').offsetWidth && $('#providerForm').offsetWidth &&
+        !$('#channels').offsetWidth && !$('#relayAuth').offsetWidth && !$('#relayPricingShortcut').offsetWidth,
+        'API shortcut opens only the model page')
+      check($('#providerForm').getBoundingClientRect().top >= $('#config h2').getBoundingClientRect().bottom,
+        'API form below the heading')
       const visible = () => [...document.querySelectorAll('[data-provider]')].filter(b => b.offsetWidth)
       check(visible().map(b => b.dataset.provider).join() === 'deepseek,gemini,openai,claude,siliconflow,auto' &&
         !$('#allProviders').open && $('#connectedProviders').hidden,'Only six common presets')
@@ -148,7 +150,7 @@ test('Chrome: API guides, DeepSeek default, model memory, instant switching, del
       click('#aiQuickFold')
       check($('#connectGuide').offsetWidth && $('#providerRail').hidden,'Empty AI guide')
       click('#connectGuide')
-      check($('#config').open && !$('#preset').value && !$('#allProviders').open && !$('#apiAdvanced').open,
+      check($('#config').open && $('#providerForm').offsetWidth && !$('#channels').offsetWidth && !$('#preset').value && !$('#allProviders').open && !$('#apiAdvanced').open,
         'Start with no implicit destination')
       await connect('deepseek','deep-demo')
       click('#aiQuickFold')
@@ -201,7 +203,9 @@ test('Chrome: API guides, DeepSeek default, model memory, instant switching, del
     await run(() => {
       check(active('deepseek','deepseek-reasoner').thinking === 'off','Reload fallback account')
       click('#settings')
-      check(!$('#config').scrollTop,'Settings still opens on NovelAI')
+      check(!$('#config').scrollTop && $('#channels').offsetWidth && !$('#providerForm').offsetWidth,
+        'Settings defaults to account after direct model access')
+      click('#modelsTab')
       click('#forgetAI')
       click('#config [data-close]')
       check(!localStorage.provider && !$('#connectGuide').hidden && $('#providerRail').hidden,'Return to guide')
@@ -320,6 +324,7 @@ test('Chrome: five imported providers including relay:host survive boot and draw
       check($('[data-refresh="relay:relay.one.test"]'),'Imported relay has model chooser')
       click('#modelSwitcher [data-close]')
       click('#settings')
+      click('#modelsTab')
       click('#connectedProviders [data-value="relay:relay.one.test"]')
       check($('#preset').value === 'auto' && $('#modelName').value === 'demo-model','Edit existing relay without migration')
       check(sessionStorage.before === localStorage.providers && !calls.length,'No provider rewrite or network probe')

@@ -221,6 +221,7 @@ class OTAUpdater:
         version = manifest['bundle_version']
         available = manifest['sequence'] > self._sequence
         return {'available': available, 'sequence': manifest['sequence'], 'version': version,
+                'notes': str(manifest.get('notes') or '').strip()[:160],
                 'message': f'可更新至 {version}' if available else '暂无更新版本'}
 
     def _stage(self, directory, previous, manifest):

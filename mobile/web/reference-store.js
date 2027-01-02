@@ -1,4 +1,4 @@
-import { getImageBlob, listImages, thumbnail } from './gallery-store.js'
+import { getImageBlob, listImages, thumbnail, registerVaultReferences, fetchOriginal, vaultChanged, libraryWriteBarrier } from './gallery-store.js'
 import { MAX_REFERENCES, REFERENCE_POINTS, supportsReference } from './novelai-client.js'
 import { $, icon } from './icons.js'
 import { paintRange } from './gestures.js'
@@ -80,7 +80,11 @@ const fromGallery = ({ id, title, thumb }) => ({ id:'gallery:' + id, gallery:id,
 const initial = record => ({
   ...record, type:'character&style', strength:1, fidelity:1, enabled:true, slot:0, used:0, favorite:false
 })
-const original = id => transaction('blobs', 'readonly', tx => tx.objectStore('blobs').get(id))
+async function original(id) {
+  const image = await transaction('blobs','readonly',tx => tx.objectStore('blobs').get(id))
+  if (image instanceof Blob) return image
+  return fetchOriginal(image)
+}
 
 export function initReferences({ changed, notify, exportJSON, openImages, thirdParty }) {
   const root = $('references')
@@ -118,13 +122,24 @@ export function initReferences({ changed, notify, exportJSON, openImages, thirdP
   const count = () => enabled().length
   const recent = rows => rows.filter(row => row.used).sort((a,b) => b.used - a.used).slice(0,12)
   const report = error => notify(error.message)
-  const ready = transaction('refs', 'readonly', tx => tx.objectStore('refs').getAll()).then(rows => {
-    for (const row of rows) {
+  let favoriteOrder = 0
+  function loadRows(rows) {
+    for (const row of rows.sort((a,b) => (a.savedOrder || 0) - (b.savedOrder || 0))) {
+      favoriteOrder = Math.max(favoriteOrder,row.savedOrder || 0)
       catalog.set(row.id, row)
       sequence = Math.max(sequence, row.slot, row.used)
     }
     render()
     changed()
+  }
+  const ready = transaction('refs', 'readonly', tx => tx.objectStore('refs').getAll()).then(async rows => {
+    loadRows(rows)
+    registerVaultReferences(await database,restored => {
+      source = 'saved'
+      limit = pageSize
+      loadRows(restored)
+      root.querySelector('[data-ref-source=saved]').click()
+    })
   })
   // Serialize taps with file decoding: a second tap must see the first slot
   // reservation even when it takes a while to load the original.
@@ -142,8 +157,13 @@ export function initReferences({ changed, notify, exportJSON, openImages, thirdP
 
   // Write a new image, its metadata and any history evictions atomically.
   async function commit(rows, images = []) {
+    await libraryWriteBarrier()
+    const save = rows.some(row => row.favorite || catalog.get(row.id)?.favorite)
     const next = new Map(catalog)
-    for (const row of rows) next.set(row.id, row)
+    for (const row of rows) {
+      if (row.favorite && !catalog.get(row.id)?.favorite) row.savedOrder = ++favoriteOrder
+      next.set(row.id,row)
+    }
     const entries = [...next.values()]
     const retained = new Set(recent(entries))
     const drop = entries.filter(row => !row.slot && !row.favorite && !retained.has(row))
@@ -158,15 +178,18 @@ export function initReferences({ changed, notify, exportJSON, openImages, thirdP
     })
     for (const { id } of drop) next.delete(id)
     catalog = next
+    if (save) vaultChanged()
     render()
     changed()
   }
 
   function saveSetting(id, key, value) {
     edit(async () => {
+      await libraryWriteBarrier()
       const row = catalog.get(id)
       await transaction('refs', 'readwrite', tx => tx.objectStore('refs').put({ ...row, [key]:value }))
       row[key] = value
+      if (row.favorite) vaultChanged()
       const grid = $('refGrid').querySelector('[data-ref-id="' + id + '"] small')
       if (grid) grid.textContent = description(row)
     })
@@ -318,7 +341,8 @@ export function initReferences({ changed, notify, exportJSON, openImages, thirdP
     let rows
     if (source === 'gallery') rows = gallery
     else if (source === 'recent') rows = recent([...catalog.values()])
-    else rows = [...catalog.values()].filter(row => row.favorite).reverse()
+    else rows = [...catalog.values()].filter(row => row.favorite)
+      .sort((a,b) => (a.savedOrder || 0) - (b.savedOrder || 0)).reverse()
     const visible = rows.slice(0, limit)
     const keep = new Set([...mounted, ...visible].map(row => row.id))
     for (const [id,url] of urls) {

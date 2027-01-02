@@ -1,6 +1,22 @@
 // Store vector strokes, not 30 full-screen RGBA copies. Older strokes are baked once.
 export function installBrush(canvas) {
-  const ctx = canvas.getContext('2d', { desynchronized:true }) || canvas.getContext('2d')
+  // Use a composited layer: the translucent mask must stay above the photo in WebView.
+  const ctx = canvas.getContext('2d')
+  // Both bands are opaque. Only the overlay has CSS opacity; infill uses alpha, not RGB.
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 24
+  const ink = tile.getContext('2d')
+  ink.fillStyle = '#13EADC'
+  ink.fillRect(0,0,24,24)
+  ink.strokeStyle = '#192E63'
+  ink.lineWidth = 6
+  ink.beginPath()
+  for (const x of [-24,0,24]) {
+    ink.moveTo(x,24)
+    ink.lineTo(x+24,0)
+  }
+  ink.stroke()
+  const stripes = ctx.createPattern(tile,'repeat')
   const base = document.createElement('canvas')
   const under = base.getContext('2d')
   const brush = document.querySelector('#brush')
@@ -24,10 +40,15 @@ export function installBrush(canvas) {
     context.globalCompositeOperation = erase ? 'destination-out' : 'source-over'
     context.lineWidth = width
     context.lineCap = context.lineJoin = 'round'
-    context.strokeStyle = '#D7A764'
+    context.strokeStyle = stripes
     context.beginPath()
+    if (points.length === 1) {
+      context.fillStyle = stripes
+      context.arc(...points[0], width/2, 0, 2*Math.PI)
+      return context.fill()
+    }
     context.moveTo(...points[from])
-    for (let i = from; i < points.length; i++) context.lineTo(...points[i])
+    for (let i = from+1; i < points.length; i++) context.lineTo(...points[i])
     context.stroke()
   }
   function historyButtons() {
@@ -86,7 +107,7 @@ export function installBrush(canvas) {
     } else drawing.points.push(point(e))
     if (!frame) frame = requestAnimationFrame(drawFrame)
   }
-  canvas.onlostpointercapture = e => {
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = e => {
     if (!drawing || !e.isPrimary) return
     if (frame) {
       cancelAnimationFrame(frame)
@@ -102,6 +123,7 @@ export function installBrush(canvas) {
     canvas.width = base.width = Math.max(1, Math.round(width * scale))
     canvas.height = base.height = Math.max(1, Math.round(height * scale))
     past.length = future.length = 0
+    mode(false)
     refresh()
   }
 }

@@ -94,6 +94,18 @@ class MainActivity : AppCompatActivity() {
         finishSelection(uris, fromPhotoPicker = false)
     }
 
+    private val galleryTreePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        bridge.finishVaultChoice(if (result.resultCode == RESULT_OK) result.data?.data else null)
+    }
+
+    private fun chooseGalleryTree() {
+        galleryTreePicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        })
+    }
+
     private fun finishSelection(uris: List<Uri>, fromPhotoPicker: Boolean) {
         val callback = selection ?: return
         selection = null
@@ -238,7 +250,7 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
-        bridge = ShangBridge(this, webView, root, ota, ::showCodex, ::syncCodex) { filename -> exportPicker.launch(filename) }
+        bridge = ShangBridge(this, webView, root, ota, ::showCodex, ::syncCodex, ::chooseGalleryTree) { filename -> exportPicker.launch(filename) }
         webView.addJavascriptInterface(bridge, "ShangAndroid")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

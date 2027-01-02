@@ -2,7 +2,7 @@ import { $, icon, syncCards } from './icons.js'
 import { haptic, paintRange } from './gestures.js'
 import { t as ui } from './i18n.js'
 import { asDataUrl } from './http.js'
-import { getImageBlob, listImages } from './gallery-store.js'
+import { getImageBlob, listImages, registerVaultLibrary, libraryWriteBarrier, libraryChanged } from './gallery-store.js'
 import { ARTIST_SITES, SITE_URL, parseArtistText, resolveQuicktag, quicktagThumbnail, sourceKey, webSourceKey } from './quicktag-client.js'
 
 const words = {
@@ -161,11 +161,15 @@ function openArtists() {
   })
 }
 
-function transact(db,mode,action) {
+async function transact(db,mode,action) {
+  if (mode === 'readwrite') await libraryWriteBarrier()
   return new Promise((resolve,reject) => {
     const tx = db.transaction('artists',mode)
     const req = action(tx.objectStore('artists'))
-    tx.oncomplete = () => resolve(req.result)
+    tx.oncomplete = () => {
+      if (mode === 'readwrite') libraryChanged('artists',db)
+      resolve(req.result)
+    }
     tx.onabort = () => reject(tx.error)
   })
 }
@@ -368,6 +372,11 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     db = database
     items = await transact(db,'readonly',store => store.getAll())
     items.reverse()
+    registerVaultLibrary('artists',db,restored => {
+      items = restored
+      $('artistSearch').value = ''
+      selectFilter('all')
+    })
     const site = localStorage.getItem('cloudArtistSite')
     if (site !== null) cloud = await cloudRecords(site)
     selectFilter(!items.length && cloud.length ? 'cloud' : 'all')

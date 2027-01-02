@@ -471,13 +471,13 @@
       <div class="viewer-identity">
         <h2>图片</h2>
         <button type="button" id="previewFolderBtn" class="quiet" hidden><span></span></button>
-        <button type="button" id="previewTitleBadge" class="text-btn" aria-controls="viewerNamingDrawer" hidden><span></span></button>
+        <button type="button" id="previewTitleBadge" class="text-btn inline-title-pill" aria-controls="viewerNamingDrawer" hidden><span></span></button>
         <button type="button" id="viewerNamingToggle" class="quiet" aria-expanded="false" aria-controls="viewerNamingDrawer" title="命名/整理 · F2 改名">命名/整理</button>
       </div>
       <div class="inline-actions"><button id="favoriteBtn" class="icon-btn" title="收藏" disabled>☆</button><button id="moveImageBtn" class="quiet" disabled>移动</button><label class="seamless-delete-toggle" title="开启后删图不再二次确认，直接删除"><input id="seamlessDirectDelete" type="checkbox">直删</label><button id="deleteImageBtn" class="quiet danger" title="永久删除当前图片 · Delete" disabled>永久删除</button></div>
     </div>
     <div id="viewerNamingDrawer" role="region" aria-labelledby="viewerNamingToggle" hidden>
-      <div class="image-filebar"><input id="imageTitle" aria-label="图片名称" aria-description="回车或移开焦点保存，Esc 撤销" placeholder="图片名称 · 回车保存" maxlength="124" autocomplete="off" disabled><button id="renameImageBtn" class="quiet" title="保存图片名称 · Enter" disabled>改名</button></div>
+      <div class="image-filebar"><input id="imageTitle" aria-label="图片名称" aria-description="回车或移开焦点自动保存，Esc 撤销" placeholder="图片名称 · 回车保存" maxlength="124" autocomplete="off" disabled><button id="renameImageBtn" class="quiet" title="保存图片名称 · Enter" disabled>改名</button></div>
     </div>
     </div>
     <div id="seamlessDeleteBar" class="seamless-delete-bar" role="region" aria-label="删除确认" hidden><div id="seamlessDeleteSummary" class="seamless-delete-summary"></div><div id="seamlessDeletePreviews" class="seamless-delete-previews"></div><div class="seamless-delete-actions"><button id="seamlessDeleteConfirm" type="button" class="primary danger-solid">确认永久删除</button><button id="seamlessDeleteCancel" type="button" class="quiet">取消</button></div></div>
@@ -812,7 +812,7 @@
       <div id="relayChannels" class="segmented" role="group" aria-label="生图通道" hidden>
         <button data-channel="official" aria-controls="relayOfficial" aria-pressed="true">官方账号</button>
         <button data-channel="third_party" aria-controls="relayThird" aria-pressed="false">自定义服务</button>
-        <button data-channel="shang_relay" aria-controls="relayShang" aria-pressed="false">Shang 云端</button>
+        <button data-channel="shang_relay" aria-controls="relayShang" aria-pressed="false" hidden>Shang 云端</button>
       </div>
       <section id="relayOfficial" class="relay-stack">
         <p id="accountStartHint">这是生图账号。打开账号页获取 NovelAI 的长期令牌，粘贴到下方再保存。不要填登录密码或 AI 助手的密钥。</p>
@@ -894,6 +894,7 @@
             <div id="relayRedeemRow" class="relay-row" hidden><input id="relayCDK" aria-label="CDK 兑换码" placeholder="输入 CDK 兑换码" autocomplete="off" spellcheck="false"><button data-relay="redeem" class="accent-btn">兑换积分</button></div>
             <div class="relay-row">
               <strong id="relayCatalogStatus" role="status">充值套餐</strong>
+              <button class="accent-btn" data-relay="open_pricing" data-anchor="quota-center">前往官网额度中心 ↗</button>
               <button class="text-btn" data-relay="open_pricing">计费说明 ↗</button>
               <button class="text-btn" data-relay="products">刷新套餐</button>
             </div>
@@ -903,14 +904,17 @@
             <select id="relayProductSelect" aria-label="已选充值套餐"></select>
             <button data-relay="order" data-channel-type="afdian" disabled>爱发电支付 ↗</button>
             <div class="relay-pair">
+              <button class="accent-btn" data-relay="order" data-channel-type="epay" data-pay-type="wxpay" hidden>微信支付 ↗</button>
+              <button class="accent-btn" data-relay="order" data-channel-type="epay" data-pay-type="alipay" hidden>支付宝 ↗</button>
               <button data-relay="order" data-channel-type="manual">人工收款码</button>
               <button data-relay="order" data-channel-type="epay">易支付 ↗</button>
             </div>
             <div id="relayOrder" class="relay-card relay-stack" hidden>
               <strong id="relayWaiting" role="status" hidden>等待到账</strong>
               <strong id="relayOrderInfo"></strong>
-              <button class="accent-btn" hidden data-relay="check_order">🔄 检测支付到账</button>
+              <button class="accent-btn" hidden data-relay="check_order">🔄 我已付款 · 立即核验到账</button>
               <button id="relayPay" data-relay="open_payment" hidden>打开支付页 ↗</button>
+              <button class="text-btn" hidden data-relay="cancel_order">取消此未付订单</button>
               <button class="text-btn" data-relay="orders">刷新订单</button>
               <div id="relayProof" class="relay-stack" hidden>
                 <img id="relayQR" alt="人工收款码" hidden>
@@ -941,9 +945,10 @@
             <div class="relay-row"><input id="relayOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位邮箱验证码" aria-label="邮箱验证码"><button data-relay="otp">发送验证码</button></div>
           </div>
           <div class="relay-pair">
-            <label>用户名<input id="relayUser" maxlength="80" autocomplete="off" spellcheck="false"></label>
+            <label><span data-auth="user-label">用户名或注册邮箱</span><input id="relayUser" placeholder="用户名或注册邮箱" maxlength="80" autocomplete="off" spellcheck="false"></label>
             <label>密码<input id="relayPassword" type="password" autocomplete="off"></label>
           </div>
+          <small data-auth="login-hint">可使用用户名或已验证的注册邮箱登录。</small>
           <button id="relayAuthenticate" class="primary" data-relay="login">登录并连接</button>
         </div>
         <div id="relaySecret" class="relay-card" hidden>
@@ -952,10 +957,10 @@
         </div>
       </section>
       <div id="relayCloud" hidden>
-        <button class="quiet" data-relay="sync" title="增量同步到画师串库的「云端推荐」分区">☁️ 云端画师串同步</button>
+        <button class="quiet" data-relay="sync" title="增量同步到画师串库的「云端推荐」分区" hidden>☁️ 云端画师串同步</button>
         <button class="quiet" data-shang hidden title="尚画风图鉴 · 浏览画风与投稿赚积分" data-relay="open_gallery">🎨 画风图鉴 · 投稿赚积分 ↗</button>
         <button class="text-btn" data-shang hidden data-relay="open_pricing">计费说明 ↗</button>
-        <button class="quiet" data-relay="check_update">🔄 云端热更新</button>
+        <button class="quiet" data-relay="check_update">🔄 检查界面更新</button>
         <button class="accent-btn" data-relay="apply_update" hidden>应用更新</button>
         <button class="text-btn" data-relay="rollback_to_builtin">回退内置版</button>
       </div>

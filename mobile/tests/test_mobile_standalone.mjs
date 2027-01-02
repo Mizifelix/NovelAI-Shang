@@ -289,6 +289,11 @@ function installMock(png,archive) {
     },0)
   }
   window.ShangAndroid = {
+    openPaymentUrl(url) {
+      check(arguments.length === 1 && url === 'https://nai.shangworlds.com/pricing#quota-center','Official web portal only')
+      calls.portal = url
+      return true
+    },
     setSystemBars(dark) { calls.dark = dark },
     haptic(kind) { calls.haptic = kind },
     saveToGallery:out('save'), shareImage:out('share'),
@@ -308,15 +313,9 @@ function installMock(png,archive) {
       const reply = result => queueMicrotask(() => window.__shangHttpCallback(id,JSON.stringify({
         status:200, body:typeof result === 'string' ? result : JSON.stringify(result)
       })))
-      if (url === 'https://nai.shangworlds.com/v1/products' || url === 'https://nai.shangworlds.com/v1/pricing') {
-        check(method === 'GET' && !body && Object.keys(headers).every(key => key === 'Accept'),'Public catalog only')
-        const path = new URL(url).pathname
-        calls.catalog.push(path)
-        if (path === '/v1/pricing') return reply({rates:[{name:'V4.5 Full',credits:10},{name:'V5 Full',credits:20}]})
-        return reply({channels:{afdian_enabled:true},items:[1,3,10,30,100].map(n => ({
-          sku:'tier-' + n,name:n === 1 ? 'Starter' : 'Studio ' + n,price_fen:n*100,credits:n*900,
-          bonus_credits:n*100,max_per_user:n === 1 ? 1 : 0
-        }))})
+      if (/\/v1\/(?:products|pricing|payments|orders|cdk)(?:[/?]|$)/.test(url)) {
+        calls.catalog.push(new URL(url).pathname)
+        throw new Error('Unexpected in-app commerce request')
       }
       if (url.endsWith('/subscription')) return reply({
         tier:3,active:true,usage:{isNegative:false},trainingStepsLeft:{fixedTrainingStepsLeft:120,purchasedTrainingSteps:3}
@@ -543,7 +542,7 @@ async function setup(lang,theme,first,mode) {
   check(calls.dark === (theme === 'dark') && document.documentElement.lang === lang,'Theme / language')
   const brand = { 'zh-CN':'NovelAI-Shang 工作台',en:'NovelAI-Shang Studio',ja:'NovelAI-Shang スタジオ' }[lang]
   check(document.title === brand && $('.brand span').textContent === 'SHANG','Studio name')
-  check($('.brand').title === brand + ' · 2.0.166','Android version')
+  check($('.brand').title === brand + ' · 2.0.172','Running mobile UI version')
   const pages = ['studio','write','params','palette','gallery']
   check([...$('nav').children].map(b => b.dataset.page).join() === pages.join() &&
     [...$('nav').children].every(b => Math.abs(b.offsetWidth-$('nav').clientWidth/5)<1 && b.innerText.trim()) &&
@@ -991,6 +990,14 @@ async function afterPaint(payload,mode) {
   check(!center(),'Undo mask')
   click('#redo')
   check(center() > 0,'Redo mask')
+  const row = canvas.getContext('2d').getImageData(canvas.width/2-12,canvas.height/2,24,1).data
+  const ink = row.filter((_,i) => i%4 === 1)
+  check(Math.max(...ink)-Math.min(...ink)>120,'High contrast mask bands')
+  click('#expand')
+  const overlay = $('#pictures .mask-preview')
+  check(overlay && !overlay.id && getComputedStyle(overlay).pointerEvents === 'none' &&
+    overlay.getContext('2d').getImageData(canvas.width/2,canvas.height/2,1,1).data[3] > 0,'Zoomed mask visible')
+  $('#lightbox').close()
   click('#run')
   await idle()
   check(calls.last.action === 'infill' && calls.last.parameters.mask && calls.last.parameters.strength === 1 &&
@@ -1583,6 +1590,7 @@ async function switchModels() {
   check(calls.listed && $('[data-model="studio-test-model"]'),'Explicit refresh')
   choose('openai','studio-test-model')
   click('#settings')
+  click('#modelsTab')
   check($('#modelName').value === 'studio-test-model' && $('#key').value === 'ai-offline','Shared connection settings')
   click('#config [data-close]')
   await connect('gemini','gemini-demo')
@@ -1647,7 +1655,7 @@ test('Chrome: Android confirms after render, checks once in the background and r
   })
 })
 
-test('Chrome: public relay top-ups fit all phone widths and languages without sharing credentials', async () => {
+test('Chrome: pure-local account and model tabs fit all phone widths and languages without sharing credentials', async () => {
   await withChrome(async ({evalJS,send,errors,url}) => {
     const call = fn => evalJS('(' + fn + ')()')
     await send('Page.addScriptToEvaluateOnNewDocument',{source:'(' + installMock + ')("")'})
@@ -1659,42 +1667,35 @@ test('Chrome: public relay top-ups fit all phone widths and languages without sh
         const {t} = await import('./i18n.js')
         calls.catalog.length = 0
         click('#settings')
-        await until(() => $('#relayOrderList .relay-product')?.offsetWidth,'Public tiers on settings open')
-        await fit('Public relay ' + innerWidth)
-        check(calls.catalog.sort().join() === '/v1/pricing,/v1/products','One public GET per endpoint')
-        check(!$('#relayUrl').offsetWidth && !$('#relayUrl').value && $('#relayHost').innerText === t('relayDefaultHost') &&
-          !$('#config').innerText.includes('nai.shangworlds.com') && $('#relayPool').hidden && !$('#relayPool').offsetWidth &&
-          $('#relayShop').open && $('#relayAccount').hidden && $('#relayRemember').checked,'Compact guest layout')
-        const cards = [...document.querySelectorAll('#relayOrderList > .relay-product')]
-        const [first,second,third] = cards.map(card => card.getBoundingClientRect())
-        check(cards.length === 5 && cards.every(card => card.offsetWidth && !card.disabled) &&
-          first.top === second.top && first.right < second.left && third.top > first.top &&
-          first.bottom <= innerHeight && first.top < $('#relayAuth').getBoundingClientRect().top,
-          'First row immediately visible above login, five clickable tiers in two columns')
-        cards[0].click()
-        check(document.activeElement === $('#relayUser'),'Focus login after choosing a tier')
-        const password = crypto.randomUUID()
-        input('#relayPassword',password)
+        await until(() => $('#token').offsetWidth,'Official token field on account page')
+        await fit('Pure local account ' + innerWidth)
+        check(!calls.catalog.length && !$('#relayShop,#relayOrderList,#relayPayment,#relayCdk,.relay-product'),'No storefront or catalog requests')
+        check($('#connectRelay').hidden && !$('#relayPanel').offsetWidth && !$('#relayPricingShortcut').offsetWidth &&
+          $('#channels [data-channel=shang_relay]').hidden && !$('#providerForm').offsetWidth,'Pure-local hides retired relay UI')
+        const secret = crypto.randomUUID()
+        input('#token',secret)
         for (const lang of ['zh-CN','en','ja']) {
           click('#language [lang="' + lang + '"]')
-          await fit('Relay ' + innerWidth + ' ' + lang)
-          check($('#relayHost').innerText === t('relayDefaultHost') && $('#relayUrl').placeholder === t('relayPlaceholder') &&
-            $('#channelChip').textContent === t('shang_relay'),'Localized cloud identity')
-          const notice = $('#relayPendingTopup').innerText
-          const starter = $('#relayOrderList .relay-product')
-          check($('#relayEdit').innerText === t('relayEdit') && $('#relayPendingTopup').offsetWidth &&
-            t('relaySelected').split('{n}').every(part => notice.includes(part)) && notice.includes('Starter') && notice.includes('¥1.00') &&
-            !/\{\w+\}/.test(notice) && starter.innerText.includes(t('relayPurchaseLimit').replace('{n}',1)) &&
-            starter.innerText.includes(t('relayBonus').replace('{n}',100)) && starter.querySelector('.relay-estimate').offsetWidth,
-            'Localized selection, limit, bonus and estimate')
-          for (const el of document.querySelectorAll('#relayPanel,#relayShop,#relayOrderList,.relay-product,#relayPendingTopup,#relayUtilities')) {
-            check(el.scrollWidth <= el.clientWidth,'Relay overflow: ' + lang + ' ' + (el.id || el.className))
+          await fit('Account ' + innerWidth + ' ' + lang)
+          check($('#channelChip').textContent === t('officialChip'),'Localized official channel identity')
+          click('#channels [data-channel=third_party]')
+          check($('#thirdCredentials').offsetWidth && !$('#relayPanel').offsetWidth,'Custom endpoint tab works')
+          await fit('Third-party ' + innerWidth + ' ' + lang)
+          click('#channels [data-channel=official]')
+          click('#modelsTab')
+          check($('#providerForm').offsetWidth && !$('#channels').offsetWidth && !$('#relayPricingShortcut').offsetWidth &&
+            !$('#key').value,'Only model credentials on the model page')
+          await fit('Model tab ' + innerWidth + ' ' + lang)
+          click('#accountTab')
+          check($('#token').offsetWidth && !$('#providerForm').offsetWidth,'Account tab after model page')
+          for (const el of document.querySelectorAll('#thirdCredentials,#accountTab,#modelsTab')) {
+            check(el.scrollWidth <= el.clientWidth,'Account overflow: ' + lang + ' ' + (el.id || el.className))
           }
         }
-        check(!JSON.stringify([localStorage,sessionStorage]).includes(password) &&
-          !document.body.innerText.includes(password) && calls.catalog.length === 2,'Three locales, no credential leak or extra requests')
+        check(!JSON.stringify([localStorage,sessionStorage]).includes(secret) &&
+          !document.body.innerText.includes(secret) && !calls.catalog.length,'Three locales, no credential leak or store requests')
+        input('#token','')
         click('#config [data-close]')
-        await until(() => !$('#relayPassword').value,'Discard credentials on close')
       })
       assert.deepEqual(errors,[])
     }
@@ -1880,6 +1881,7 @@ test('SHANG: touch gestures, style library, mixer, gallery and Precise Reference
       check(!$('#modelList [data-group=starred]') && !JSON.parse(localStorage.modelStars).length,'Unpin after reload')
       click('[data-group=recent] [data-model="gpt-5-mini"]')
       click('#settings')
+      click('#modelsTab')
       check($('#key').value === 'ai-offline','Restore isolated remembered provider')
       click('#forgetAI')
       check(JSON.parse(localStorage.provider).id === 'gemini' && !localStorage.providers.includes('ai-offline'),'Forget removes stored key and falls back')
@@ -3265,5 +3267,99 @@ test('Chrome: Android bridge, image processing, touch UI and IndexedDB', async t
     t.diagnostic('36 tab changes, 501 records, 40 tags: click-to-layout P95 ' + await call(tabLatency) + ' ms')
     assert.deepEqual(errors,[])
     t.diagnostic('501 records: 24 → 48 → 72 → 501 tiles, 0 original reads browsing, clean tab / URL reuse and 6-entry LRU')
+  })
+})
+
+test('Edit a generated large image: matching base and mask, repeat and resume, no silent full redraw', async () => {
+  function init(){
+    localStorage.nai='offline'
+    window.events=[]
+    window.confirms=[]
+    window.confirm=text=>{confirms.push(text);return true}
+    window.ShangAndroid={
+      setSystemBars(){},haptic(){},confirmOtaReady(){},cancelRequest(){},
+      httpRequest(id,raw){
+        const {url,body}=JSON.parse(raw)
+        const reply=data=>queueMicrotask(()=>window.__shangHttpCallback(id,JSON.stringify({status:200,body:data})))
+        if(url.endsWith('/subscription'))return reply(JSON.stringify({tier:3,active:true,usage:{isNegative:false},trainingStepsLeft:{fixedTrainingStepsLeft:20,purchasedTrainingSteps:3}}))
+        if(!url.endsWith('/generate-image'))throw Error('Unexpected HTTP operation in mock')
+        const {action,input,parameters:p}=JSON.parse(body)
+        const dim=encoded=>{
+          if(!encoded)return ''
+          const bytes=Uint8Array.from(atob(encoded.slice(0,40)),c=>c.charCodeAt(0))
+          const v=new DataView(bytes.buffer)
+          return v.getUint32(16)+'x'+v.getUint32(20)
+        }
+        events.push({action,text:input,size:p.width+'x'+p.height,base:dim(p.image),mask:dim(p.mask),seed:p.seed,scale:p.scale})
+        const c=document.createElement('canvas')
+        c.width=action==='generate'?1024:p.width;c.height=action==='generate'?1536:p.height
+        const ctx=c.getContext('2d')
+        ctx.fillStyle=action==='generate'?'#efab45':'#6677aa'
+        ctx.fillRect(0,0,c.width,c.height)
+        reply(c.toDataURL().split(',')[1])
+      }
+    }
+  }
+  async function check(){
+    const $=id=>document.getElementById(id)
+    const click=id=>$(id).click()
+    const tool=x=>document.querySelector('[data-tool="'+x+'"]').click()
+    const input=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new Event('input',{bubbles:true}))}
+    const idle=async()=>{
+      for(let i=0;i<300;i++){
+        await new Promise(r=>setTimeout(r,20))
+        if(!$('run').hasAttribute('aria-busy'))return
+      }
+      throw Error('Task timeout')
+    }
+    const run=async()=>{click('run');await idle()}
+    const ok={}
+    input('prompt','blue sky')
+    input('width',1024);input('height',1536)
+    await run()
+    ok.initial=events[0]?.action==='generate'&&$('photo').naturalWidth===1024
+    click('toEdit')
+    await new Promise(r=>setTimeout(r,450))
+    const tools=$('tools').getBoundingClientRect()
+    ok.tools=tools.top>=0&&tools.bottom<=document.querySelector('footer').getBoundingClientRect().top&&
+      $('tools').contains(document.elementFromPoint(tools.left+tools.width*.4,tools.top+tools.height*.5))
+    input('editPrompt','green sky')
+    const confirmBefore=confirms.length
+    tool('inpaint')
+    await run()
+    ok.empty=confirms.length===confirmBefore+1&&events.length===1&&$('mask').hidden&&$('editPrompt').value==='green sky'
+    tool('inpaint')
+    $('mask').getContext('2d').fillRect(50,50,32,32)
+    click('eraser')
+    await run()
+    const patch=events.at(-1)
+    ok.patch=patch?.action==='infill'&&patch.base==='832x1216'&&patch.mask===patch.base&&patch.text==='green sky'&&$('photo').naturalWidth===832
+    ok.brush=$('brush').classList.contains('active')
+    click('backStudio');click('quickUpscale');click('backStudio')
+    input('prompt','')
+    click('toEdit')
+    ok.reenter=!$('painting').hidden&&$('editPrompt').value==='green sky'
+    tool('image');input('editPrompt','moon')
+    $('width').value='997'
+    const n=events.length
+    await run()
+    ok.hiddenSize=events.length===n+1&&events.at(-1).action==='img2img'&&!events.at(-1).mask
+    $('width').value='832';$('scale').value='5.25'
+    const n2=events.length
+    await run()
+    ok.cfg=events.length===n2+1&&events.at(-1).scale===5.25
+    return {ok,events:events.map(x=>[x.action,x.size,x.base,x.mask]),dialogCount:confirms.length}
+  }
+  await withChrome(async({url,send,evalJS:js,errors})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,mobile:true,deviceScaleFactor:1})
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true})
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:'('+init+')()'})
+    await send('Page.navigate',{url})
+    for(let i=0;i<150&&!await js('document.body?.dataset.ready==="true"');i++)await sleep(35)
+    assert.equal(await js('document.body?.dataset.ready'), 'true')
+    const result=await js('('+check+')()')
+
+    assert.deepEqual(errors,[])
+    assert.ok(Object.values(result.ok).every(Boolean),JSON.stringify(result))
   })
 })

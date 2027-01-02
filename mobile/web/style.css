@@ -135,6 +135,15 @@ header,.bottom-nav {
   contain:layout style;
 }
 header {position:sticky; top:0; z-index:5; padding-top:var(--safe-top)}
+#otaBanner {
+  display:block; margin:auto; width:min(608px,100% - 24px); min-height:44px;
+  padding:7px 12px; font-size:13px; font-weight:650; border-radius:var(--control);
+}
+body:has(#otaBanner) #taskAlert {top:calc(var(--safe-top) + 98px)}
+#mobileOta {padding:10px 12px; margin-top:8px; gap:8px}
+#mobileOta>div {min-width:0; display:grid; gap:3px; font-size:13px; overflow-wrap:anywhere}
+#mobileOtaStatus {color:var(--ink-2)}
+#mobileOtaCheck {flex:none; font-size:13px}
 header::before,footer::before,header::after,.bottom-nav::after {
   content:""; position:absolute; inset-inline:0; pointer-events:none;
 }
@@ -209,16 +218,24 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
 #photo.develop,#photo.develop + #mask {animation:develop 380ms var(--spring)}
 #balanceHint {display:block; color:var(--accent); padding:6px 8px 0; text-align:center}
 [data-page=edit] #studio {--frame:60dvh; margin-bottom:10px}
+#studio > #tools {margin-bottom:8px}
+#studio:has(> #tools) #preview {--frame:min(60dvh,max(156px,100dvh - var(--safe-top) - var(--dock) - 176px))}
 #preview.empty {--frame:var(--canvas-height); background:radial-gradient(ellipse at 50% 36%,var(--selected),transparent 68%),var(--surface)}
 #preview.empty::before {
   content:""; position:absolute; inset:15px; pointer-events:none; border-radius:calc(var(--card) - 7px); border:1px dashed var(--rim);
 }
-#preview.empty #surface {visibility:hidden}
+body:not([data-page=edit]) #preview.empty #surface {visibility:hidden}
 .empty-art {grid-column:1/-1; margin-bottom:10px; color:var(--accent)}
 .empty-art svg {width:98px; height:83px; stroke-width:1.6}
 .empty-art circle {fill:var(--gold-line); opacity:.45; stroke:none}
 #cover h2 {grid-column:1/-1; font-size:18px; letter-spacing:.04em}
-#mask {position:absolute; inset:0; width:100%; height:100%; opacity:.68; touch-action:none}
+#mask,.mask-preview {
+  position:absolute; z-index:1; inset:0; width:100%; height:100%; opacity:.72;
+  filter:drop-shadow(0 0 1px #09213d) drop-shadow(0 0 1px #fff);
+}
+#mask {touch-action:none}
+#pictures:has(.mask-preview:not([hidden])) img {width:100%; height:100%}
+.mask-preview {inset:8px; width:calc(100% - 16px); height:calc(100% - 16px); object-fit:contain; pointer-events:none}
 #cover {grid-area:1/1; position:relative; display:grid; justify-items:center}
 #cover {padding:12px; gap:10px; grid-template-columns:1fr; width:min(88%,342px)}
 #cover button {height:100%; width:100%}
@@ -266,7 +283,22 @@ main {padding-top:12px; padding-bottom:calc(var(--dock) + 16px)}
   --canvas-height:clamp(192px,100dvh - var(--safe-top) - var(--dock) - 374px,60dvh)
 }
 [data-page=edit] #studioComposer {display:none}
-#studioPolarity {flex:1; max-width:210px}
+#cover #connectNovel {background:var(--selected); color:var(--selected-ink); border-color:var(--rim); font-weight:600}
+#studioPolarity {flex:1; max-width:255px}
+#studioPolarity button {padding:0 8px; font-size:12.5px}
+#studioQuickParams {gap:4px; margin-top:4px}
+#studioQuickModels,#studioQuickTune {gap:6px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding:0}
+#studioQuickModels::-webkit-scrollbar,#studioQuickTune::-webkit-scrollbar {display:none}
+#studioQuickModels button,#studioQuickTune button {
+  flex:none; min-width:44px; min-height:44px; padding:0 11px;
+  color:var(--ink-2); font-size:12px; font-weight:500; white-space:nowrap;
+}
+#studioQuickModels button.active,#studioQuickTune button.active,
+#studioQuickModels button[aria-pressed=true],#studioQuickTune button[aria-pressed=true] {
+  color:var(--selected-ink); font-weight:600;
+}
+#studioQuickTune .qp-tag {flex:none; font-size:11px; color:var(--muted); font-weight:600; padding-left:2px; white-space:nowrap}
+#studioQuickTune .qp-sep {flex:none; width:1px; height:16px; background:var(--line); margin:0 2px}
 #seePrompt {color:var(--accent); font-size:13px; font-weight:600; border:0; background:none; padding:0 8px}
 #studioInput {font-size:16px; line-height:1.5; padding:6px 10px; resize:none}
 .editor {padding:12px; margin:0}
@@ -536,17 +568,17 @@ details .cols {margin-top:8px}
 #clearQuick {flex:none; color:var(--selected-ink); background:none; border:none; font-size:12px; padding-inline:4px}
 /* A compact face within the full touch target, without overlapping adjacent controls. */
 #quick button,#chooseAI,#addAPI,#filterSettings,#aiResult button,#fetchModels,#openSystemPrompt,
-:is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes) button {
+:is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes,#studioQuickModels,#studioQuickTune) button {
   position:relative; isolation:isolate; border-radius:var(--capsule); border-color:transparent; background:none;
   box-shadow:none;
 }
 #quick button::before,#chooseAI::before,#addAPI::before,#filterSettings::before,#aiResult button::before,#fetchModels::before,#openSystemPrompt::before,
-:is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes) button::before {
+:is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes,#studioQuickModels,#studioQuickTune) button::before {
   content:""; position:absolute; inset:4px -1px; z-index:-1; background:var(--soft);
   border-radius:inherit; border:1px solid var(--line); pointer-events:none; box-shadow:var(--relief);
   transition:background-color 180ms,border-color 180ms,box-shadow 180ms;
 }
-:is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes) button[aria-pressed=true]::before {
+:is(#providerRail,#connectedProviders,#modelSuggestions,#preset,#studioQuickSizes,#studioQuickModels,#studioQuickTune) button[aria-pressed=true]::before {
   background:var(--selected); border-color:var(--rim); box-shadow:var(--glow);
 }
 #openSystemPrompt::before {inset-inline:0}
@@ -762,9 +794,20 @@ dialog .icon {font-size:24px; border-radius:50%}
 #full {width:100%; height:clamp(40dvh,100dvh - 518px,70dvh); padding:8px}
 #time {align-self:center; padding:4px 0; color:var(--ink-2); letter-spacing:.04em}
 #pictureFrame {height:calc(100% - 61px); margin-inline:calc(0px - var(--pad))}
-#pictures {height:100%; padding:8px}
+#pictures {position:relative; height:100%; padding:8px}
 #pictures img {max-height:100%; flex:1}
 #config {padding-inline:12px}
+#settingsSections {gap:16px; margin:4px 4px 12px; border-bottom:1px solid var(--line)}
+#settingsSections button {
+  border:0; border-radius:0; box-shadow:none; flex:1; gap:6px;
+  min-height:46px; padding:6px 0; color:var(--ink-2); font-size:14px;
+  background:none; white-space:normal; line-height:1.25; font-weight:550
+}
+#settingsSections button[aria-pressed=true] {box-shadow:inset 0 -2px var(--accent); color:var(--selected-ink); font-weight:700}
+#settingsSections svg {width:17px; height:17px; flex:none}
+#config[data-models]>:is(#mobileOta,#channels,#credentials,#thirdCredentials,#relayPanel,#relayKeys,#appearance,.tour-start,.tour-pref) {display:none}
+#config:not([data-tour-preview])>.tour-start {margin-top:14px; color:var(--ink-2); background:var(--field); box-shadow:none; border:1px solid var(--line); font-size:13px}
+#config[data-models] #providerForm {margin-top:12px}
 #config::before {position:sticky; top:0; z-index:3}
 #config>div:first-child {
   position:sticky; z-index:2; top:-9px; margin:-18px -12px 0;
@@ -804,66 +847,40 @@ form,#appearance {padding:12px 14px 4px; margin-top:8px}
 #relayPanel button {font-size:13px; padding-inline:8px}
 #relayPanel .row:not(.seg) button {flex:none}
 #relayPanel .seg button {padding-inline:2px}
-#relayConnection {border-radius:var(--capsule); padding-left:12px; background:var(--field); color:var(--ink-2)}
-#relayConnection svg {width:15px; height:15px; color:var(--accent)}
-#relayHost {flex:1; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-#relayPanel #relayEdit {border:0; border-radius:var(--capsule); padding-inline:12px; font-size:12px; color:var(--selected-ink); background:var(--tint)}
+#relayHost {overflow-wrap:anywhere; color:var(--ink-2)}
+#relayPanel #relayAdvancedToggle {background:none; border:0; box-shadow:none; color:var(--ink-2); font-size:12px}
 #relayAuth {border:0; box-shadow:none; margin:0; padding:0; scroll-margin-top:76px}
-#relayAuth p,#relayEstimateHint {font-size:11px}
+#relayAuth p {font-size:11px}
 #relayTabs button,#relayLogout {border:none; background:none; color:var(--ink-2)}
 #relayTabs .active {font-weight:650; color:var(--selected-ink); background:var(--tint); border-radius:var(--capsule)}
-#relayPanel #relayWallet {
-  padding:12px 14px; gap:4px; border:1px solid var(--line); border-radius:var(--panel);
-  background:linear-gradient(115deg,var(--tint),var(--field)); font-size:13px
+#relayOverview {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px}
+#relayOverview[data-account] {
+  padding:6px 13px 13px; border:1px solid var(--line); border-radius:var(--panel);
+  background:linear-gradient(115deg,var(--tint),var(--field))
 }
-#relayCredits {display:block; font-size:24px; color:var(--selected-ink); letter-spacing:-.02em}
-#relayPaidCredits,#relayMembership {color:var(--selected-ink)}
-#relayPaidCredits {font-size:16px}
-#relayWaiting,#relaySuccess,#relayPendingTopup {
-  padding:12px; border:1px solid var(--rim); border-radius:var(--panel);
-  background:linear-gradient(125deg,var(--selected),var(--field)); color:var(--selected-ink);
-  scroll-margin-top:76px
+#relayAccount {min-width:0}
+#relayWallet .row {gap:1px; color:var(--ink-2)}
+#relayPanel #relayRefresh {
+  width:44px; height:44px; min-height:44px; padding:0; background:none;
+  border:none; box-shadow:none; color:var(--selected-ink)
 }
-#relayPendingTopup {padding:6px 8px 6px 12px; font-size:13px; font-weight:600}
-#relayPendingTopup span {flex:1}
-#relayCancelTopup {background:var(--surface)}
-#relaySuccess {text-align:center; line-height:1.55}
-#relaySuccess strong {font-size:14px}
-#relayPanel :is(#relayUseAI,#relayReopen) {color:var(--selected-ink); background:var(--surface)}
-#relayPanel #relayShop summary {gap:7px; font-size:16px; color:var(--selected-ink)}
-#relayShop summary svg {width:18px; height:18px}
-#relayPaymentLabel {font-size:11px; padding:3px 9px; color:var(--selected-ink); border-radius:var(--capsule); background:var(--selected)}
-#relayShopActions {display:flex; gap:6px}
-#relayShopActions button {flex:1; color:var(--accent); background:var(--field); font-size:12px}
-#relayOrderList:has(>.relay-product) {grid-template-columns:repeat(2,minmax(0,1fr))}
-#relayPanel .relay-product {
-  display:flex; flex-direction:column; justify-content:flex-start; align-items:stretch; gap:5px;
-  text-align:start; line-height:1.4; padding:10px clamp(8px,2.6vw,14px);
-  background:linear-gradient(140deg,var(--selected),var(--field) 82%); border-color:var(--rim);
-  border-radius:var(--panel); box-shadow:var(--shade)
+#relayRefresh svg {width:16px; height:16px}
+#relayCredits {display:block; font-size:29px; font-variant-numeric:tabular-nums; line-height:1.1; color:var(--selected-ink); letter-spacing:-.02em}
+#relayPanel #relayPricingShortcut {
+  width:100%; display:flex; justify-content:center; align-items:center; gap:8px;
+  padding:10px 14px; color:var(--selected-ink); background:var(--tint);
+  border:1px solid var(--line); border-radius:var(--capsule); font-weight:650; box-shadow:none; white-space:normal
 }
-#relayPanel .relay-product:enabled:is(:focus-visible,:active,[aria-pressed=true]) {
-  border-color:var(--gold-line); box-shadow:inset 0 0 0 1px var(--gold-line),var(--glow)
-}
-.relay-product>strong {font-size:13px}
-.relay-product>span {display:flex; flex-wrap:wrap; gap:4px; align-items:center}
-.relay-product .relay-price {justify-content:space-between; margin-top:auto}
-.relay-price b {font-size:clamp(18px,5vw,22px); letter-spacing:-.035em; color:var(--selected-ink)}
-.relay-price small,.relay-product em {
-  border-radius:var(--capsule); padding:2px 6px; background:var(--selected); color:var(--selected-ink);
-  font-size:11px; font-weight:600; font-style:normal
-}
-.relay-price small {background:var(--selected-ink); color:var(--selected); font-size:10px}
-.relay-product>small {border-top:1px solid var(--line); padding-top:6px; font-size:11px}
-#relayPanel .relay-product:last-child:nth-child(odd) {
-  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center
-}
-.relay-product:last-child:nth-child(odd)>:not(strong,.relay-price) {grid-column:1/-1}
+#relayPanel #relayOverview[data-account] #relayPricingShortcut {width:auto; margin-left:auto; background:var(--surface)}
+#relayPricingShortcut svg {width:16px; height:16px; transform:rotate(-45deg)}
+#relayUtilities {grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px}
+#relayPanel #relayUtilities button {white-space:normal; flex-direction:column; min-width:0; padding:9px 4px; gap:5px; font-size:12px; line-height:1.3}
+#relayAccountTools {order:1}
 #relayPanel details {border-top:1px solid var(--line)}
 #relayPanel summary {background:none; padding-inline:3px; border:0; color:var(--ink); font-weight:600}
 #relayUtilities button {font-size:12px; color:var(--selected-ink)}
 #relayUtilities svg {width:16px; height:16px}
-#relaySecret,.relay-order {padding:10px; background:var(--field); border:1px solid var(--line); border-radius:var(--panel)}
+#relaySecret {padding:10px; background:var(--field); border:1px solid var(--line); border-radius:var(--panel)}
 #relayNewKey,#otaKey {font:12px var(--mono)}
 #otaKey {margin-bottom:6px}
 #relayKeyBudget,#relayKeyDaily {width:32%}
@@ -1309,6 +1326,10 @@ body:has(#walkthrough[open]) #sizes :is(b,span,small) {display:none}
   :root {--pad:12px; --nav-height:52px; --run-height:44px}
   :root.has-run {--dock:calc(var(--safe) + var(--nav-height))}
   html,body {height:100dvh; overflow:hidden}
+  body:has(#otaBanner) {display:flex; flex-direction:column}
+  body:has(#otaBanner) header {flex:none}
+  body:has(#otaBanner) main {min-height:0; flex-shrink:1; margin-bottom:var(--dock)}
+  .typing body:has(#otaBanner) main {margin-bottom:0}
   .bar,main,footer {
     max-width:none; padding-left:max(var(--pad),env(safe-area-inset-left));
     padding-right:max(var(--pad),env(safe-area-inset-right));
@@ -1353,3 +1374,41 @@ body:has(#walkthrough[open]) #sizes :is(b,span,small) {display:none}
 @media (min-width:680px) and (max-height:340px) {
   .empty-art {display:none}
 }
+
+/* Local gallery status is separate from the cloud account. */
+#vaultWelcome {max-width:480px;padding:10px 22px calc(16px + var(--safe))}
+#vaultWelcome::backdrop {background:rgb(22 16 10 / .46)}
+#vaultWelcome .row {color:var(--accent);font-size:13px;gap:8px;margin:18px 0 10px}
+#vaultWelcome h2 {font-size:22px;line-height:1.35}
+#vaultWelcome p {margin:10px 0;line-height:1.6}
+#vaultWelcomePrior {padding:12px 14px;background:var(--tint);border-radius:14px;color:var(--selected-ink)}
+#vaultWelcome small {display:block;font-size:12px;line-height:1.6;color:var(--ink-2)}
+#vaultWelcome button {width:100%;min-height:46px}
+#vaultChoose {margin-top:18px}
+#vaultLater {background:none;box-shadow:none;border:none;color:var(--ink-2);margin-top:4px}
+#vaultMessage {color:var(--accent);font-weight:600}
+#vaultMessage[data-error=true] {color:var(--danger)}
+#vaultReminder {display:flex;align-items:center;justify-content:center;width:min(100%,540px);margin:auto;gap:7px;
+  font-size:13px;line-height:1.35;color:var(--accent);background:var(--tint);border:none;min-height:40px;box-shadow:none}
+#vaultReminder svg {width:17px;height:17px;flex-shrink:0}
+body:not([data-page=studio]) #vaultReminder,header:has(#otaBanner) #vaultReminder,.typing #vaultReminder {display:none}
+#vaultOpen {display:flex;align-items:center;text-align:start;width:100%;gap:9px;min-height:48px;margin:10px 0 6px;
+  padding:9px 12px;background:var(--surface);border:1px solid var(--line);color:var(--ink);box-shadow:var(--shade)}
+#vaultOpen>span {flex:1;font-size:14px;font-weight:650}
+#vaultOpen small {font-size:12px;line-height:1.5;max-width:46%;color:var(--accent);background:var(--tint);padding:3px 9px;border-radius:var(--capsule)}
+#vaultOpen svg,.vault-card svg {color:var(--accent);flex-shrink:0}
+#vaultOpen[data-state=ready] small {background:#339b8219;color:#21735b}
+:root[data-theme=dark] #vaultOpen[data-state=ready] small {color:#79d7b3}
+#vaultOpen:is([data-state=error],[data-state=disconnected]) small,#relayAuthMessage[data-error=true] {color:var(--danger)}
+#relayAuthMessage {color:var(--accent);font-weight:600;display:block}
+.vault-card {display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;padding:16px;
+  background:linear-gradient(120deg,var(--tint),var(--field));border:1px solid var(--line);border-radius:var(--card)}
+.vault-card strong {font-size:17px;color:var(--selected-ink)}
+.vault-card p,.vault-card progress {grid-column:1/-1;line-height:1.68;width:100%;accent-color:var(--accent)}
+#vaultControls {margin-block:16px 10px}
+#vaultControls button {width:100%;min-height:46px}
+#vaultCounts:not([hidden]) {display:grid;grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#vaultCounts>span {display:flex;flex-direction:column-reverse;align-items:center;justify-content:flex-end;
+  gap:3px;padding:8px 2px;border:1px solid var(--line);border-radius:12px;font-size:12px;text-align:center;overflow-wrap:anywhere}
+#vaultCounts b {font-size:18px;line-height:1.25;color:var(--selected-ink);font-variant-numeric:tabular-nums}
+#vaultNote,#vaultPrivacy {display:block;color:var(--ink-2);line-height:1.65;margin-top:8px;font-size:12px}

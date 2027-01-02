@@ -22,8 +22,8 @@ const APP_GUIDE_ITEMS = [
   {
     group: 'left', groupLabel: '左 · AI 与分镜',
     title: '🤖 AI 写词全家桶 · 三种模式', where: '切换模型 · Alt+M', jump: 'ai',
-    text: '**内置**　Shang 内置 DeepSeek · 按用量计费\n'+
-      '**自有 API**　在「连接」粘贴 Key · Gemini 等 21 个平台\n'+
+    text: '**自有 API**　在「连接」粘贴 Key · 支持 DeepSeek / OpenAI / Gemini / Claude 等 21 个平台\n'+
+      '**本机 CLI**　可直连已登录的本机 Codex / Antigravity CLI\n'+
       '**提示词**　中文描述 → 自动排冲突，回填英文词\n'+
       '**专注执行**　只改指定内容，不自由发挥\n'+
       '**自由释放**　减少固定规则，照常回填'
@@ -465,7 +465,7 @@ function bindAppGuide() {
 
 // A visual pointer, not a macro: no clicks, writes to the editor, or model requests.
 function bindStarterGuide(pop){
-  const account=['accountBtn','连接生图账号','选择 Shang 云端、自定义服务或官方账号。官方账号使用 Persistent API Token，不是 AI 助手密钥。'];
+  const account=['accountBtn','连接生图账号','选择官方 NovelAI 账号或自定义第三方服务。官方账号使用 Persistent API Token，不是 AI 助手密钥。'];
   const model=['aiProvider','选择 AI 连接','在助手顶部选平台。订阅账号在「参数与预设」里登录；本机 Codex 先登录 CLI。用自己的 API 时，点「连接」添加接口。'];
   const picker=['chatModel','切换模型','点金色模型框切换，切图自动沿用。点框下方的圆框可恢复最近 5 套 AI 设置。普通模式下，API 和本机 Codex 可点「刷新」更新列表。思考和速度在「参数与预设」里调整。'];
   const cost=['costPanel','核对用量','首次建议只试 1 张。先看张数、预计点数和余额。0 点不等于 AI 免费，自动命名也可能调用 AI。'];

@@ -1,3 +1,4 @@
+import { registerVaultLibrary, libraryWriteBarrier, libraryChanged } from './gallery-store.js'
 import { t } from './i18n.js'
 import { $, icon, syncCards } from './icons.js'
 import { haptic } from './gestures.js'
@@ -11,11 +12,15 @@ function openLibrary() {
   })
 }
 
-function transact(db,mode,action) {
+async function transact(db,mode,action) {
+  if (mode === 'readwrite') await libraryWriteBarrier()
   return new Promise((resolve,reject) => {
     const tx = db.transaction('prompts',mode)
     const request = action(tx.objectStore('prompts'))
-    tx.oncomplete = () => resolve(request.result)
+    tx.oncomplete = () => {
+      if (mode === 'readwrite') libraryChanged('prompts',db)
+      resolve(request.result)
+    }
     tx.onabort = () => reject(tx.error)
   })
 }
@@ -109,6 +114,12 @@ export function initPrompts({readDraft,loadDraft,fillAI,notify,exportJSON}) {
   let db, items = [], loadedId
   const ready = openLibrary().then(async database => {
     db = database
+    registerVaultLibrary('prompts',db,restored => {
+      items = restored
+      loadedId = undefined
+      resetSearch()
+      render()
+    })
     items = await transact(db,'readonly',store => store.getAll())
     items.reverse()
     render()

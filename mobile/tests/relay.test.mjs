@@ -81,7 +81,7 @@ test('Relay: use auto even after an upgrade, preserving the connection and its c
   const {state,calls} = fixture(t,() => assert.fail('Unexpected startup request'))
   const fresh = await import('../web/relay-client.js?fresh')
   const {mode,poolMode,relayUrl} = fresh.getRelayConfig()
-  assert.deepEqual([mode,poolMode,relayUrl],['shang_relay','auto',DEFAULT_RELAY])
+  assert.deepEqual([mode,poolMode,relayUrl],['official','auto',DEFAULT_RELAY])
   assert.equal(fresh.getRelayConfig().relayRemember,true)
   const token = crypto.randomUUID(), key = crypto.randomUUID()
   state.set('nai',token)
@@ -96,7 +96,8 @@ test('Relay: use auto even after an upgrade, preserving the connection and its c
   assert.equal(restored.getRelayConfig().poolMode,'auto')
   restored.saveRelayConfig({mode:'shang_relay',poolMode:'economy',remember:false})
   const activated = await import('../web/relay-client.js?activated')
-  assert.equal(activated.getRelayConfig().mode,'shang_relay')
+  // Pure local mode automatically coerces legacy shang_relay saved mode back to official.
+  assert.equal(activated.getRelayConfig().mode,'official')
   assert.equal(activated.getRelayConfig().poolMode,'auto')
   assert.equal(activated.getRelayConfig().relayRemember,false)
   assert.equal(activated.getRelayConfig().thirdToken,key)

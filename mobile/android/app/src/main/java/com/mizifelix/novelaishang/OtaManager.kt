@@ -16,6 +16,9 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
+// This APK already includes the fixes through official mobile #11. Its web UI
+// must win over those slots after an in-place upgrade, without deleting data.
+private const val BUNDLED_THROUGH = 11L
 private const val MAX_MANIFEST = 512 * 1024
 private val pathPart = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 private val extensions = setOf("html", "js", "css", "json", "svg", "png", "webp")
@@ -123,10 +126,12 @@ class OtaManager(filesDir: File) {
         return Bundle(bundleVersion, sequence, entries)
     }
 
-    private fun fetch(client: OkHttpClient, url: String, limit: Long, manifest: Boolean = false): ByteArray {
+    private fun fetch(client: OkHttpClient, url: String, limit: Long, deadline: Long, manifest: Boolean = false): ByteArray {
         val request = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
         val call = client.newCall(request)
-        call.timeout().timeout(45, TimeUnit.SECONDS)
+        val remaining = deadline - System.nanoTime()
+        if (remaining <= 0) throw IOException("OTA download timed out")
+        call.timeout().timeout(minOf(remaining, TimeUnit.SECONDS.toNanos(45)), TimeUnit.NANOSECONDS)
         return call.execute().use { response ->
             if (manifest && response.code == 404) throw Rejected(outcome("otaNotPublished"))
             if (response.code != 200) throw IOException("OTA HTTP " + response.code)
@@ -162,28 +167,38 @@ class OtaManager(filesDir: File) {
         require(target.query == null && target.fragment == null)
         val site = target.toString().trimEnd('/')
         val url = "$site/v1/ota/mobile/manifest"
-        val raw = fetch(client, url, MAX_MANIFEST.toLong(), manifest = true)
-        val signature = fetch(client, "$url.sig", 128, manifest = true).toString(Charsets.US_ASCII)
+        // Leave time for verification and callback before the UI's 150 second timer.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120)
+        val raw = fetch(client, url, MAX_MANIFEST.toLong(), deadline, manifest = true)
+        val signature = fetch(client, "$url.sig", 128, deadline, manifest = true).toString(Charsets.US_ASCII)
         val bundle = verify(raw, signature, publicKey)
         val result = JSONObject().put("bundleVersion", bundle.version).put("sequence", bundle.sequence)
         val snapshot = synchronized(stateLock) { readState() }
         val currentSequence = snapshot.getLong("currentSequence")
         val active = snapshot.optString("activeSlot")
         val pending = snapshot.optString("pendingSlot")
+        if (publicKey == DEFAULT_KEY && bundle.sequence <= BUNDLED_THROUGH) {
+            if (bundle.sequence < currentSequence) return outcome("otaRollback")
+            return outcome("otaUnchanged").put("bundleVersion", BuildConfig.VERSION_NAME)
+        }
         if (bundle.sequence <= currentSequence) {
             val latest = pending.ifEmpty { active }
             val record = snapshot.optJSONObject(latest)
             if (bundle.sequence < currentSequence || record == null ||
                 record.getLong("sequence") != bundle.sequence || record.getString("signature") != signature ||
                 record.getString("key") != publicKey) return outcome("otaRollback")
-            return result.put("status", if (pending.isEmpty()) "otaUnchanged" else "otaApplied")
+            // A signed record is not a usable bundle. Repair only this exact
+            // generation, never a failed boot (record removed) or a different key.
+            if (load(snapshot, latest) != null) {
+                return result.put("status", if (pending.isEmpty()) "otaUnchanged" else "otaApplied")
+            }
         }
         // Keep both the running and pending generations intact during download.
         val directory = File(root, "staging")
         if (directory.exists() && !directory.deleteRecursively()) throw IOException("OTA staging busy")
         for ((path, entry) in bundle.files) {
             val hashed = path.substringBeforeLast('.') + "." + entry.sha256.take(8) + "." + path.substringAfterLast('.')
-            val bytes = fetch(client, "$site/ota-mobile/$hashed", entry.size)
+            val bytes = fetch(client, "$site/ota-mobile/$hashed", entry.size, deadline)
             entry.checkBytes(bytes)
             write(File(directory, path), bytes)
         }
@@ -216,6 +231,7 @@ class OtaManager(filesDir: File) {
         return try {
             require(slot == "slot_a" || slot == "slot_b")
             val record = state.getJSONObject(slot)
+            if (record.getString("key") == DEFAULT_KEY && record.getLong("sequence") <= BUNDLED_THROUGH) return null
             val directory = slotDirectory(slot, record.optBoolean("alternate"))
             val raw = File(directory, ".manifest")
             require(raw.length() <= MAX_MANIFEST)
@@ -242,14 +258,19 @@ class OtaManager(filesDir: File) {
             if (pending.isNotEmpty()) {
                 val attempts = state.getInt("attempts") + 1
                 if (attempts <= 2) {
-                    commit(state.put("attempts", attempts))
-                    loaded = load(state, pending)
-                    if (loaded != null) return@synchronized
+                    // Count only real launches. A corrupt download must remain repairable.
+                    val next = load(state, pending)
+                    if (next != null) {
+                        commit(state.put("attempts", attempts))
+                        loaded = next
+                        return@synchronized
+                    }
+                } else {
+                    // Keep the high-water mark: never automatically reinstall a failed build.
+                    state.remove("pendingSlot")
+                    state.remove(pending)
+                    commit(state.put("attempts", 0))
                 }
-                // Keep the high-water mark: never automatically reinstall a failed build.
-                state.remove("pendingSlot")
-                state.remove(pending)
-                commit(state.put("attempts", 0))
             }
             loaded = load(state, state.optString("activeSlot"))
         } catch (e: Exception) {

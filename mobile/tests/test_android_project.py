@@ -31,16 +31,16 @@ class AndroidProject(unittest.TestCase):
         self.assertIn("android.useAndroidX=true", read(ANDROID / "gradle.properties"))
         root = read(ANDROID / "build.gradle.kts")
         app = read(ANDROID / "app/build.gradle.kts")
-        version = "2.0.166"
-        self.assertIn(f"VERSION = '{version}'", read(MOBILE.parent / "source/app.py"))
-        self.assertIn(f"t('brand') + ' · {version}'", read(MOBILE / "web/i18n.js"))
+        version = "2.0.172"
+        self.assertIn("APP_VERSION = '2.0.178'", read(MOBILE.parent / "source/app.py"))
+        self.assertIn("t('brand') + ' · 2.0.172'", read(MOBILE / "web/i18n.js"))
         for plugin in ("com.android.application", "org.jetbrains.kotlin.android"):
             self.assertRegex(root, rf'id\("{re.escape(plugin)}"\) version "\d+\.\d+\.\d+" apply false')
             self.assertIn(f'id("{plugin}")', app)
         for key, value in {
             "namespace": f'"{PACKAGE}"', "applicationId": f'"{PACKAGE}"',
             "compileSdk": "35", "minSdk": "26", "targetSdk": "35",
-            "versionCode": "200166", "versionName": f'"{version}"',
+            "versionCode": "200172", "versionName": f'"{version}"',
         }.items():
             self.assertRegex(app, rf"(?m)^\s*{key}\s*=\s*{re.escape(value)}\s*$")
         for dep in ("androidx.core:core-ktx:", "androidx.appcompat:appcompat:",
@@ -86,6 +86,7 @@ class AndroidProject(unittest.TestCase):
                          ["android.permission.INTERNET"])
         app = manifest.find("application")
         self.assertEqual(app.get(A + "allowBackup"), "false")
+        self.assertEqual(app.get(A + "hasFragileUserData"), "true")
         self.assertEqual(app.get(A + "hardwareAccelerated"), "true")
         self.assertEqual(app.get(A + "largeHeap"), "true")
         self.assertEqual(app.get(A + "label"), "@string/app_name")
@@ -191,10 +192,13 @@ class AndroidProject(unittest.TestCase):
             self.assertIn(entry, source)
         launch = source.split("fun beginLaunch()", 1)[1].split("fun confirmOtaReady()", 1)[0]
         order = [launch.index(token) for token in (
-            'state.getInt("attempts") + 1', "attempts <= 2", 'commit(state.put("attempts", attempts))',
-            "load(state, pending)", 'state.remove("pendingSlot")', 'load(state, state.optString("activeSlot"))')]
+            'state.getInt("attempts") + 1', "attempts <= 2", "load(state, pending)",
+            'commit(state.put("attempts", attempts))', 'state.remove("pendingSlot")', 'load(state, state.optString("activeSlot"))')]
         self.assertEqual(order, sorted(order))
         self.assertNotIn('put("currentSequence"', launch)
+        self.assertIn("if (load(snapshot, latest) != null)", source)
+        self.assertIn('record.getLong("sequence") <= BUNDLED_THROUGH', source)
+        self.assertIn("val remaining = deadline - System.nanoTime()", source)
         activity = read(KOTLIN / "MainActivity.kt")
         self.assertLess(activity.index('addPathHandler("/assets/web/"'), activity.index('addPathHandler("/assets/"'))
         self.assertLess(activity.index("ota.beginLaunch()"), activity.index("assets.shouldInterceptRequest(url)"))
@@ -260,7 +264,16 @@ class AndroidProject(unittest.TestCase):
                       "proxy.pacFileUrl", "proxy.exclusionList", "lastProxy.getAndSet(routes)",
                       "client.connectionPool.evictAll()", "override fun isOneShot() = true"):
             self.assertIn(entry, source)
-        self.assertNotIn(".retryOnConnectionFailure(true)", source)
+        before, updater = source.split("private val officialOtaClient = client.newBuilder()", 1)
+        updater, after = updater.split("private val thirdClient =", 1)
+        self.assertNotIn(".retryOnConnectionFailure(true)", before + after)
+        self.assertIn(".retryOnConnectionFailure(true)", updater)
+        self.assertIn('require(request.method == "GET")', updater)
+        self.assertNotIn("officialOtaClient", source.split("fun httpRequest(", 1)[1].split("fun cancelRequest(", 1)[0])
+        self.assertIn("ota.apply(officialOtaClient, base, key)", after)
+        self.assertIn('key == OtaManager.DEFAULT_KEY &&', after)
+        self.assertIn('(base == "https://nai.shangworlds.com" || base == "https://nai.shangworlds.com/")', after)
+        self.assertIn(".dns(ThirdPartyDns)", after)
         method = source.split("fun httpRequest(", 1)[1].split("fun cancelRequest(", 1)[0]
         self.assertIn('if (method == "GET") AtomicInteger(2) else null', method)
         self.assertIn("remaining.decrementAndGet() < 0", source)
@@ -314,7 +327,8 @@ class AndroidProject(unittest.TestCase):
         self.assertCountEqual(methods, [
             "httpRequest(reqId: String, payloadJson: String)", "cancelRequest(reqId: String)",
             "applyMobileOta(id: String, payloadJson: String)", "confirmOtaReady()", "getOtaStatus()", "reloadApp()",
-            "openPaymentUrl(url: String)",
+            "openPaymentUrl(url: String)", "openAccountPortal(reqId: String, ticket: String)",
+            "vaultAutoSupported()", "vaultAsync(reqId: String, operation: String, payloadJson: String)",
             "saveToGallery(filename: String, base64Data: String)", "shareImage(filename: String, base64Data: String)",
             "saveToGalleryAsync(reqId: String, filename: String, base64Data: String)",
             "shareImageAsync(reqId: String, filename: String, base64Data: String)",

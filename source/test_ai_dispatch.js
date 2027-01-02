@@ -272,6 +272,7 @@ async function run() {
   // The local bridge must know the original mode; the backend chooses the supported relay mode.
   aiChatMode='pure_chat';
   Object.assign(globalThis,{failureAutoSeen:new Set(),failureAnalysisKey:state=>state.request_id});
+  PURE_LOCAL_WORKBENCH=false;
   Object.assign(shangAI,{selected:true,loggedIn:true,config:{enabled:true,model:'deepseek',ai_paid_credits:10}});
   renderShangAI();
   input.value='海边';stageV2AIInstruction('lighting');

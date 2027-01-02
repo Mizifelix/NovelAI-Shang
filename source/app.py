@@ -51,7 +51,9 @@ from send_filter_settings import (DEFAULT_SEND_FILTER, validate_send_filter, loa
                                   save_workspace_send_filter, inherit_workspace_send_filters,
                                   prune_workspace_send_filters_in_conn)
 
-VERSION = '2.0.166'
+APP_VERSION = '2.0.178'
+VERSION = APP_VERSION
+PURE_LOCAL_WORKBENCH = True
 PUBLIC_VERSION = VERSION + '-public.1'
 MANGA_LIBRARY = ('漫画', '漫画/分镜素材', '漫画/成品页')
 AI_PINNED_MODELS_KEY = 'ai_pinned_models_v1'
@@ -2355,6 +2357,8 @@ class Api:
         self._account = None
         self._account_lock = threading.Lock()
         self._relay = RelayClient(self._store.root, crypt)
+        if PURE_LOCAL_WORKBENCH:
+            self._relay.retire_shang_relay()
         self._ota = OTAUpdater(self._store.root, VERSION)
         self._artist_sync_lock = threading.Lock()
         from chatgpt_client import ChatGPTClient
@@ -2854,11 +2858,15 @@ class Api:
         return self._relay.ai_config(route=route)
 
     def relay_ai_config(self):
+        if PURE_LOCAL_WORKBENCH:
+            return {'enabled': False, 'retired': True, 'models': []}
         return self._shang_ai_config(self._relay._shang())
 
     def set_shang_hosted_ai(self, enabled):
         if type(enabled) is not bool:
             raise ValueError('内置 AI 开关须为布尔值')
+        if PURE_LOCAL_WORKBENCH:
+            return {'enabled': False, 'retired': True}
         if enabled:
             route = self._relay._shang()
             if not self._shang_ai_config(route)['enabled']:
@@ -2908,6 +2916,8 @@ class Api:
         return {**config, **choice}, options
 
     def relay_ai_quote(self, action, text, draft, mode, max_output_tokens):
+        if PURE_LOCAL_WORKBENCH:
+            raise ValueError('云端内置写词已下架，请使用自有 API 或本机 AI 助手')
         route = self._hosted_ai_route()
         _, options = self._shang_ai_settings(route)
         return self._relay.ai_quote(action, text, draft, mode, max_output_tokens, **options, route=route)
@@ -6351,7 +6361,20 @@ class Api:
 
     def relay(self, action, data):
         if action == 'state':
-            return dict(self._relay.state(), has_official_token=(self._store.root / 'account.bin').exists())
+            state = dict(self._relay.state(), has_official_token=(self._store.root / 'account.bin').exists())
+            if PURE_LOCAL_WORKBENCH:
+                if state.get('mode') == 'shang_relay':
+                    state['mode'] = 'official'
+                state.update(logged_in=False, pending_job=False, pending_jobs=[], pure_local=True)
+            return state
+        if PURE_LOCAL_WORKBENCH and action in ('open_pricing', 'open_gallery'):
+            if not webbrowser.open('https://nai.shangworlds.com/'):
+                raise RuntimeError('无法打开浏览器，请检查默认浏览器设置')
+            return True
+        if PURE_LOCAL_WORKBENCH and action not in (
+                'check_update', 'apply_update', 'rollback_to_builtin', 'restart_app',
+                'official', 'third_test', 'third_save', 'third_activate', 'third_delete'):
+            raise ValueError('云端中转与付费服务已下架，请使用官方账号或自定义第三方服务')
         if action == 'sync':
             return self._sync_artists()
         if action == 'check_update':
@@ -6360,6 +6383,12 @@ class Api:
             return self._ota.apply_update()
         if action == 'rollback_to_builtin':
             return self._ota.rollback_to_builtin()
+        if action == 'restart_app':
+            starter = getattr(self, '_request_restart', None)
+            if not callable(starter):
+                return {'restarting': False, 'message': '当前运行模式不支持自动重启'}
+            starter()
+            return {'restarting': True, 'message': '正在自动保存并重启工作台…'}
         if action == 'resume':
             route = self._relay.route()
             if not route or route.mode != 'shang_relay':
@@ -6383,12 +6412,22 @@ class Api:
             if action == 'open_gallery':
                 url = normalize_url(base) + '/gallery/'
             elif action == 'open_pricing':
-                url = base + '/pricing'
+                anchor = ''
                 if 'anchor' in data:
                     anchor = data['anchor']
                     if not isinstance(anchor, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', anchor):
                         raise ValueError('计费页面锚点无效')
-                    url += '#' + anchor
+                url = base + '/pricing' + ('#' + anchor if anchor else '')
+                handoff = getattr(self, '_register_portal_handoff', None)
+                if callable(handoff):
+                    try:
+                        route = self._relay.route()
+                        if route and route.mode == 'shang_relay':
+                            ticket = route.desktop_portal_ticket()
+                            if ticket:
+                                url = handoff(base.rstrip('/') + '/v1/account/desktop-portal-entry', ticket, anchor or 'quota-center')
+                    except Exception:
+                        pass
             else:
                 url = urllib.parse.urljoin(base + '/', data['url'])
                 parts = urllib.parse.urlsplit(url)
@@ -7151,6 +7190,8 @@ def _start_ui_server(payload: bytes, api=None):
     ota = api._ota if api is not None else None
     cached_generation = 0
     cached_ui = None
+    portal_handoffs = {}
+    portal_lock = threading.Lock()
 
     def updated_ui(send_body):
         nonlocal cached_generation, cached_ui
@@ -7227,6 +7268,27 @@ def _start_ui_server(payload: bytes, api=None):
                     self.wfile.write(body)
             elif send_body and api is not None and path.startswith('/export-drag/'):
                 self._export_drag(path)
+            elif send_body and path.startswith('/portal-handoff/'):
+                from html import escape as _html_escape
+                nonce = path.removeprefix('/portal-handoff/')
+                with portal_lock:
+                    entry = portal_handoffs.pop(nonce, None)
+                if not entry or entry[0] <= time.monotonic():
+                    return self._send_meta(410)
+                _, entry_url, ticket, anchor = entry
+                target = entry_url + (f'#{anchor}' if anchor else '')
+                page = (
+                    '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+                    '<title>正在安全登录 Shang 官网…</title>'
+                    '<body style="font:14px/1.6 system-ui;background:#f7f4ee;color:#1e1a17;display:grid;place-items:center;height:100vh;margin:0">'
+                    f'<form id="f" method="POST" action="{_html_escape(target, quote=True)}">'
+                    f'<input type="hidden" name="ticket" value="{_html_escape(ticket, quote=True)}">'
+                    '<p>正在为你免密登录 Shang 官网额度中心…</p>'
+                    '<noscript><button type="submit">点击继续登录官网</button></noscript>'
+                    '</form><script>document.getElementById("f").submit();</script></body>'
+                ).encode('utf-8')
+                self._send_meta(200, 'text/html; charset=utf-8', len(page))
+                self.wfile.write(page)
             else:
                 self._send_meta(404)
 
@@ -7243,6 +7305,17 @@ def _start_ui_server(payload: bytes, api=None):
     server.daemon_threads = True
     if api is not None:
         api._drag_export_base = f'http://127.0.0.1:{server.server_address[1]}/export-drag/{drag_token}'
+
+        def register_portal_handoff(entry_url: str, ticket: str, anchor: str = ''):
+            now = time.monotonic()
+            nonce = secrets.token_urlsafe(24)
+            with portal_lock:
+                for k in [k for k, v in portal_handoffs.items() if v[0] <= now]:
+                    portal_handoffs.pop(k, None)
+                portal_handoffs[nonce] = (now + 45.0, entry_url, ticket, anchor)
+            return f'http://127.0.0.1:{server.server_address[1]}/portal-handoff/{nonce}'
+
+        api._register_portal_handoff = register_portal_handoff
     threading.Thread(target=server.serve_forever, daemon=True).start()
     root_url = f'http://127.0.0.1:{server.server_address[1]}/'
     return server, root_url
@@ -7284,8 +7357,9 @@ def main():
                                         width=1440, height=900, min_size=(1080, 720),
                                         background_color='#f3f1ec', text_select=True)
     closing = False
+    restart_requested = False
     def finish_close():
-        nonlocal closing
+        nonlocal closing, restart_requested
         from ai_providers import wait_for_codex
         deadline = time.monotonic() + CLOSE_TIMEOUT
 
@@ -7332,6 +7406,7 @@ def main():
         except Exception as error:
             api._generation_queue.reopen()
             api._research_closing = closing = False
+            restart_requested = False
             if detached:
                 api._window.events.closing += save_on_close
             message = f'未退出：{error}。请稍后重试，已提交的云端任务可在账号面板续领。'
@@ -7344,12 +7419,26 @@ def main():
             closing = True
             threading.Thread(target=finish_close).start()
         return False
+
+    def request_restart():
+        nonlocal restart_requested
+        restart_requested = True
+        save_on_close()
+
+    api._request_restart = request_restart
     api._window.events.closing += save_on_close
     try:
         webview.start(gui='edgechromium', debug=args.debug, private_mode=True)
     finally:
         ui_server.shutdown()
         ui_server.server_close()
+        if restart_requested:
+            cmd = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, str(Path(__file__).resolve())]
+            cmd.extend(sys.argv[1:])
+            spawn_kwargs = {'close_fds': True}
+            if os.name == 'nt':
+                spawn_kwargs['creationflags'] = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+            subprocess.Popen(cmd, **spawn_kwargs)
 
 
 if __name__ == '__main__':

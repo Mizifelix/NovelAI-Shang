@@ -5,13 +5,14 @@ export { DEFAULT_RELAY, decodeBase64 }
 const STORE = 'shang.relay.v1'
 const JOB = STORE + '.lastJob'
 const saved = JSON.parse(globalThis.localStorage?.getItem(STORE) || '{}')
-// A pre-channel installation with a saved NovelAI token is already connected.
-const defaultMode = globalThis.localStorage && !localStorage.getItem('nai') ? 'shang_relay' : 'official'
-const {mode = defaultMode, relayUrl = DEFAULT_RELAY,
+// Pure local workbench: default to official NovelAI direct (or custom third-party).
+const defaultMode = 'official'
+const {mode: savedMode = defaultMode, relayUrl = DEFAULT_RELAY,
   relayRemember = true, thirdRemember = false} = saved.config || {}
+const mode = savedMode === 'shang_relay' ? 'official' : savedMode
 let config = {mode, relayUrl, poolMode:'auto', relayRemember, thirdRemember, thirdUrl:'', thirdToken:'',
   thirdProfiles:[], thirdActiveId:''}
-let session = relayRemember ? saved.session : undefined
+let session = undefined
 if (saved.config) {
   if (thirdRemember) {
     const {thirdProfiles = [], thirdActiveId, thirdUrl, thirdToken} = saved.config
@@ -184,6 +185,14 @@ export function saveRelayConfig({ mode = config.mode, thirdUrl, thirdToken,
 }
 
 export const hasRelaySession = () => !!session
+export async function portalTicket(signal) {
+  const owner = session
+  if (!owner || owner.base !== DEFAULT_RELAY || config.relayUrl !== DEFAULT_RELAY) throw invalid()
+  const result = await api('account/portal-ticket',signal,{},owner)
+  checkSession(owner)
+  if (typeof result?.ticket !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(result.ticket)) throw invalid()
+  return result.ticket
+}
 export function logoutRelay() {
   session = undefined
   persist()
@@ -239,6 +248,11 @@ async function signIn(credentials, register, signal) {
   const uid = result.user_id ?? await digest(new TextEncoder().encode(credentials.username))
   signal?.throwIfAborted()
   if (base !== config.relayUrl || previous !== session) throw cancelled()
+  // Reuse the device that just completed verified email registration under either login alias.
+  if (register && credentials.email) {
+    const alias = STORE + '.device:' + base + ':' + credentials.email.trim().toLowerCase()
+    localStorage.setItem(alias,JSON.stringify(identity))
+  }
   session = {base,uid,...auth}
   persist()
   return result

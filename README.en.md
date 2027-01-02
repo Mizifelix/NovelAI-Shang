@@ -6,24 +6,22 @@ Windows 10 / 11 x64 · Android 8.0+　|　[MIT License](LICENSE.md)　|　[Check
 
 Edit prompts beside a preview, plan shots and organize a gallery on Windows. On Android, write prompts, generate images and retouch them **without a PC or a pairing code**. The APK has its own gallery. The optional LAN browser mode is for accessing your PC’s gallery instead.
 
-**[Windows portable ZIP](../../releases/download/v2.0.162-public.1/NovelAI-Shang-2.0.162-public.1-win-x64.zip)** · **[Standalone Android APK](../../releases/download/v2.0.162-public.1/NovelAI-Shang-2.0.162-public.1-android.apk)** · [Checksums](../../releases/download/v2.0.162-public.1/SHA256SUMS.txt) · [Release v2.0.162-public.1](../../releases/tag/v2.0.162-public.1) · [Download from Shang](https://nai.shangworlds.com/downloads/)
+**[Windows portable release](../../releases/latest)** · **[Standalone Android APK](../../releases/latest)** · [All Releases](../../releases) · [Direct Download Mirror](https://nai.shangworlds.com/)
 
 [Release notes](docs/RELEASE_NOTES.md#english) · [Getting started](docs/GETTING_STARTED.md#english) · [Feature guide](docs/FEATURE_GUIDE.md#english) · [Changelog](CHANGELOG.md) · [Report an issue](../../issues/new/choose)
 
-## Connections and pricing · Windows and Android
+## Pure Local Connections · Windows and Android (2.0.178+)
 
-- **Choose a connection.** Both apps offer Shang Cloud, Custom Endpoint and Official Account. The default Shang Cloud connection keeps the address field blank. Enter an HTTPS URL only for your own service. Clear it to restore the default.
-- **Pay by usage.** Shang Cloud automatically discounts standard small images and uses the quoted rate for high-resolution images, extra steps, edits, upscaling and Director Tools. No manual switching is needed.
-- **Connect to a third-party provider.** Paste a URL, a key or a full configuration. The app parses it locally. Check the destination before testing; the test reads account information without generating images. Switch between saved profiles and check the active name in the header. Shang credits are separate from NovelAI Anlas. A third-party subscription tier does not establish eligibility for free official generation.
-- **Use Shang in another app.** Sign in to Shang to manage API keys without changing the image generation channel. Copy the current site’s `/nai` URL and set daily and total credit limits per key. Copy the new key manually before closing the one-time configuration card.
-- **Pick a top-up before signing in.** After sign-in or registration, an order is placed automatically only if the site, plan, price and payment method still match. Review your choice if any of them change.
+- **100% pure local open-source studio (no relay or billing).** Licensed under MIT. Hosted cloud relay, billing, and hosted AI writing have been completely retired. Both Windows and Android connect only to your own **Official NovelAI Account** or your own **Custom Compatible Endpoint**.
+- **Official NovelAI Direct.** Paste your own Persistent API Token locally (encrypted on device) to call NovelAI V4.5 / V5 Full & Curated image generation, img2img, inpainting, Director Tools, and 2× upscaling directly.
+- **Custom Endpoint Profiles (optional).** Paste a URL, key, or config block to parse locally, save multiple isolated profiles, and test connectivity without generating images.
+- **Bring Your Own AI Keys.** Full support for 21 AI providers (OpenAI / Gemini / Claude / DeepSeek, etc.), ChatGPT subscription, local Codex, and local Antigravity. All prompts, drafts, style libraries, references, and single-PNG gallery files remain strictly on your device.
 
-## Windows highlights · 2.0.162-public.1
+## Windows highlights · 2.0.178-public.1
 
+- **Pure local studio upgrade.** Defaults directly to Official Account and Custom Endpoint with automatic silent migration from older versions; includes compact multi-canvas tabs, inline rename, consistent **`← Return`** navigation and layered `Esc`, plus auto-restart Ed25519-verified static UI updates.
 - **Check the cost of each panel.** In Manga Studio, fit images to panel shapes automatically at up to 1 MP or about 1.6 MP for more detail. Choose from six presets or set custom dimensions (64–2048 px). Swap width and height, fit the frame to the selected size and review each panel’s estimate.
-- **Choose where images are generated.** The account window offers Official Account, Custom Endpoint and [Shang Cloud](https://nai.shangworlds.com). Connection settings are encrypted locally. Shang Cloud deduplicates large uploads, resumes downloads and supports personal API keys, CDK redemption and incremental cloud style sync. [Pricing](https://nai.shangworlds.com/pricing) · [Style gallery](https://nai.shangworlds.com/gallery/)
-- **Top up without changing your AI setup.** Gold cards show purchase limits and estimated image counts at current rates. Check Afdian payments automatically or manually. You can generate images as soon as your credits arrive. Built-in DeepSeek Flash and V4 Pro prompt writing is opt-in, supports deep thinking and reports the actual charge against purchased credits only. You can still use your own API with all 21 providers.
-- **13 stability fixes.** Double-clicking no longer submits a paid batch twice. Retry a failed archive without regenerating. Books and the shelf save together, and manga exports are atomic. UI updates verify the Ed25519 signature and file list and can be rolled back to the built-in UI.
+- **13 stability fixes.** Double-clicking no longer submits a batch twice. Retry a failed archive without regenerating. Books and the shelf save together, and manga exports are atomic. UI updates verify the Ed25519 signature and file list and can be rolled back to the built-in UI.
 
 ### Manga Studio and workspace
 
@@ -42,7 +40,7 @@ The header shows the current model and balance. Swipe between Create, Palette, G
 
 - **UI updates.** Check for updates and restart when prompted. By default, the APK uses its built-in public key to verify the Ed25519 signature and checks each file’s size and SHA-256 before starting from the alternate slot. After two unconfirmed starts, the next launch restores the previous stable version or the UI bundled in the APK. Browsers check for updates without installing them.
 - **Custom Endpoint profiles.** Add, switch, edit or delete profiles on your phone. Turning off plain-text storage removes saved third-party profiles and keys from device storage. They remain available for the current session.
-- **Account and top-ups.** Android also offers all three connections, gold top-up cards and Afdian checkout. Returning to the app can trigger a payment check. Redeem CDKs, manage personal keys, sync cloud styles or choose either built-in DeepSeek model with optional deep thinking.
+- **Pure local accounts & folder backup.** Android also retires cloud relay and billing completely—connect with your Official NovelAI Token or Custom Endpoint and any of the 21 BYOK AI providers, with optional local folder backup & one-tap restore for gallery, styles, presets, and favorite references.
 - **NovelAI V5.** New drafts start with V5 Full. Both Full and Curated support 22 characters (six on earlier models), precise references, inpainting and PNG metadata. Paid base estimates use a 1.5× multiplier with a 2 Anlas minimum. With Official Account and an available Opus V5 allowance, text-to-image up to 1 MP and 28 steps has no base charge. Unknown allowance shows the paid ceiling. References cost extra; edits scale with strength.
 - **QuickTag.** From Create or Palette → Styles, select an example or entry to save it or attach it to an AI draft without sending it. Prompts are saved before fetching the WebP cover (up to 480 px). In a browser, open the site separately and paste an example link or copied entry. Catalog lookup requires internet access.
 

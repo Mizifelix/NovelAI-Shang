@@ -27,6 +27,9 @@
         <button class="icon" id="settings" data-tip="settings"><i data-icon="gear"></i></button>
       </div>
     </div>
+    <button id="vaultReminder" hidden aria-haspopup="dialog" aria-controls="vaultWelcome">
+      <i data-icon="folder"></i><span></span><i data-icon="chevron"></i>
+    </button>
   </header>
   <aside id="taskAlert" role="status" aria-live="polite" hidden>
     <div class="row task-alert-head">
@@ -60,8 +63,9 @@
           <h2 data-i="canvasReady"></h2>
           <small id="caption"></small>
           <div class="cols" id="imageSetup">
-            <button id="connectRelay" data-i="connectRelay" aria-haspopup="dialog"></button>
+            <button id="connectRelay" data-i="connectRelay" aria-haspopup="dialog" hidden></button>
             <button id="connectNovel" data-i="connectNovel" aria-haspopup="dialog"></button>
+            <button id="connectThird" data-i="third_party" aria-haspopup="dialog"></button>
           </div>
           <button id="chooseBase" aria-haspopup="dialog"><i data-icon="plus"></i><span data-i="importBase"></span></button>
         </div>
@@ -83,6 +87,7 @@
         <div class="row spread">
           <div class="seg row" id="studioPolarity" role="group" data-tip="write">
             <button data-value="positive" data-i="positive" class="active"></button>
+            <button data-value="negative" data-i="negative"></button>
             <button data-value="ai" data-i="ai"></button>
           </div>
           <button id="seePrompt"><i data-icon="pen"></i><span data-i="fullEditor"></span></button>
@@ -104,9 +109,25 @@
         <button class="alert-toggle" data-alert-toggle aria-pressed="true"><i data-icon="bell"></i><span></span></button>
         <small id="lastSeed"></small>
       </div>
-      <div id="studioQuickSizes" class="row rail" role="group" aria-labelledby="sizeLabel" data-hscroll>
-        <button id="quickSwap" data-tip="swapSize">⇄ <span data-i="quickSwap"></span></button>
-        <button id="moreSizes"><span data-i="moreSizes"></span> ▾</button>
+      <div id="studioQuickParams" class="stack">
+        <div id="studioQuickModels" class="row rail" role="group" aria-labelledby="modelLabel" data-hscroll></div>
+        <div id="studioQuickSizes" class="row rail" role="group" aria-labelledby="sizeLabel" data-hscroll>
+          <button id="quickSwap" data-tip="swapSize">⇄ <span data-i="quickSwap"></span></button>
+          <button id="moreSizes"><span data-i="moreSizes"></span> ▾</button>
+        </div>
+        <div id="studioQuickTune" class="row rail" role="group" data-hscroll>
+          <span class="qp-tag" data-i="stepsLabel"></span>
+          <button type="button" data-qstep="23" aria-pressed="false">23</button>
+          <button type="button" data-qstep="28" class="active" aria-pressed="true">28</button>
+          <button type="button" data-qstep="35" aria-pressed="false">35</button>
+          <button type="button" data-qstep="50" aria-pressed="false">50</button>
+          <span class="qp-sep" aria-hidden="true"></span>
+          <span class="qp-tag">CFG</span>
+          <button type="button" data-qscale="4.5" aria-pressed="false">4.5</button>
+          <button type="button" data-qscale="5" class="active" aria-pressed="true">5</button>
+          <button type="button" data-qscale="6" aria-pressed="false">6</button>
+          <button type="button" data-qscale="7" aria-pressed="false">7</button>
+        </div>
       </div>
       <div id="glance" class="row">
         <button id="seeParams"><i data-icon="sliders"></i><span></span></button>
@@ -278,7 +299,7 @@
           <strong id="scheduleLabel" data-i="noiseSchedule"></strong>
           <div id="noise_schedule" role="group" aria-labelledby="scheduleLabel" class="choices"></div>
           <div class="row param-inputs">
-            <label><span data-i="scaleLabel"></span><input id="scale" type="number" inputmode="decimal" min="0" max="10" step="0.1" value="5" aria-describedby="scaleHint"></label>
+            <label><span data-i="scaleLabel"></span><input id="scale" type="number" inputmode="decimal" min="0" max="10" step="any" value="5" aria-describedby="scaleHint"></label>
             <div class="seed-field">
               <label for="seed" data-i="seedLabel"></label>
               <div class="row"><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" data-p="random" aria-describedby="seedHint">
@@ -365,6 +386,10 @@
         <button id="galleryMulti" aria-pressed="false" data-i="multiSelect"></button>
         <button class="sub" data-import><i data-icon="plus"></i><span data-i="import"></span></button>
       </div>
+      <button id="vaultOpen" type="button" aria-haspopup="dialog" aria-controls="vaultDialog" hidden>
+        <i data-icon="folder"></i><span data-i="vaultTitle"></span>
+        <small id="vaultStatus" role="status"></small><i data-icon="chevron"></i>
+      </button>
       <button id="galleryOrganize" aria-controls="galleryOrganizePanel" aria-expanded="false">
         <span data-i="organize"></span><small id="namingBadge"></small><i data-icon="chevron"></i>
       </button>
@@ -617,13 +642,19 @@
   </dialog>
   <dialog id="config">
     <div class="row spread"><h2 data-i="settings"></h2><button class="icon" data-close autofocus data-tip="close"><i data-icon="close"></i></button></div>
-    <button class="primary tour-start" data-i="tourStart"></button>
-    <label class="row spread tour-pref"><span data-i="tourAuto"></span><input type="checkbox" role="switch" data-tour-auto></label>
+    <div id="settingsSections" class="row" role="group" data-tip="settings">
+      <button type="button" id="accountTab" aria-pressed="true"><i data-icon="person"></i><span data-i="accountTab"></span></button>
+      <button type="button" id="modelsTab" aria-pressed="false" aria-controls="providerForm"><i data-icon="spark"></i><span data-i="modelsTab"></span></button>
+    </div>
     <div class="seg row" id="channels" role="group" data-tip="imageChannel">
-      <button data-channel="shang_relay" data-i="shang_relay"></button>
+      <button data-channel="shang_relay" data-i="shang_relay" hidden></button>
       <button data-channel="official" data-i="official"></button>
       <button data-channel="third_party" data-i="third_party"></button>
     </div>
+    <article class="row spread" id="mobileOta" hidden>
+      <div><strong id="mobileOtaVersion"></strong><small id="mobileOtaStatus" role="status"></small></div>
+      <button type="button" class="sub" id="mobileOtaCheck" data-i="relayCheck"></button>
+    </article>
     <form id="credentials">
       <div class="row spread"><strong data-i="novelAccount"></strong><small id="status" role="status"></small></div>
       <div class="row">
@@ -653,67 +684,9 @@
       <small role="status" id="thirdStatus"></small>
     </form>
     <article class="stack" id="relayPanel" hidden>
-      <div class="row" id="relayConnection">
-        <i data-icon="lock"></i><strong id="relayHost"></strong>
-        <button id="relayEdit" aria-controls="relayAddress" aria-expanded="false" data-i="relayEdit"></button>
-      </div>
-      <div class="stack" id="relayAddress" hidden>
-        <input id="relayUrl" type="url" data-tip="serverUrl" data-p="relayPlaceholder" autocomplete="off" autocapitalize="none" spellcheck="false">
-        <div class="cols">
-          <button class="sub" id="relayDefault" data-i="relayDefault"></button>
-          <button id="relayApply" class="primary" data-i="useServer" hidden></button>
-        </div>
-      </div>
+      <small id="relayHost" hidden></small>
       <div id="relaySite" class="stack">
-        <div id="relayAccount" class="stack" hidden>
-          <div class="stack" id="relayWallet">
-            <div class="row spread">
-              <div><small data-i="relayImageBalance"></small><strong id="relayCredits"></strong></div>
-              <button class="sub" id="relayRefresh" data-i="relayRefresh"></button>
-            </div>
-            <div class="row spread"><small data-i="relayPaidBalance"></small><b id="relayPaidCredits"></b></div>
-            <small id="relayMembership" hidden></small>
-            <div class="row spread"><small data-i="relayReserved"></small><b id="relayReserved"></b></div>
-            <div class="row spread"><small data-i="relayLimit"></small><b id="relayLimit"></b></div>
-          </div>
-          <button id="relayResume" data-i="relayResume" hidden></button>
-          <div class="stack" id="relayWaiting" hidden>
-            <div class="row spread"><strong data-i="relayPending"></strong><b id="relayDue"></b></div>
-            <small id="relayCheckHint" role="status"></small>
-            <button id="relayVerify" class="primary" data-i="relayVerify"></button>
-            <button id="relayReopen" data-i="relayReopen"></button>
-          </div>
-          <div class="stack" id="relaySuccess" role="status" hidden>
-            <strong id="relaySuccessText"></strong>
-            <button id="relayUseAI" data-i="relayUseAI" hidden></button>
-          </div>
-        </div>
-        <details id="relayShop" open>
-          <summary><i data-icon="gem"></i><span data-i="relayTopUp"></span><small id="relayPaymentLabel" hidden></small></summary>
-          <div class="stack">
-            <div class="seg row" id="relayPayment" role="group" data-tip="relayPaymentMethod" hidden>
-              <button data-value="afdian" data-i="relayAfdian"></button>
-              <button data-value="manual" data-i="relayManual"></button>
-              <button data-value="epay" data-i="relayEpay"></button>
-            </div>
-            <div class="stack" id="relayOrderList"></div>
-            <small id="relayEstimateHint" hidden></small>
-            <div id="relayShopActions">
-              <button id="relayProducts" data-i="relayProducts"></button>
-              <button id="relayOrders" data-i="relayOrders" hidden></button>
-              <button id="relayPricing" type="button" data-i="relayPricing"></button>
-            </div>
-            <div class="row" id="relayVoucher" hidden>
-              <input id="relayCdk" type="password" data-p="relayCodeHint" data-tip="relayCodeHint" autocomplete="off" required>
-              <button class="sub" id="relayRedeem" data-i="relayRedeem"></button>
-            </div>
-          </div>
-        </details>
         <form id="relayAuth" class="stack">
-          <div class="row" id="relayPendingTopup" hidden>
-            <span role="status"></span>
-            <button type="button" id="relayCancelTopup" data-i="cancel"></button>
-          </div>
           <div class="row" id="relayTabs">
             <button type="button" data-value="login" data-i="relayLogin"></button>
             <button type="button" data-value="register" data-i="relaySignup"></button>
@@ -732,7 +705,27 @@
             <button class="primary" id="relaySignIn" data-i="relayLogin"></button>
           </div>
           <p data-i="relayRememberHint"></p>
+          <small id="relayAuthMessage" role="status" aria-live="polite" hidden></small>
         </form>
+        <div id="relayOverview" hidden>
+          <div id="relayAccount" hidden>
+            <div id="relayWallet">
+              <div class="row">
+                <small data-i="relayCredits"></small>
+                <button id="relayRefresh" type="button" data-tip="relayRefresh">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 11a8 8 0 1 0-2.3 6.7M20 4v7h-7"/>
+                  </svg>
+                </button>
+              </div>
+              <strong id="relayCredits"></strong>
+            </div>
+          </div>
+          <button id="relayPricingShortcut" type="button" hidden>
+            <span data-i="quotaPortal"></span><i data-icon="arrow"></i>
+          </button>
+        </div>
+        <button id="relayResume" data-i="relayResume" hidden></button>
         <div id="relayPool" hidden></div>
         <div class="stack" id="relayAccountTools" hidden>
           <button id="relayLogout" class="danger" data-i="relayLogout"></button>
@@ -743,10 +736,17 @@
             <i data-icon="palette"></i><span><span data-i="relayGallery"></span><br><small data-i="relayGalleryHint"></small></span>
           </button>
           <button id="relayCheck"><i data-icon="lock"></i><span data-i="relayCheck"></span></button>
-          <button id="relayPricingShortcut" type="button"><i data-icon="gem"></i><span data-i="relayPricing"></span></button>
         </div>
         <small id="relayReport" role="status" hidden></small>
         <button id="otaRestart" class="primary" data-i="otaRestart" hidden></button>
+      </div>
+      <button id="relayAdvancedToggle" type="button" aria-controls="relayAddress" aria-expanded="false" data-i="relayAdvanced"></button>
+      <div class="stack" id="relayAddress" hidden>
+        <input id="relayUrl" type="url" data-tip="serverUrl" data-p="relayPlaceholder" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <div class="cols">
+          <button class="sub" id="relayDefault" data-i="relayDefault"></button>
+          <button id="relayApply" class="primary" data-i="useServer" hidden></button>
+        </div>
         <details>
           <summary data-i="otaKey"></summary>
           <input id="otaKey" autocomplete="off" autocapitalize="none" data-tip="otaKey" spellcheck="false">
@@ -787,7 +787,7 @@
         <div class="stack" id="relayKeyList"></div>
       </div>
     </details>
-    <form id="providerForm">
+    <form id="providerForm" hidden>
       <strong data-i="assistant"></strong>
       <button type="button" id="settingsHostedAI" class="hosted-ai" hidden></button>
       <div id="connectedProviders" class="row rail" data-hscroll role="group" data-tip="modelConnected" hidden></div>
@@ -821,6 +821,8 @@
       <button type="button" id="forgetAI" class="danger"><i data-icon="trash"></i><span data-i="forget"></span></button>
       <p data-i="security"></p>
     </form>
+    <button class="primary tour-start" data-i="tourStart"></button>
+    <label class="row spread tour-pref"><span data-i="tourAuto"></span><input type="checkbox" role="switch" data-tour-auto></label>
     <article id="appearance">
       <strong data-i="appearance"></strong>
       <div class="seg row" id="themes">
@@ -899,6 +901,40 @@
       <button id="fromGallery"><i data-icon="image"></i><span data-i="library"></span></button>
       <button data-import><i data-icon="plus"></i><span data-i="pickPhoto"></span></button>
     </div>
+  </dialog>
+  <dialog id="vaultWelcome" aria-labelledby="vaultWelcomeTitle" aria-describedby="vaultWelcomeInfo vaultWelcomePrior">
+    <div class="row"><i data-icon="folder"></i><strong data-i="vaultLocal"></strong></div>
+    <h2 id="vaultWelcomeTitle" data-i="vaultWelcomeTitle"></h2>
+    <p id="vaultWelcomeInfo" data-i="vaultIntro"></p>
+    <p id="vaultWelcomePrior" data-i="vaultWelcomePrior"></p>
+    <small data-i="vaultSafety"></small>
+    <p id="vaultMessage" role="status" aria-live="polite" hidden></p>
+    <button type="button" class="primary" id="vaultChoose" autofocus></button>
+    <button type="button" id="vaultLater" data-i="vaultLater" data-close></button>
+  </dialog>
+  <dialog id="vaultDialog" aria-labelledby="vaultHeading">
+    <div class="row spread"><h2 data-i="vaultTitle" id="vaultHeading"></h2>
+      <button class="icon" data-close data-tip="close"><i data-icon="close"></i></button>
+    </div>
+    <div class="vault-card">
+      <i data-icon="folder"></i><strong id="vaultBadge"></strong>
+      <div id="vaultCounts" hidden>
+        <span><span data-i="vaultStyleCount"></span><b id="vaultArtistCount"></b></span>
+        <span><span data-i="vaultRefCount"></span><b id="vaultReferenceCount"></b></span>
+        <span><span data-i="vaultPromptCount"></span><b id="vaultPromptCount"></b></span>
+      </div>
+      <p id="vaultInfo" role="status" aria-live="polite"></p>
+      <progress id="vaultProgress" hidden></progress>
+    </div>
+    <div id="vaultControls" class="stack">
+      <button id="vaultNew" class="primary" data-i="vaultNew"></button>
+      <button id="vaultRestore" data-i="vaultRestore"></button>
+      <button id="vaultSync" class="primary" data-i="vaultResync"></button>
+      <button id="vaultRelink" data-i="vaultRelink"></button>
+      <button id="vaultInstall" data-i="otaDownload"></button>
+    </div>
+    <p id="vaultNote" data-i="vaultNotice"></p>
+    <small id="vaultPrivacy" data-i="vaultSafety"></small>
   </dialog>
   <dialog id="folderManagerDialog" aria-labelledby="folderHeading">
     <div class="row spread">

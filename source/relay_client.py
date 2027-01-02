@@ -39,7 +39,7 @@ _HINTS = {
     'MAIL_NOT_CONFIGURED': '服务器暂未配置邮件服务，暂时无法发送验证码，请联系站长或稍后再试',
     'MAIL_FAILED': '验证码邮件发送失败，请检查邮箱地址，稍后重试',
     'RESEND_NOT_CONFIGURED': '服务器尚未配置验证码邮件服务，请联系站长',
-    'LOGIN_FAILED': '用户名或密码不正确',
+    'LOGIN_FAILED': '用户名、注册邮箱或密码不正确',
     'OTP_INVALID': '邮箱验证码不正确',
     'OTP_EXPIRED': '验证码已过期，请重新获取',
     'OTP_COOLDOWN': '验证码发送过于频繁，请稍后再试',
@@ -322,6 +322,12 @@ class RelayClient:
                     third_party_profiles=[{k: p[k] for k in ('id', 'name', 'base_url', 'last_tested_at')}
                                           for p in c['third_party_profiles']],
                     logged_in=bool(session), pending_job=bool(pending), pending_jobs=pending)
+
+    def retire_shang_relay(self):
+        with self._lock:
+            c = self._config
+            if c.get('mode') == 'shang_relay' or c.get('session'):
+                self._save(mode='official' if c.get('mode') == 'shang_relay' else c['mode'], session=None)
 
     def _shang(self):
         c = self._config
@@ -635,9 +641,17 @@ class Route:
         if action == 'order':
             if data['channel'] not in ('manual', 'epay', 'afdian'):
                 raise ValueError('请选择人工收款、易支付或爱发电')
-            return self._call('payments/orders', dict(sku=data['sku'], channel=data['channel']))
+            body = dict(sku=data['sku'], channel=data['channel'])
+            if 'type' in data:
+                pay_type = data['type']
+                if data['channel'] != 'epay' or pay_type not in ('wxpay', 'alipay'):
+                    raise ValueError('请选择微信支付或支付宝')
+                body['type'] = pay_type
+            return self._call('payments/orders', body)
         if action == 'check_order':
             return self._call('payments/orders/' + _id(data['id']) + '/check', {})
+        if action == 'cancel_order':
+            return self._call('payments/orders/' + _id(data['id']) + '/cancel', {})
         if action == 'proof':
             return self._call('payments/orders/' + _id(data['id']) + '/proof',
                               dict(proof_note=data['proof_note'], proof_ref=data['proof_ref']))
@@ -652,6 +666,12 @@ class Route:
         if action == 'revoke_key':
             return self._call('api-keys/' + _id(data['id']) + '/revoke', {})
         raise ValueError('不支持的云端操作')
+
+    def desktop_portal_ticket(self):
+        if self.mode != 'shang_relay':
+            return ''
+        data = self._call('account/desktop-portal-ticket', {})
+        return data.get('ticket', '') if isinstance(data, dict) else ''
 
     def account(self):
         if self.mode == 'third_party':

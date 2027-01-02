@@ -720,3 +720,46 @@ body.workspace26.workspace-v2.ui-polish .viewer.walkthrough-gallery.gallery-coll
 body.workspace26.workspace-v2.ui-polish #liveMangaBoard.walkthrough-preview #mangaStudioDialog{display:grid}
 #liveMangaBoard.walkthrough-preview #mangaPage{display:none}
 #walkthroughPage{height:100%;max-width:min(100%,34vw);flex:none;margin:auto;color:var(--gold);background:var(--panel);box-shadow:0 12px 28px #180e0426}
+/* 2.0.175 Minimalist Studio & Quick-Return Polish */
+body.workspace26.workspace-v2.ui-polish .viewer-identity{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto}
+#v2WorkspaceBar{display:flex;align-items:center;gap:6px;padding:3px 12px;min-height:30px;border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent);background:var(--panel,#fff)}
+#v2WorkspaceBar[hidden],body.manga-board-on #v2WorkspaceBar,body.lineage-browser-on #v2WorkspaceBar{display:none;min-height:0;height:0;padding:0;border:0}
+body.workspace26:not(.v2-workspaces-ready):has(#v2WorkspaceBar:not([hidden])) .workspace{height:calc(100vh - 80px);min-height:0}
+#v2WorkspaceBlankTab{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;flex:none;color:var(--gold,#b5813a);background:color-mix(in srgb,var(--gold,#b5813a) 12%,transparent);border:1px solid color-mix(in srgb,var(--gold,#b5813a) 28%,transparent)}
+#v2WorkspaceTabs{display:flex;align-items:center;gap:5px;overflow-x:auto;scrollbar-width:none;min-width:0;flex:0 1 auto;padding:0}
+#v2WorkspaceTabs::-webkit-scrollbar{display:none}
+#v2WorkspaceBar .v2-workspace-tab{display:inline-flex;align-items:center;gap:3px;max-width:176px;height:24px;padding:0 6px 0 9px;border-radius:999px;border:1px solid color-mix(in srgb,currentColor 12%,transparent);background:transparent;flex:none}
+#v2WorkspaceBar .v2-workspace-tab.active{background:color-mix(in srgb,var(--gold,#b5813a) 14%,transparent);border-color:color-mix(in srgb,var(--gold,#b5813a) 42%,transparent)}
+#v2WorkspaceBar .v2-workspace-close{opacity:.65;font-size:14px;line-height:1;width:20px;height:20px;min-height:20px;flex:0 0 20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;position:relative;z-index:2}
+#v2WorkspaceBar .v2-workspace-close:hover{opacity:1;background:color-mix(in srgb,var(--gold,#b5813a) 18%,transparent);color:var(--gold,#905f2b)}
+#v2WorkspaceBar .v2-workspace-actions{display:flex;align-items:center;gap:4px;flex:none;margin-left:4px}
+#v2WorkspaceBar .v2-workspace-action{height:24px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:500;border:1px solid color-mix(in srgb,currentColor 14%,transparent);background:transparent;color:inherit;cursor:pointer;white-space:nowrap}
+#v2WorkspaceBar .v2-workspace-action:hover{border-color:var(--gold,#b5813a);color:var(--gold,#b5813a);background:color-mix(in srgb,var(--gold,#b5813a) 10%,transparent)}
+body.workspace26.workspace-v2.ui-polish .workspace>.panel>.workspace-pane-handle{min-height:6px;height:6px;padding:0 8px;overflow:hidden;opacity:.18;font-size:10px;border-bottom-color:transparent;transition:height .15s ease,opacity .15s ease,padding .15s ease}
+body.workspace26.workspace-v2.ui-polish .workspace>.panel>.workspace-pane-handle:hover,body.workspace26.workspace-v2.ui-polish .workspace>.panel>.workspace-pane-handle:focus-visible{height:24px;padding:2px 10px;opacity:.92}
+#imageStage #stageOverlayBar{opacity:.92;transition:opacity .16s ease}
+#imageStage:hover #stageOverlayBar,#imageStage:focus-within #stageOverlayBar{opacity:1}
+.quick-return-pill,#mangaStudioDialog>header #mangaClose,#lineageWorkspace #lineageReturnEditor,#artistPanel #artistBack,#preciseReferencePanel #preciseReferenceBack,#imageEditPanel #imageEditBack,#characterCoordsPanel #characterCoordsClose{display:inline-flex;align-items:center;gap:4px;padding:3px 11px;min-height:28px;border-radius:999px;font-size:12px;font-weight:650;color:var(--gold,#8b5a1e);background:var(--accent-soft,rgba(181,129,58,.14));border:1px solid var(--gold-line,rgba(181,129,58,.44));white-space:nowrap;cursor:pointer;flex:none}
+.quick-return-pill:hover,#mangaStudioDialog>header #mangaClose:hover,#lineageWorkspace #lineageReturnEditor:hover,#artistPanel #artistBack:hover,#preciseReferencePanel #preciseReferenceBack:hover,#imageEditPanel #imageEditBack:hover,#characterCoordsPanel #characterCoordsClose:hover{background:var(--gold,#a87128);color:var(--panel,#fff);border-color:var(--gold,#a87128)}
+#artistPanel #artistBack::before,#preciseReferencePanel #preciseReferenceBack::before,#imageEditPanel #imageEditBack::before,#lineageWorkspace #lineageReturnEditor::before,#characterCoordsPanel #characterCoordsClose::before{content:'← ';font-weight:700}
+#artistPanel #artistBack,#mangaStudioDialog>header #mangaClose{order:-1;margin-left:0}
+body.workspace26 #liveMangaBoard #mangaStudioDialog>header #mangaClose{margin-left:0;padding:3px 7px}
+#stageCoordsLayer .stage-coords-return{position:absolute;top:10px;right:10px;z-index:8;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+#stageInpaintBar .stage-inpaint-return,#stageMangaBar .stage-manga-return{margin-left:auto}
+body.workspace26.workspace-v2.ui-polish .top-actions{position:relative}
+body.workspace26.workspace-v2.ui-polish #accountLabel .seat-mini-tag{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:11px;font-weight:600;color:var(--gold,#b5813a);background:color-mix(in srgb,var(--gold,#b5813a) 16%,transparent);border:1px solid color-mix(in srgb,var(--gold,#b5813a) 35%,transparent);vertical-align:middle}
+body.workspace26.workspace-v2.ui-polish .account-quota-popover{position:absolute;top:calc(100% + 8px);right:0;z-index:1200;width:248px;padding:12px 14px;border-radius:14px;background:var(--panel,#fff);color:var(--ink,#1f2924);border:1px solid color-mix(in srgb,var(--gold,#b5813a) 32%,transparent);box-shadow:0 14px 36px rgba(0,0,0,.18);text-align:left}
+#accountQuotaPopover[hidden],body.workspace26.workspace-v2.ui-polish .account-quota-popover[hidden]{display:none}
+body.workspace26.workspace-v2.ui-polish .aqp-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;font-size:12.5px}
+body.workspace26.workspace-v2.ui-polish .aqp-head span{font-size:11px;color:var(--gold,#b5813a);font-weight:600}
+body.workspace26.workspace-v2.ui-polish .aqp-row{display:flex;justify-content:space-between;font-size:11.5px;margin-top:6px;opacity:.92}
+body.workspace26.workspace-v2.ui-polish .aqp-bar{height:5px;border-radius:999px;overflow:hidden;margin-top:4px;background:color-mix(in srgb,currentColor 12%,transparent)}
+body.workspace26.workspace-v2.ui-polish .aqp-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#b88642,#e0b56d)}
+#taskNotifyToggleBtn:not(.muted) i{background:var(--gold,#905f2b);color:var(--panel,#fff)}
+#taskNotifyDock{--jade:var(--gold,#905f2b)}
+body.workspace26.workspace-v2.ui-polish .aqp-sub{display:block;font-size:10.5px;opacity:.68;margin-top:3px}
+.aqp-portal-btn{display:block;width:100%;margin-top:9px;padding:6px 10px;border-radius:999px;font-size:11.5px;font-weight:650;color:var(--panel,#fff);background:var(--gold,#905f2b);border:0;cursor:pointer;text-align:center}
+.aqp-portal-btn:hover{filter:brightness(1.08)}
+#relayWallet .relay-seat-progress{flex:1 0 100%;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+@media(prefers-reduced-motion:no-preference){body.workspace26.workspace-v2.ui-polish #mainImage:not([hidden]){animation:shangImgIn .2s ease-out}@keyframes shangImgIn{from{opacity:.55;transform:scale(.994)}to{opacity:1;transform:none}}}
+.ui-polish #previewTitleBadge.inline-title-pill{display:inline-flex;align-items:center;gap:4px;max-width:220px;padding:2px 8px;border-radius:6px;border:1px solid transparent;border-bottom-color:rgba(128,128,128,.24);font-size:13px;font-weight:500}.ui-polish #previewTitleBadge.inline-title-pill:hover{background:rgba(128,128,128,.08);border-color:rgba(181,129,58,.4)}.ui-polish #previewTitleBadge.inline-title-pill::after{content:'✎';font-size:11px;opacity:.45}.ui-polish #previewTitleBadge.inline-title-pill:hover::after{opacity:1;color:var(--gold,#b5813a)}

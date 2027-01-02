@@ -166,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
 class Offline(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryLibrary()))
+        self.enterContext(patch.object(app, 'PURE_LOCAL_WORKBENCH', False))
         server = self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.base = f'http://127.0.0.1:{server.server_port}'
         # Always use loopback, never the desktop's configured system proxy.
@@ -586,6 +587,39 @@ class DesktopTests(Offline):
         with self.assertRaises(ValueError):
             rpc('order', dict(request, channel='other'))
 
+    def test_epay_order_types_and_legacy_body(self):
+        self.login()
+        for extra in ({'type': 'wxpay'}, {'type': 'alipay'}, {}):
+            request = dict(sku='pack_std_10', channel='epay', **extra)
+            self.api.relay('order', request)
+            method, url, body, headers = self.server.calls[-1]
+            self.assertEqual((method, url, body), ('POST', '/v1/payments/orders', request))
+            self.assertEqual(headers['Authorization'], 'Bearer original')
+
+    def test_epay_invalid_type_never_posts(self):
+        self.login()
+        for pay_type in ('card', 'WXPAY', '', None, ['wxpay']):
+            with self.subTest(pay_type=pay_type), self.assertRaises(ValueError):
+                self.api.relay('order', dict(sku='pack_std_10', channel='epay', type=pay_type))
+        self.assertFalse(self.calls('/v1/payments/orders'))
+
+    def test_cancel_order_authenticated_post_preserves_result(self):
+        self.login()
+        path = '/v1/payments/orders/ord_abc/cancel'
+        for paid in (False, True):
+            reply = dict(order_id='ord_abc', paid=paid, cancelled=not paid)
+            self.server.files[path] = reply
+            self.assertEqual(self.api.relay('cancel_order', dict(id='ord_abc')), reply)
+            method, url, body, headers = self.server.calls[-1]
+            self.assertEqual((method, url, body), ('POST', path, {}))
+            self.assertEqual(headers['Authorization'], 'Bearer original')
+        with self.assertRaises(ValueError):
+            self.api.relay('cancel_order', dict(id='..'))
+        self.api.relay('logout', {})
+        with self.assertRaisesRegex(ValueError, '请先登录'):
+            self.api.relay('cancel_order', dict(id='ord_abc'))
+        self.assertEqual(len(self.calls(path)), 2)
+
     def test_check_order_uses_authenticated_post(self):
         self.login()
         rpc = self.api.relay
@@ -646,7 +680,7 @@ class DesktopTests(Offline):
     def test_open_pricing_anchor_is_a_fragment_only(self):
         base = self.api.relay('state', {})['base_url']
         with patch('app.webbrowser.open', return_value=True) as launch:
-            for anchor in ('cloud-seats', 'A_0-' * 16):
+            for anchor in ('quota-center', 'cloud-seats', 'A_0-' * 16):
                 self.api.relay('open_pricing', {'anchor': anchor})
                 launch.assert_called_once_with(base + '/pricing#' + anchor)
                 launch.reset_mock()
@@ -894,7 +928,8 @@ class DesktopTests(Offline):
         self.assertIsNone(run['approval'])
 
     def test_director_budget_preserved_across_channel_change(self):
-        self.assertEqual(app.VERSION, '2.0.166')
+        self.assertEqual(app.APP_VERSION, '2.0.178')
+        self.assertEqual(app.VERSION, app.APP_VERSION)
         self.assertEqual(self.api.bootstrap()['director_budget_mode'], 'saver')
         self.api.save_director_budget_mode('original')
         self.login()
@@ -1387,21 +1422,25 @@ class UIInvariants(unittest.TestCase):
   assert.equal(bars.length,0);
   api.relay=async action=>{
     calls.push(action);
-    return action==='check_update'?{available:true,version:'2.0.164'}:{applied:true};
+    if(action==='check_update')return {available:true,version:'2.0.164'};
+    if(action==='apply_update')return {applied:true};
+    if(action==='restart_app')return {restarting:true};
+    return {};
   };
   await checkStartupUpdate();
   assert.deepEqual(calls,['check_update']);
   const [update,close]=bars[0].children;
   assert.match(update.textContent,/2\.0\.164/);
   await Promise.all([update.onclick(),update.onclick()]);
-  assert.deepEqual(calls,['check_update','apply_update']);
-  assert.equal(update.textContent,'已更新，请重启工作台生效');
+  assert.deepEqual(calls,['check_update','apply_update','restart_app']);
+  assert.equal(update.textContent,'已更新，正在自动重启…');
   close.onclick();
   assert.equal(bars.length,0);
 """)
 
     def test_hosted_model_prices_thinking_and_settled_receipt(self):
         check_ui(self, r"""
+  PURE_LOCAL_WORKBENCH=false;
   const model=$('relayAiModel'),thinking=$('relayAiThinking'),price=$('relayAiPrice'),unit=$('relayAiUnitPrice');
   const saved=[],errors=[];
   const flash={model:'deepseek-flash',model_label:'DeepSeek Flash',price_label:'输入 ¥1 · 输出 ¥2 / 百万 Token',
@@ -1464,6 +1503,7 @@ class UIInvariants(unittest.TestCase):
 
     def test_hosted_send_without_own_model_and_one_line_receipt(self):
         check_ui(self, r"""
+  PURE_LOCAL_WORKBENCH=false;
   const noop=()=>{},input=$('chatInput'),toggle=$('relayAiEnabled'),send=$('relayAiSend');
   const calls=[],statuses=[],checkpointed=[],saved=[];
   document.body={classList:{contains:()=>false}};
@@ -1554,6 +1594,7 @@ class UIInvariants(unittest.TestCase):
 
     def check_checkout(self, scenario):
         check_ui(self, r"""
+  PURE_LOCAL_WORKBENCH=false;
   // Advance the actual checkout callbacks, never sleep or open a payment page.
   const noop=()=>{},flush=()=>new Promise(setImmediate),timers=new Set();
   let now=0;
@@ -1582,6 +1623,10 @@ class UIInvariants(unittest.TestCase):
   }));
   const pay={relay:'order',channelType:'afdian'},check={relay:'check_order'};
   const payButton={dataset:pay},checkButton={dataset:check,cloneNode:()=>({dataset:{...check}})};
+  const cancelButton={dataset:{relay:'cancel_order'}},authLabel={},loginHint={};
+  const [wx,ali]=['wxpay','alipay'].map(payType=>({dataset:{relay:'order',channelType:'epay',payType}}));
+  const [epay,manual]=['epay','manual'].map(channelType=>({dataset:{relay:'order',channelType}}));
+  const paymentButtons=[payButton,manual,epay,wx,ali];
   const select=$('relayProductSelect'),legacy=$('relayProducts'),grid=$('relayProductGrid');
   globalThis.Option=class {constructor(text,value){Object.assign(this,{text,value});}};
   for(const field of [select,legacy]){
@@ -1589,12 +1634,14 @@ class UIInvariants(unittest.TestCase):
     Object.defineProperty(field,'value',{get(){return this.options?.[this.selectedIndex]?.value||'';},
       set(sku){this.selectedIndex=this.options.findIndex(item=>item.value===sku);}});
   }
-  Object.assign(document,{body:{classList:{contains:()=>false}},addEventListener:noop,
+  window.addEventListener=(name,fn)=>events[name]=fn;
+  Object.assign(document,{body:{classList:{contains:()=>false}},addEventListener:(name,fn)=>events[name]=fn,
     createElement:()=>({dataset:{},append:noop})});
   Object.assign(dialog,{open:true,addEventListener:(name,fn)=>events[name]=fn,querySelector:()=>({}),
     close(){this.open=false;events.close();}});
-  Object.assign(controls,{querySelectorAll:key=>key==='[data-channel-type]'?[payButton]:key==='[data-channel]'?tabs:[],
-    querySelector:key=>key==='[data-relay="check_order"]'?checkButton:{},
+  Object.assign(controls,{querySelectorAll:key=>key==='[data-channel-type]'?paymentButtons:key==='[data-channel]'?tabs:[],
+    querySelector:key=>({'[data-relay="check_order"]':checkButton,'[data-relay="cancel_order"]':cancelButton,
+      '[data-auth="user-label"]':authLabel,'[data-auth="login-hint"]':loginHint})[key]||{},
     addEventListener:(name,fn)=>controls[name]=fn});
   $('artistDialog').addEventListener=$('chatInput').addEventListener=$('relayQR').removeAttribute=noop;
   $('relayOrders').append=$('relayOrders').replaceChildren=$('relayKeys').replaceChildren=noop;
@@ -1618,6 +1665,9 @@ class UIInvariants(unittest.TestCase):
     {model:'V5 Medium',economy_credits:1}],calls=[],checks=[],enabled=[],profiles=[];
   const count=key=>calls.filter(([name])=>name===key).length;
   let current,verify=()=>({paid:false});
+  const catalog={items,channels:{afdian_enabled:true}};
+  const v2={epay_enabled:true,epay_types:['wxpay','alipay'],manual_pay_enabled:false,afdian_enabled:false};
+  let cancellation={paid:false,cancelled:true};
   api={account:async()=>({...wallet}),ai_state:async()=>({active:'chatgpt',profiles}),
     set_shang_hosted_ai:async on=>{enabled.push(on);return on;},
     relay_ai_config:async()=>({enabled:true,model:'flash',model_label:'DeepSeek',ai_paid_credits:1000}),
@@ -1625,23 +1675,26 @@ class UIInvariants(unittest.TestCase):
       calls.push([action,data]);
       switch(action){
         case 'state':return {...state};
+        case 'login':Object.assign(state,{logged_in:true,mode:'shang_relay',username:data.username});return {...state};
         case 'shang_relay':Object.assign(state,data,{mode:action});return {...state};
         case 'set_base_url':case 'logout':Object.assign(state,data,{logged_in:false,username:''});return {...state};
         case 'wallet':return {...wallet};
-        case 'products':return {items,channels:{afdian_enabled:true}};
+        case 'products':return catalog;
         case 'pricing':return {rates};
         case 'order':return current={...data,order_id:'ord_'+count('order'),amount_fen:100,
           status:'CREATED',pay_url:'https://ifdian.net/order',credits:1000,bonus_credits:500};
         case 'orders':return {items:current?[{...current}]:[]};
+        case 'open_pricing':return true;
+        case 'cancel_order':return cancellation;
         case 'open_payment':return true;
         case 'check_order':checks.push(now);return verify();
         default:throw Error(action);
       }
     }};
-  async function click(dataset){
+  async function click(dataset,expectError=false){
     controls.click({target:{closest:()=>({dataset})}});
     await flush();
-    assert.equal(status.error,false,status.textContent);
+    assert.equal(status.error,expectError,status.textContent);
   }
   bindShangAI({shang_logged_in:true,shang_hosted_ai:false,shang_hosted_ai_model:'',shang_hosted_ai_thinking:false});
   bindRelayAccount();
@@ -1670,20 +1723,214 @@ class UIInvariants(unittest.TestCase):
   assert.equal($('relayShang').hidden,true);
 """)
 
+    def test_epay_controls_and_email_login(self):
+        html = (app.live_ui_dir() / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('data-relay="cancel_order">取消此未付订单', html)
+        self.assertIn('data-anchor="quota-center">前往官网额度中心 ↗', html)
+        for method, label in (('wxpay', '微信支付'), ('alipay', '支付宝')):
+            self.assertIn(f'data-channel-type="epay" data-pay-type="{method}" hidden>{label} ↗', html)
+        self.assertIn('用户名或注册邮箱</span><input id="relayUser" placeholder="用户名或注册邮箱"', html)
+        self.assertIn('可使用用户名或已验证的注册邮箱登录。', html)
+        self.check_checkout(r"""
+  assert.equal(authLabel.textContent,'用户名或注册邮箱');
+  assert.equal(loginHint.hidden,false);
+  function switchAuth(){
+    controls.click({target:{closest:()=>({id:'relaySwitchAuth',dataset:{}})}});
+  }
+  switchAuth();
+  assert.equal(loginHint.hidden,true);
+  assert.equal($('relayUser').placeholder,'用户名');
+  switchAuth();
+  assert.equal($('relayUser').placeholder,'用户名或注册邮箱');
+""")
+
+    def test_epay_channel_selection_and_legacy_fallback(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  await click({relay:'products'});
+  assert.equal(payButton.disabled,true);
+  assert.equal(manual.disabled,true);
+  assert.equal(epay.hidden,true);
+  for(const button of [wx,ali]){
+    assert.equal(button.disabled,false);
+    assert.equal(button.hidden,false);
+    await click(button.dataset);
+    assert.deepEqual(calls.filter(([action])=>action==='order').at(-1)[1],
+      {sku:'trial',channel:'epay',type:button.dataset.payType});
+  }
+  v2.epay_types=['alipay'];
+  await click({relay:'products'});
+  assert.ok(wx.hidden&&wx.disabled&&!ali.disabled);
+  items[0].epay_ready=false;
+  await click({relay:'products'});
+  assert.ok(ali.disabled);
+  delete items[0].epay_ready;
+  v2.epay_types=[];
+  await click({relay:'products'});
+  assert.ok([epay,wx,ali].every(button=>button.disabled));
+  delete v2.epay_types;
+  await click({relay:'products'});
+  assert.ok(!epay.hidden&&!epay.disabled&&wx.hidden&&ali.hidden);
+  await click(epay.dataset);
+  assert.deepEqual(calls.filter(([action])=>action==='order').at(-1)[1],{sku:'trial',channel:'epay'});
+""")
+
+    def test_epay_login_revalidates_selected_method(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  $('relayUser').focus=noop;
+  for(const changed of [true,false]){
+    await click({relay:'logout'});
+    await click({productIndex:'0'});
+    assert.equal($('relayPending').hidden,true);
+    await click(ali.dataset);
+    assert.match($('relayPendingText').textContent,/支付宝/);
+    if(changed)v2.epay_types=['wxpay'];
+    $('relayUser').value='user@example.org';
+    $('relayPassword').value='test';
+    await click({relay:'login'});
+    assert.equal(count('order'),changed?0:1);
+    assert.equal(state.username,'user@example.org');
+    v2.epay_types=['wxpay','alipay'];
+  }
+  assert.equal(current.type,'alipay');
+""")
+
+    def test_epay_poll_focus_debounce_and_paid(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  await click({relay:'products'});
+  await click(wx.dataset);
+  assert.equal(checkButton.hidden,false);
+  assert.equal(cancelButton.hidden,false);
+  assert.equal($('relayPay').textContent,'打开收银台 ↗');
+  document.hidden=true;events.visibilitychange();await advance(500);
+  assert.deepEqual(checks,[]);
+  document.hidden=false;events.visibilitychange();events.focus();await advance(200);
+  assert.deepEqual(checks,[700]);
+  await advance(3000);events.focus();await advance(200);
+  assert.deepEqual(checks,[700]);
+  await advance(2100);
+  assert.deepEqual(checks,[700,6000]);
+  verify=()=>({paid:true,granted_credits:123});
+  await advance(4000);events.focus();events.visibilitychange();await advance(200);
+  assert.deepEqual(checks,[700,6000,10200]);
+  assert.equal($('relaySuccess').hidden,false);
+  assert.match($('relaySuccessTitle').textContent,/\+123 点/);
+  assert.match($('accountBtn').title,/1530/);
+  assert.ok(cancelButton.hidden&&checkButton.hidden);
+  await advance(180000);
+  assert.equal(checks.length,3);
+""")
+
+    def test_epay_paid_callback_before_create_response(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  await click({relay:'products'});
+  const relay=api.relay;
+  api.relay=async(action,data)=>{
+    const reply=await relay(action,data);
+    if(action==='order')Object.assign(reply,{payment_status:'PAID',review_status:'CONFIRMED',pay_url:null});
+    return reply;
+  };
+  verify=()=>({paid:true,granted_credits:1500});
+  await click(ali.dataset);
+  assert.equal(count('order'),1);
+  assert.equal(count('open_payment'),0);
+  assert.deepEqual(calls.find(([name])=>name==='check_order'),['check_order',{id:current.order_id}]);
+  assert.ok(!$('relaySuccess').hidden&&$('relayOrder').hidden);
+  assert.match(status.textContent,/支付已到账/);
+""")
+
+    def test_epay_reopen_retains_cashier_and_check(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  await click({relay:'products'});
+  await click(ali.dataset);
+  await click({channel:'official'});await click({channel:'shang_relay'});
+  const url=current.pay_url;
+  delete current.pay_url;
+  await click({relay:'recharge'});
+  assert.ok(!$('relayPay').hidden&&!checkButton.hidden);
+  await click({relay:'open_payment'});
+  assert.deepEqual(calls.at(-1),['open_payment',{url}]);
+  current.pay_url='https://pay.invalid/updated';
+  dialog.close();dialog.open=true;events.toggle({newState:'open'});await flush();
+  assert.equal(count('open_payment'),2);
+  assert.ok(!$('relayPay').hidden&&!cancelButton.hidden&&!checkButton.hidden);
+  await click({relay:'open_payment'});
+  assert.deepEqual(calls.at(-1),['open_payment',{url:current.pay_url}]);
+  current.pay_url=null;
+  await click(check);
+  assert.equal(checks.length,1);
+  assert.ok($('relayPay').hidden&&!cancelButton.hidden&&!checkButton.hidden);
+  assert.equal(count('order'),1);
+""")
+
+    def test_epay_cancel_requires_confirmation_and_releases_order(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  await click({relay:'products'});
+  await click(wx.dataset);
+  cancellation={paid:false,cancelled:false};
+  await click(cancelButton.dataset,true);
+  assert.equal($('relayOrder').hidden,false);
+  cancellation.cancelled=true;
+  await click(cancelButton.dataset);
+  assert.deepEqual(calls.at(-1),['cancel_order',{id:current.order_id}]);
+  assert.ok($('relayOrder').hidden&&checkButton.hidden&&cancelButton.hidden&&$('relayPay').hidden);
+  assert.match(status.textContent,/已取消.*重新选择/);
+  await advance(130000);
+  assert.equal(checks.length,0);
+  await click({productIndex:'1'});await click(ali.dataset);
+  assert.equal(current.sku,'other');
+  verify=()=>({paid:false,order:{channel:'epay',payment_status:'FAILED'}});
+  await click(check);
+  assert.ok($('relayOrder').hidden&&cancelButton.hidden);
+""")
+
+    def test_epay_cancel_paid_refreshes_wallet(self):
+        self.check_checkout(r"""
+  catalog.channels=v2;
+  await click({relay:'products'});
+  await click(wx.dataset);
+  cancellation={paid:true,cancelled:false};
+  await click(cancelButton.dataset);
+  assert.equal(count('cancel_order'),1);
+  assert.ok(!$('relaySuccess').hidden&&$('relayOrder').hidden);
+  assert.match($('accountBtn').title,/1530/);
+  assert.match(status.textContent,/支付已到账/);
+  await advance(130000);
+  assert.deepEqual(checks,[]);
+""")
+
+    def test_epay_seat_quota_center_and_pool(self):
+        self.check_checkout(r"""
+  catalog.channels={...v2,seat_wechat_enabled:true,manual_pay_enabled:true};
+  catalog.seats=[{sku:'seat',price_fen:4900,seat_v5_cap:75,seat_v5_refill:15,standard_24h:200,
+    seat_daily_v5_full:9,afdian_ready:true,afdian_price_fen:5200}];
+  await click({relay:'products'});
+  assert.match(grid.innerHTML,/支持微信 \/ 支付宝 · 前往官网额度中心自助开通（到账即时生效）/);
+  assert.match(grid.innerHTML,/满池 75 Full · 24h 恢复 15 Full · V4\.5 标准图 24h 200 张/);
+  assert.doesNotMatch(grid.innerHTML,/仅限微信支付|加 Q 群|爱发电|每日 9 次|V4\.5 无限/);
+  const anchor=grid.innerHTML.match(/data-anchor="([^"]+)"/)[1];
+  await click({relay:'open_pricing',anchor});
+  assert.deepEqual(calls.at(-1),['open_pricing',{anchor:'quota-center'}]);
+  catalog.channels={epay_enabled:false,manual_pay_enabled:false};
+  await click({relay:'products'});
+  assert.doesNotMatch(grid.innerHTML,/仅限微信支付|加 Q 群/);
+  assert.match(grid.innerHTML,/data-anchor="cloud-seats"/);
+""")
+
     def test_web_seats_never_enter_checkout(self):
         self.check_checkout(r"""
   assert.doesNotMatch(grid.innerHTML,/cloud-seats/);
   const seat={sku:'cloud',name:'Shang 图像工作台 · Pro <1>',price_fen:4900,
     seat_monthly_anlas:1500,seat_daily_v5_full:15,remaining_seats:6};
-  const catalog={items:[items[0],{...seat,sku:'units',seat_units:1,remaining_seats:0},
-    {...seat,sku:'web',web_only:true,sold_out:true},items[1],{...items[0],sku:seat.sku}],
-    seats:[seat],channels:{afdian_enabled:true,seat_support_qq:'513978792'}};
-  const relay=api.relay;
-  api.relay=async(action,data)=>{
-    if(action==='products')return catalog;
-    if(action==='open_pricing'){calls.push([action,data]);return true;}
-    return relay(action,data);
-  };
+  catalog.items=[items[0],{...seat,sku:'units',seat_units:1,remaining_seats:0},
+    {...seat,sku:'web',web_only:true,sold_out:true},items[1],{...items[0],sku:seat.sku}];
+  catalog.seats=[seat];
+  catalog.channels={afdian_enabled:true,manual_pay_enabled:true,seat_support_qq:'513978792'};
   await click({relay:'products'});
   for(const field of [legacy,select])assert.deepEqual(field.options.map(x=>x.value),['trial','other']);
   assert.equal(grid.innerHTML.match(/data-product-index=/g).length,2);
@@ -1918,11 +2165,12 @@ class UIInvariants(unittest.TestCase):
     def test_afdian_availability_checkout_and_refresh(self):
         html = (app.live_ui_dir() / 'index.html').read_text(encoding='utf-8')
         self.assertIn('data-relay="order" data-channel-type="afdian" disabled>爱发电支付 ↗', html)
-        self.assertIn('data-relay="check_order">🔄 检测支付到账</button>', html)
+        self.assertIn('data-relay="check_order">🔄 我已付款 · 立即核验到账</button>', html)
         self.assertIn('data-relay="open_gallery">🎨 画风图鉴 · 投稿赚积分 ↗</button>', html)
         self.assertIn('data-relay="open_pricing">计费说明 ↗', html)
         self.assertIn('data-relay="orders">刷新订单</button>', html)
         check_ui(self, """
+  PURE_LOCAL_WORKBENCH=false;
   const noop=()=>{},controls=$('relayControls'),select=$('relayProducts'),status=$('accountStatus');
   const buttons=['manual','epay','afdian'].map(channelType=>({dataset:{relay:'order',channelType}}));
   const afdian=buttons[2],calls=[],orders=[];
@@ -2031,10 +2279,10 @@ class UIInvariants(unittest.TestCase):
   assert.equal(calls.filter(([action])=>action==='check_order').length,2);
   for(const button of buttons.slice(0,2)){
     await click(button);
-    assert.equal(check.hidden,true);
+    assert.equal(check.hidden,button.dataset.channelType==='manual');
     await click('orders');
   }
-  assert.equal(calls.filter(([action])=>action==='check_order').length,2);
+  assert.equal(calls.filter(([action])=>action==='check_order').length,3);
   orders.push({channel:'afdian',order_id:'past',status:'CREATED',amount_fen:1050});
   await click('orders');
   const past=$('relayOrders').last.children[1];
@@ -2143,6 +2391,36 @@ class UIInvariants(unittest.TestCase):
         self.assertIn('locale.css', css)
         self.assertIn(['LOCALE_SHANG_JS', 'i18n.js'], layout['scripts'])
         print(f'DOM: {len(parser.ids)} unique ({len(retained_ids)} retained), {len(original)} non-relay; CSS: {len(css)}')
+
+
+class PureLocalWorkbenchTests(unittest.TestCase):
+    def test_retires_shang_relay_and_keeps_official_and_third_party(self):
+        self.assertTrue(app.PURE_LOCAL_WORKBENCH)
+        root = Path(self.enterContext(TemporaryLibrary()))
+        legacy = RelayClient(root, app.crypt)
+        legacy._save(mode='shang_relay', session={'owner': 'u1', 'access_token': 'a', 'refresh_token': 'r', 'exp': 9999999999})
+        api = app.Api(root)
+        self.addCleanup(api.close)
+        st = api.relay('state', {})
+        self.assertEqual(st['mode'], 'official')
+        self.assertFalse(st['logged_in'])
+        self.assertTrue(st['pure_local'])
+        self.assertEqual(api.relay_ai_config(), {'enabled': False, 'retired': True, 'models': []})
+        for retired in ('login', 'shang_relay', 'products', 'order', 'sync', 'resume'):
+            with self.assertRaisesRegex(ValueError, '已下架'):
+                api.relay(retired, {})
+        opened = []
+        with patch('webbrowser.open', side_effect=lambda u: opened.append(u) or True):
+            self.assertTrue(api.relay('open_pricing', {'anchor': 'quota-center'}))
+        self.assertEqual(opened, ['https://nai.shangworlds.com/'])
+
+    def test_pure_local_ui_hides_shang_channel_and_hosted_ai(self):
+        check_ui(self, r"""
+  assert.equal(PURE_LOCAL_WORKBENCH, true);
+  shangAILogin(true);
+  assert.equal($('relayAiCard').hidden, true);
+  assert.equal($('relayAiSend').hidden, true);
+""")
 
 
 if __name__ == '__main__':

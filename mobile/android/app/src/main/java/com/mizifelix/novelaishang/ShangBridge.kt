@@ -162,6 +162,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
                   private val ota: OtaManager,
                   private val showCodex: (String, Boolean) -> Unit,
                   private val syncCodex: (JSONObject) -> Unit,
+                  private val chooseGalleryTree: () -> Unit,
                   private val createDocument: (String) -> Unit) {
     private val proxySelector = MobileProxySelector(activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
     private val lastProxy = AtomicReference<List<Proxy>>()
@@ -192,6 +193,16 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
             chain.proceed(request)
         }
         .build()
+    // Only signed-site OTA reads may retry. Keep their sockets separate from paid requests.
+    private val officialOtaClient = client.newBuilder()
+        .connectionPool(ConnectionPool())
+        .retryOnConnectionFailure(true)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            require(request.method == "GET")
+            chain.proceed(request)
+        }
+        .build()
     // Neither proxy-side DNS nor a socket pooled by another client may bypass ThirdPartyDns.
     private val thirdClient = baseClient.newBuilder()
         .connectionPool(ConnectionPool())
@@ -211,6 +222,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
 
     private fun evictConnections() {
         client.connectionPool.evictAll()
+        officialOtaClient.connectionPool.evictAll()
         thirdClient.connectionPool.evictAll()
     }
 
@@ -375,6 +387,7 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     }
 
     fun close() {
+        portal.close()
         synchronized(calls) {
             calls.clear()
             client.dispatcher.cancelAll()
@@ -406,8 +419,13 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
         fun install() {
             updates.execute {
                 val result = try {
-                    checkThirdHost(base.toHttpUrl().host)
-                    ota.apply(thirdClient, base, key)
+                    if (key == OtaManager.DEFAULT_KEY &&
+                        (base == "https://nai.shangworlds.com" || base == "https://nai.shangworlds.com/")) {
+                        ota.apply(officialOtaClient, base, key)
+                    } else {
+                        checkThirdHost(base.toHttpUrl().host)
+                        ota.apply(thirdClient, base, key)
+                    }
                 } catch (_: IllegalArgumentException) {
                     JSONObject().put("status", "otaInvalid")
                 }
@@ -438,6 +456,62 @@ class ShangBridge(private val activity: Activity, private val webView: WebView, 
     @JavascriptInterface
     fun reloadApp() {
         webView.post { webView.reload() }
+    }
+
+    private val portal = AccountPortal(activity)
+
+    @JavascriptInterface
+    fun openAccountPortal(reqId: String, ticket: String) {
+        webView.post {
+            if (webView.isAttachedToWindow) portal.open(ticket) { ok ->
+                val result = JSONObject().put("ok", ok)
+                if (!ok) result.put("error", "portal")
+                actionResult(reqId, result.toString())
+            }
+        }
+    }
+
+    private val vault = GalleryVault(activity.applicationContext)
+    private var vaultChoice: Pair<String, String>? = null
+
+    @JavascriptInterface
+    fun vaultAutoSupported(): Boolean = true
+
+    @JavascriptInterface
+    fun vaultAsync(reqId: String, operation: String, payloadJson: String) {
+        activity.runOnUiThread {
+            if (!webView.isAttachedToWindow) return@runOnUiThread
+            if (operation != "choose") {
+                vaultCall(reqId, operation, payloadJson)
+            } else if (vaultChoice != null || !vault.canChoose(payloadJson)) {
+                actionResult(reqId, vault.error("mismatch").toString())
+            } else {
+                vaultChoice = reqId to payloadJson
+                try {
+                    chooseGalleryTree()
+                } catch (_: ActivityNotFoundException) {
+                    vaultChoice = null
+                    actionResult(reqId, vault.error("io").toString())
+                } catch (_: SecurityException) {
+                    vaultChoice = null
+                    actionResult(reqId, vault.error("permission").toString())
+                }
+            }
+        }
+    }
+
+    fun finishVaultChoice(tree: Uri?) {
+        val (id, payload) = vaultChoice ?: return
+        vaultChoice = null
+        if (tree == null) actionResult(id, vault.error("cancelled").toString())
+        else vaultCall(id, "choose", payload, tree)
+    }
+
+    private fun vaultCall(id: String, operation: String, payload: String, tree: Uri? = null) {
+        media.execute {
+            val response = vault.run(operation, payload, tree).toString()
+            webView.post { actionResult(id, response) }
+        }
     }
 
     private var pendingExport: Pair<String, String>? = null

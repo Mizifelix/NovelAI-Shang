@@ -9,8 +9,13 @@ const source = file => readFileSync(new URL(file,root),'utf8')
 test('Relay: all three locales have the same labels, statuses and placeholders', tCase => {
   const definitions = [...source('i18n.js').matchAll(/^  (\w+)(?:: |,$)/gm)].map(match => match[1])
   const keys = new Set(definitions)
-  assert.ok(keys.has('cloudArtists') && keys.has('otaNotPublished') && keys.has('relayAfdian') && keys.has('relayPricing'))
-  for (const key of ['relayCheckOrder','relayNotPaid','relayCredited','relayGallery','relayGalleryHint']) assert.ok(keys.has(key),key)
+  for (const key of ['cloudArtists','otaNotPublished','relayGallery','relayGalleryHint','relayCredits','quotaPortal','relayAdvanced','hostedRate']) {
+    assert.ok(keys.has(key),key)
+  }
+  const html = source('index.html')
+  for (const id of ['accountTab','modelsTab','relayPricingShortcut']) assert.ok(html.includes('id="'+id+'"'),id)
+  assert.doesNotMatch(html,/id="(?:relayConnection|relayEdit|relayPaidCredits|relayMembership|relayReserved|relayLimit|relayShop|relayOrderList|relayVoucher|relayPayment|relayWaiting|relayPendingTopup)"/)
+  assert.doesNotMatch(source('app.js'),/\brelay\.(?:products|pricing|createOrder|checkOrder|orders|redeem|proof)\(/)
   for (const [,key] of source('index.html').matchAll(/data-(?:i|tip|p)="(\w+)"/g)) keys.add(key)
   for (const file of ['app.js','http.js','ota-client.js','relay-client.js','novelai-client.js']) {
     for (const [,key] of source(file).matchAll(/'((?:relay|ota)[A-Z]\w*)'/g)) {
@@ -31,13 +36,10 @@ test('Relay: all three locales have the same labels, statuses and placeholders',
     })
     if (key === 'chatPure') assert.deepEqual(texts,['自由释放','Free Release','フリー解放'])
     if (key === 'freeTip' || key === 'freeHint') for (const text of texts) assert.match(text,/GPT \/ Gemini \/ Claude/)
-    if (key === 'relayAfdian') assert.deepEqual(texts,['爱发电','Afdian','愛発電'])
     if (key === 'shang_relay') assert.deepEqual(texts,['Shang 云端','Shang Cloud','Shang クラウド'])
     if (key === 'relayDefaultHost') assert.deepEqual(texts,['Shang 云端（默认）','Shang Cloud (Default)','Shang クラウド（デフォルト）'])
     if (key === 'third_party') assert.deepEqual(texts,['自定义服务','Custom Endpoint','カスタム接続'])
     if (key === 'official') assert.deepEqual(texts,['官方账号','Official Account','公式アカウント'])
-    if (key === 'relayPricing') assert.deepEqual(texts,['计费说明','Pricing','料金案内'])
-    if (key === 'relayCheckOrder') assert.deepEqual(texts,['检测支付到账','Check payment','入金を確認'])
     if (key === 'relayGallery') assert.deepEqual(texts,['画风图鉴','Style gallery','画風図鑑'])
     const params = text => [...text.matchAll(/\{\w+\}/g)].map(match => match[0]).sort()
     assert.deepEqual(params(texts[1]),params(texts[0]),key)

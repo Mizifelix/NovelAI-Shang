@@ -1386,17 +1386,20 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
     ok(!!$('appGuideBtn')&&topbar.scrollWidth<=topbar.clientWidth+1,'topbar fits app guide button without horizontal overflow at '+innerWidth);
     $('appGuideBtn').click();
     ok(!$('appGuidePopover').hidden&&$('appGuideBtn').getAttribute('aria-expanded')==='true'&&!document.querySelector('dialog[open]'),'app guide opens seamlessly as non-modal popover');
-    const firstGuides=[...$('appGuideList').querySelectorAll('.app-guide-card')].slice(0,7);
-    ok(equal(APP_GUIDE_ITEMS.slice(0,7).map(item=>item.group),['left','left','mid','mid','mid','mid','left'])&&
+    const allGuides=[...$('appGuideList').querySelectorAll('.app-guide-card')];
+    const quickCards=allGuides.slice(0,4);
+    const firstGuides=allGuides.slice(4,11);
+    ok(quickCards.length===4&&['参数速查','画师图鉴','AI 写词全家桶','核心功能速查表'].every((text,i)=>quickCards[i].textContent.includes(text))&&
+      equal(APP_GUIDE_ITEMS.slice(4,11).map(item=>item.group),['left','left','mid','mid','mid','mid','left'])&&
       ['新手先看','不会写英文标签','矩形框选','最近用过的 16 张','双人并肩','Ctrl+↑ / Ctrl+↓','继续剩余'].every((text,i)=>firstGuides[i].textContent.includes(text))&&
       firstGuides[2].querySelector('p strong')&&firstGuides[2].textContent.includes('导演工具')&&!firstGuides[2].textContent.includes('**'),
-      'seven plain-language quick-start cards are first and render emphasis');
+      'four quick-reference cards and seven plain-language quick-start cards render emphasis');
     ok($('conciseModeToggle').closest('label').title.includes('全套核心能力')&&
       [['preciseReferencePanel','全部暂停'],['characterCoordsPanel','左 B3、右 D3'],['artistRollPanel','🔒 必出'],['inpaintMaskDialog','按 H']].every(
         ([id,term])=>$(id).querySelector('.panel-plain-tip').textContent.includes(term)),'tips cover compact mode, reference, coords, artist roll and mask');
     const guideDraft76=JSON.stringify(draft),guideLayout76=document.body.className;
     $('appGuideStart').click();
-    ok(!$('starterPane').hidden&&$('starterRoutes').children.length===8,'optional starter paths');
+    ok(!$('starterPane').hidden&&$('starterRoutes').children.length===9,'optional starter paths');
     document.querySelector('[data-start-route="first"]').click();
     const starterSubject=$('starterLab').querySelector('select');
     starterSubject.selectedIndex=1;starterSubject.dispatchEvent(new Event('change',{bubbles:true}));
@@ -7057,7 +7060,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         ok($('aiConfigURL').placeholder===['https://example.com/v1（勿填控制台）','https://example.com/v1 (not the dashboard URL)','https://example.com/v1（管理画面のURLは不可）'][index],
           'relay base URL hint '+code);
         for(const [id,...values] of [
-          ['artistQuicktag','✦ 法典图鉴 ↗','✦ QuickTag ↗','✦ QuickTag ↗'],
+          ['artistQuicktag','✦ 法典图鉴','✦ Codex Gallery','✦ 法典図鑑'],
           ['artistAiImageToggle','AI 附例图 · 开','AI examples · On','AIに作例を添付・オン'],
           ['quickCommandTitle','快速命令','Quick commands','クイックコマンド'],
           ['cleanupImageSidecars','清理图库多余 JSON','Remove redundant gallery JSON files','ギャラリーの不要な JSON を削除'],

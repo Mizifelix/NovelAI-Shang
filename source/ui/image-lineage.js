@@ -302,6 +302,8 @@ function bindLineageBrowser(){
   $('lineageEditorTab').onclick=()=>{
     showLineageEditor();
     if(typeof closeLiveMangaBoard==='function'&&!$('liveMangaBoard').hidden&&!$('mangaClose').inert)closeLiveMangaBoard();
+    if(typeof closeEditorOverlays==='function')closeEditorOverlays();
+    if(typeof closeStageCoords==='function')closeStageCoords();
   };
   $('lineageReturnEditor').onclick=showLineageEditor;
   $('lineageBrowseTab').onclick=()=>openLineageBrowser();
