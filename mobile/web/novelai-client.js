@@ -30,6 +30,20 @@ export const isV5 = model => model.startsWith('nai-diffusion-5-')
 export const characterLimit = model => isV5(model) ? 22 : 6
 export const supportsReference = model => isV5(model) || model.startsWith('nai-diffusion-4-5-')
 const auth = token => 'Bearer ' + token.trim().replace(/^Bearer\s+/i, '')
+let _memClientId = ''
+function clientId() {
+  try {
+    const saved = globalThis.localStorage?.getItem('shang_client_id_v1')
+    if (saved && /^[A-Za-z0-9_-]{16,64}$/.test(saved)) return saved
+  } catch {}
+  if (!_memClientId) {
+    const bytes = new Uint8Array(16)
+    crypto.getRandomValues(bytes)
+    _memClientId = 'mob_' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  }
+  try { globalThis.localStorage?.setItem('shang_client_id_v1', _memClientId) } catch {}
+  return _memClientId
+}
 
 // URL canonicalizes numeric shorthand and IPv6. The native bridge also checks DNS at connect time.
 function publicHost(host) {
@@ -55,7 +69,7 @@ function connection({mode,thirdUrl,thirdToken}, token) {
   return {url,authorization:'Bearer ' + thirdKey(thirdToken)}
 }
 
-function thirdAccount(info) {
+function thirdAccount(info, baseUrl = '') {
   // /user/data may include unrelated private fields. Return billing metadata only.
   const sub = info.subscription ?? info
   const shang = Object.hasOwn(info,'shang_relay') || Object.hasOwn(sub,'shang_relay')
@@ -67,10 +81,22 @@ function thirdAccount(info) {
     const sum = steps.fixedTrainingStepsLeft + steps.purchasedTrainingSteps
     if (Number.isSafeInteger(sum)) balance = sum
   }
+  let aiBaseUrl = null, aiModel = null
+  if (shang && typeof ext?.ai_base_url === 'string' && typeof ext?.ai_model === 'string' &&
+      ext.ai_base_url.startsWith('https://') && /^[A-Za-z0-9._:/-]{2,80}$/.test(ext.ai_model)) {
+    try {
+      const parsed = new URL(ext.ai_base_url)
+      if (!baseUrl || parsed.hostname === new URL(baseUrl).hostname) {
+        aiBaseUrl = parsed.origin + parsed.pathname.replace(/\/+$/, '')
+        aiModel = ext.ai_model
+      }
+    } catch {}
+  }
   return {
     mode:'third_party', billing_kind:shang ? 'shang_compatible' : 'third_party', balance_unit:shang ? 'credits' : 'anlas',
     credits:shang ? balance ?? null : null, anlas:shang ? null : balance ?? null, balance_unknown:balance === undefined,
-    active:false, tier:Number.isInteger(sub.tier) ? sub.tier : 0, usage:null, opus:false, official_free_entitlement:false
+    active:false, tier:Number.isInteger(sub.tier) ? sub.tier : 0, usage:null, opus:false, official_free_entitlement:false,
+    ...(aiBaseUrl && aiModel ? {ai_base_url:aiBaseUrl, ai_model:aiModel} : {})
   }
 }
 
@@ -86,9 +112,11 @@ export async function probeThird(thirdUrl, thirdToken, signal) {
     for (const path of ['/user/subscription','/user/data']) {
       let body
       try {
+        const headers = {Authorization:authorization,Accept:'application/json'}
+        if (!globalThis.ShangAndroid) headers['X-Client-Id'] = clientId()
         body = await request({
           url:url + path, method:'GET', thirdParty:true, responseType:'text', signal:controller.signal,
-          headers:{Authorization:authorization,Accept:'application/json'}
+          headers
         })
       } catch (error) {
         if (error.status === 404) continue
@@ -102,7 +130,7 @@ export async function probeThird(thirdUrl, thirdToken, signal) {
         throw invalid()
       }
       if (!info || typeof info !== 'object' || Array.isArray(info)) throw invalid()
-      return thirdAccount(info)
+      return thirdAccount(info, url)
     }
     return {...thirdAccount({}),unavailable:true}
   } finally {
@@ -529,9 +557,12 @@ async function postImages(endpoint, token, payload, signal, dimensions) {
     return unzipImages(await relayImages(payload,jobInput(endpoint,payload,dimensions),signal))
   }
   const {url,authorization} = connection(config,token)
+  const isThird = config.mode === 'third_party'
+  const headers = {Authorization:authorization,'Content-Type':'application/json',Accept:'application/zip'}
+  if (isThird && !globalThis.ShangAndroid) headers['X-Client-Id'] = clientId()
   const encoded = await request({
-    url:url + '/ai/' + endpoint, method:'POST', thirdParty:config.mode === 'third_party',
-    headers:{Authorization:authorization,'Content-Type':'application/json',Accept:'application/zip'},
+    url:url + '/ai/' + endpoint, method:'POST', thirdParty:isThird,
+    headers,
     body: JSON.stringify(payload), responseType: 'base64', signal
   })
   return unzipImages(decodeBase64(encoded))

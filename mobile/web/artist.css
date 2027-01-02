@@ -1,4 +1,19 @@
 #artists {display:grid; margin-top:10px; gap:8px}
+#artistSyncOpen {
+  min-height:44px; border-radius:var(--capsule); color:var(--selected-ink); gap:8px; padding-inline:14px;
+  background:linear-gradient(105deg,var(--tint),transparent),var(--surface); border-color:var(--rim)
+}
+#artistSyncOpen span {font-size:14px; font-weight:600; text-align:start}
+#artistSyncOpen small {margin-inline-start:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#artistSyncOpen svg {width:17px; height:17px}
+#artistSync button {min-width:44px; min-height:44px}
+#artistSync form {gap:9px; margin:0}
+#artistSync label {display:grid; gap:4px; font-size:13px}
+#artistSyncAccount strong {overflow-wrap:anywhere}
+#artistSyncAccount small {flex:none}
+#artistSyncAsk {padding:12px; line-height:1.65; color:var(--selected-ink); background:var(--tint); border-radius:var(--control)}
+#artistSyncStatus {text-align:center; line-height:1.55}
+#artistSyncStatus:empty {display:none}
 #artistSites {display:grid; grid-template-columns:repeat(6,1fr); gap:6px; padding-block:3px}
 #artistSites button {grid-column:span 2; padding-inline:3px; background:var(--surface); font-weight:600}
 #artistSites button:nth-child(n+4) {grid-column:span 3}

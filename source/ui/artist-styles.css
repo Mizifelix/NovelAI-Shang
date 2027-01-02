@@ -1,4 +1,11 @@
 /* 画师资料 */
+#artistCloudBar:not([hidden]){display:flex;align-items:center;gap:6px;flex-shrink:0;min-width:0}
+#artistCloudBar button{font-size:12px;white-space:nowrap;padding:4px 10px;border-radius:16px}
+#artistCloudBar .quiet{background:var(--accent-soft);color:var(--gold);border:1px solid var(--gold-line)}
+#artistCloudAccount{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--gold);font-size:12px}
+#artistCloudDialog{width:min(370px,90vw);border:1px solid var(--gold-line)}
+#artistCloudForm label{display:grid;gap:5px;font-size:13px}
+#artistCloudForm p{color:var(--muted);font-size:12px;line-height:1.6;margin:0}
 .artist-sections{display:flex;flex-wrap:wrap;gap:5px;flex-shrink:0;max-height:150px;overflow:auto}
 .artist-sections button{font-size:11px;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--text);box-shadow:var(--shadow-1)}
 .artist-sections button.is-empty:not([aria-pressed=true]){background:var(--panel-2);border-style:dashed}

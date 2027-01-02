@@ -454,8 +454,59 @@ function closeArtistPanel(){
 }
 function closeArtistPreview(){ $('artistPreviewPanel').hidden=true;$('artistPanel').classList.remove('artist-preview-open'); }
 
+function bindArtistCloud(){
+  if(!api.artist_sync||document.body.classList.contains('remote-web-client'))return;
+  const bar=$('artistCloudBar'),dialog=$('artistCloudDialog'),form=$('artistCloudForm');
+  const login=$('artistCloudOpen'),now=$('artistCloudNow'),exit=$('artistCloudExit');
+  const error=$('artistCloudError'),password=$('artistCloudPassword');
+  const buttons=[login,now,exit,...form.querySelectorAll('button[type="submit"]')];
+  function render(state){
+    bar.hidden=false;
+    login.hidden=state.logged_in;
+    now.hidden=exit.hidden=!state.logged_in;
+    $('artistCloudAccount').textContent=state.logged_in?
+      '云同步 · '+state.username+' · 云端 '+state.item_count+' 条':'';
+  }
+  async function run(action,payload={}){
+    for(const button of buttons)button.disabled=true;
+    error.textContent='';
+    try{
+      // Use the native bridge so the WebView keeps its no-network policy.
+      const state=await api.artist_sync(action==='now'?'status':action,payload);
+      render(state);
+      if(dialog.open)dialog.close();
+      if(!state.logged_in||action==='status'||(!state.needs_merge&&action!=='now'))return;
+      if(state.needs_merge&&!window.confirm('合并本地与云端画师串？\n将同步到「'+state.username+
+          '」，已绑定其他账号的画师串不参与。双方同时修改时保留副本。'))return;
+      now.textContent='同步中…';
+      const result=await api.artist_sync('now',{confirmed:state.needs_merge});
+      render(result);
+      closeArtistPreview();
+      await loadArtistStyles(false);
+      toast(result.pending?'同步期间有新修改，请再次同步':'画师串已同步 · 云端 '+result.item_count+' 条');
+    }catch(e){
+      if(dialog.open)error.textContent=e.message;
+      else toastError(e);
+      if(action!=='status')render(await api.artist_sync('status',{}));
+    }finally{
+      now.textContent='立即同步';
+      for(const button of buttons)button.disabled=false;
+    }
+  }
+  login.onclick=()=>{error.textContent='';dialog.showModal();};
+  dialog.addEventListener('close',()=>{password.value='';});
+  form.onsubmit=event=>{
+    event.preventDefault();
+    void run(event.submitter.value,{username:$('artistCloudName').value,password:password.value});
+  };
+  now.onclick=()=>void run('now');
+  exit.onclick=()=>void run('logout');
+  void run('status');
+}
+
 function bindArtistStyles(){
   bindArtistRoll();
+  bindArtistCloud();
   const fusion=document.createElement('button');
   fusion.type='button';fusion.id='artistAntiCollabBtn';fusion.className='quiet';
   fusion.textContent='禁合作 ×2';

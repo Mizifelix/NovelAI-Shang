@@ -12,7 +12,7 @@ const labels = {
   shang_relayChip: ['Shang 云端', 'Shang Cloud', 'Shang クラウド'],
   relayDefaultHost: ['Shang 云端（默认）', 'Shang Cloud (Default)', 'Shang クラウド（デフォルト）'],
   relayPlaceholder: ['自建 HTTPS 地址（留空使用默认）', 'Custom HTTPS URL (blank for default)', '独自 HTTPS URL（空欄で既定）'],
-  thirdHelp: ['使用兼容 NovelAI 的地址与专用密钥，不会转发官方 Token。', 'Use a NovelAI-compatible URL and a separate key. Your official token stays private.', 'NovelAI 互換の URL と専用キーを入力してください。公式トークンは転送されません。'],
+  thirdHelp: ['生图请填兼容 NovelAI 的地址和专用密钥，不会转发官方 Token。画师串登录请到「灵感 → 画师串 → 画师串云同步」。', 'Use a NovelAI-compatible URL and a separate key for images. Your official token stays private. For style sync, sign in under Palette → Styles → Style sync.', '画像生成には NovelAI 互換の URL と専用キーを入力してください。公式トークンは転送されません。画風の同期は「ひらめき → 画風 → 画風の同期」からログインしてください。'],
   thirdProfiles: ['自定义服务档案', 'Custom Endpoint profiles', 'カスタム接続の設定'],
   thirdNew: ['新建档案', 'New profile', '新規追加'],
   thirdEdit: ['编辑', 'Edit', '編集'],
@@ -45,6 +45,12 @@ const labels = {
   relayUrlError: ['请输入不含凭据或查询参数的 HTTPS 网址', 'Use an HTTPS URL without credentials or queries.', '認証情報やクエリのない HTTPS URL を入力してください'],
   relaySession: ['请重新登录 Shang 云端', 'Sign in to Shang Cloud again.', 'Shang クラウドに再ログインしてください'],
   relayLoginFailed: ['账号或密码不正确', 'Incorrect username or password.', 'ユーザー名またはパスワードが違います'],
+  syncSession: ['同步登录已失效，请重新登录', 'Your sync session expired. Sign in again.', '同期のセッションが切れました。再度ログインしてください'],
+  syncTaken: ['用户名已被使用，请换一个或直接登录', 'Username taken. Choose another or sign in.', '使用済みのユーザー名です。別の名前を選ぶかログインしてください'],
+  syncBadRegistration: ['请使用不含 @ 的用户名（最多 80 个字符），密码至少 12 个字符', 'Use a username of up to 80 characters without @ and a password of at least 12 characters.', 'ユーザー名は @ を含まない80文字以内、パスワードは12文字以上にしてください'],
+  syncBadStyles: ['画师串数据无效，请检查内容和格式后重试', 'Invalid style data. Check the content and format.', '画風データの内容と形式を確認してください'],
+  syncConflict: ['云端画师串已更新，本地内容已保留，请重新同步', 'Cloud styles changed. Local styles were kept. Sync again.', 'クラウドの画風が更新されました。端末の内容は保持されています。再度同期してください'],
+  syncUnavailable: ['画师串同步接口不可用，请检查更新后重试', 'Style sync is unavailable. Check for updates and retry.', '画風の同期を利用できません。更新を確認して再試行してください'],
   relayOtpDisabled: ['邮件服务暂不可用，请稍后重试或联系站长', 'Email is unavailable. Try later or contact the operator.', 'メールを送信できません。後で再試行するか管理者にご連絡ください'],
   relayMailNotConfigured: ['验证码邮件发送服务尚未开启，请联系站长配置发信服务', 'Email verification is not enabled. Ask the site operator to configure email delivery.', '確認メールの送信が有効になっていません。管理者にメール配信の設定をご依頼ください。'],
   relayMailFailed: ['验证码邮件发送失败，请稍后重试或联系站长检查发信配置', 'Could not send the verification email. Try again later or ask the site operator to check email settings.', '確認メールを送信できませんでした。後で再試行するか、管理者にメール配信設定の確認をご依頼ください。'],
@@ -868,7 +874,8 @@ export function t(key) {
 }
 
 export function translate() {
-  document.querySelector('.brand').title = t('brand') + ' · 2.0.172'
+  const brand = document.querySelector('.brand')
+  brand.title = brand.dataset.bundleVersion ? t('brand') + ' · ' + brand.dataset.bundleVersion : t('brand') + ' · 2.0.172'
   for (const el of document.querySelectorAll('[data-i]')) {
     const text = t(el.dataset.i)
     el.textContent = el.dataset.n === undefined ? text : text.replace('{n}',el.dataset.n)

@@ -181,33 +181,48 @@ def _image_result(raw):
     return stream.getvalue()
 
 
-def _third_account(info):
+def _third_account(info, base_url=''):
     # /user/data can wrap the subscription. Keep only billing metadata, never the raw response.
     sub = info['subscription'] if isinstance(info.get('subscription'), dict) else info
     shang = 'shang_relay' in info or 'shang_relay' in sub
     extension = info.get('shang_relay', sub.get('shang_relay'))
     balance = None
+    ai_base_url = None
+    ai_model = None
     if isinstance(extension, dict):
         balance = next((extension[field] for field in ('available', 'available_credits', 'balance', 'credits')
                         if type(extension.get(field)) is int), None)
+        cand_url = extension.get('ai_base_url')
+        cand_model = extension.get('ai_model')
+        if (shang and isinstance(cand_url, str) and isinstance(cand_model, str)
+                and cand_url.startswith('https://') and re.fullmatch(r'[A-Za-z0-9._:/-]{2,80}', cand_model)):
+            parsed = urlsplit(cand_url)
+            if parsed.hostname and (not base_url or parsed.hostname == urlsplit(base_url).hostname):
+                ai_base_url = f'{parsed.scheme}://{parsed.netloc}{parsed.path.rstrip("/")}'
+                ai_model = cand_model
     steps = sub.get('trainingStepsLeft')
     if (balance is None and isinstance(steps, dict) and type(steps.get('fixedTrainingStepsLeft')) is int
             and type(steps.get('purchasedTrainingSteps')) is int):
         balance = steps['fixedTrainingStepsLeft'] + steps['purchasedTrainingSteps']
     # Older tool previews infer Opus eligibility from active + tier alone.
-    return dict(mode='third_party', active=False, tier=sub['tier'] if type(sub.get('tier')) is int else 0,
-                usage=None, anlas=0 if balance is None else balance, balance_unknown=balance is None,
-                balance_unit='credits' if shang else 'anlas', billing_kind='shang_compatible' if shang else 'third_party',
-                opus=False, official_free_entitlement=False)
+    res = dict(mode='third_party', active=False, tier=sub['tier'] if type(sub.get('tier')) is int else 0,
+               usage=None, anlas=0 if balance is None else balance, balance_unknown=balance is None,
+               balance_unit='credits' if shang else 'anlas', billing_kind='shang_compatible' if shang else 'third_party',
+               opus=False, official_free_entitlement=False)
+    if ai_base_url and ai_model:
+        res.update(ai_base_url=ai_base_url, ai_model=ai_model)
+    return res
 
 
 def _reject_json_constant(value):
     raise ValueError('无效的 JSON 数值')
 
 
-def _third_probe(url, key):
+def _third_probe(url, key, client_id=''):
     deadline = time.monotonic() + 10
     headers = {'Authorization': 'Bearer ' + key, 'Accept': 'application/json'}
+    if client_id:
+        headers['X-Client-Id'] = client_id
     for path in ('/user/subscription', '/user/data'):
         timeout = 10 if path == '/user/subscription' else deadline - time.monotonic()
         try:
@@ -235,7 +250,7 @@ def _third_probe(url, key):
                     if not isinstance(info, dict):
                         return dict(status='incompatible', http_status=200, message='查询格式不兼容，需要 JSON 对象')
                     return dict(status='verified', http_status=200, message='查询接口验证通过，未发起生图',
-                                account=_third_account(info))
+                                account=_third_account(info, url))
         except HTTPError as error:
             status = error.code
             error.close()
@@ -256,8 +271,8 @@ def _third_probe(url, key):
     return dict(status=kind, http_status=status, message=f'{message}（HTTP {status}）')
 
 
-def _subscription(url, key):
-    result = _third_probe(url, key)
+def _subscription(url, key, client_id=''):
+    result = _third_probe(url, key, client_id=client_id)
     if result['status'] == 'verified':
         return result['account']
     if result['status'] in ('unsupported', 'incompatible') and not result.get('html'):
@@ -412,6 +427,16 @@ class RelayClient:
                     self._save(session=session)
             return session['access']
 
+    def client_id(self, *, persist=False):
+        with self._lock:
+            cid = str(self._config.get('client_id') or '').strip()
+            if not re.fullmatch(r'[A-Za-z0-9_-]{16,64}', cid):
+                cid = 'desk_' + secrets.token_hex(16)
+                self._config['client_id'] = cid
+                if persist or self._path.exists():
+                    self._save(client_id=cid)
+            return cid
+
     def _third_connect(self, action, data):
         c = self._config
         legacy = action == 'third_party'
@@ -432,7 +457,7 @@ class RelayClient:
         if action == 'third_save' and probe and probe[0] == binding and time.monotonic() < probe[1]:
             result, tested = probe[2:]
         else:
-            result = _third_probe(url, key)
+            result = _third_probe(url, key, client_id=self.client_id())
             tested = int(time.time())
             if action == 'third_test':
                 self._last_probe = (binding, time.monotonic() + 60, result, tested)
@@ -449,7 +474,8 @@ class RelayClient:
                 raise ValueError('生图通道或档案已变化，请重新确认')
             profiles = c['third_party_profiles']
             updated = [profile if p is existing else p for p in profiles] if existing else [*profiles, profile]
-            self._save(mode='third_party', third_party_profiles=updated, third_party_active_id=profile['id'])
+            self._save(mode='third_party', third_party_profiles=updated, third_party_active_id=profile['id'],
+                       client_id=self.client_id())
             self._last_probe = None
             state = self.state()
             if not legacy:
@@ -675,7 +701,8 @@ class Route:
 
     def account(self):
         if self.mode == 'third_party':
-            return dict(_subscription(self.base_url, self.key), profile_id=self.profile_id, profile_name=self.profile_name)
+            return dict(_subscription(self.base_url, self.key, client_id=self.client.client_id()),
+                        profile_id=self.profile_id, profile_name=self.profile_name)
         data = self._call('account/summary')
         reserved = data.get('reserved', 0)
         available = data.get('available', data['balance'] - reserved)
@@ -743,7 +770,7 @@ class Route:
         check()
         if self.mode == 'third_party':
             with _open(self.base_url + '/ai/' + operation, payload, token=self.key, third_party=True,
-                       headers={'Accept': 'application/zip'}) as response:
+                       headers={'Accept': 'application/zip', 'X-Client-Id': self.client.client_id()}) as response:
                 raw = _image_result(response.read())
                 if 'html' in response.headers.get('Content-Type', '').lower() or raw.lstrip().startswith(b'<'):
                     raise ValueError('自定义服务返回了网页，未收到图片，请检查服务地址')

@@ -321,6 +321,9 @@
         <button data-source="references"><i data-icon="bookmark"></i><span data-i="refs"></span></button>
       </div>
       <div id="artists">
+        <button id="artistSyncOpen" aria-haspopup="dialog" aria-controls="artistSync">
+          <i data-icon="globe"></i><span></span><small></small><i data-icon="chevron"></i>
+        </button>
         <div id="artistSites" class="rail" data-hscroll></div>
         <label class="row spread" id="artistAuto"><span data-i="codexAutoSave"></span><input type="checkbox" id="codexAutoSave" role="switch"></label>
         <button id="openQuicktagBtn" class="primary"><i data-icon="library"></i><span data-at="codex"></span></button>
@@ -638,6 +641,31 @@
         <small id="speedLabel" data-i="optionSpeed"></small>
         <div class="seg row" role="group" aria-labelledby="speedLabel" data-option="speed" data-hscroll></div>
       </div>
+    </div>
+  </dialog>
+  <dialog id="artistSync" aria-labelledby="artistSyncTitle">
+    <div class="row spread">
+      <h2 id="artistSyncTitle" data-at="syncTitle"></h2>
+      <button class="icon" data-close data-at-tip="close" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div class="stack">
+      <p data-at="syncInfo"></p>
+      <form id="artistSyncAuth" class="stack">
+        <label><span data-at="syncUser"></span><input id="artistSyncUser" required maxlength="256" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label><span data-at="syncPass"></span><input id="artistSyncPass" type="password" required maxlength="256" autocomplete="current-password"></label>
+        <small data-at="syncHint"></small>
+        <div class="cols">
+          <button class="primary" id="artistSyncLogin" value="login" data-at="syncLogin"></button>
+          <button id="artistSyncRegister" value="register" data-at="syncRegister"></button>
+        </div>
+      </form>
+      <div id="artistSyncAccount" class="stack" hidden>
+        <div class="row spread"><strong></strong><small></small></div>
+        <p id="artistSyncAsk" data-at="syncAsk" hidden></p>
+        <button id="artistSyncNow" class="primary"></button>
+        <button id="artistSyncOut" data-at="syncOut"></button>
+      </div>
+      <small id="artistSyncStatus" role="status"></small>
     </div>
   </dialog>
   <dialog id="config">

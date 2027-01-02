@@ -22,6 +22,108 @@ STUDY_ARTIST = re.compile(r"artist[ \t]*[:：][ \t]*([\w.!~'+-]+(?: [\w.!~'+-]+)
 EXAMPLE_SIZE = 1024
 THUMB_SIZE = 360
 MAX_UPLOAD = 40 * 1024 * 1024
+SYNC_KEY = 'artist_style_sync_v1:'
+SYNC_SECTIONS = {'v5_style': 'style', 'v5_clothing': 'outfit', 'v5_scene': 'scene'}
+DESK_SECTIONS = {'artist': 'v5_artist', **{v: k for k, v in SYNC_SECTIONS.items()}}
+UNSAFE_SYNC = re.compile(
+    r"data\s*:|file\s*:|content://|(?:sk|pst)-|bearer\s+|[a-z]:[\\/]|\\\\|"
+    r"(?:^|[\s,;:({\[\"'])/(?!\s)|(?:^|[\s,;:({\[\"'])(?:~|\.\.?)[\\/]|"
+    r"\.(?:png|jpe?g|webp|gif|bmp|avif|heic|tiff?|svg|ico)\b|"
+    r"<(?:img|svg)\b|iVBORw0KGgo|/9j/|R0lGOD|UklGR[A-Za-z0-9+/]{5,8}XRUJQ|"
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f]", re.I)
+
+
+def _saved_bundle(value):
+    """The normal prompt parser strips coordinates; retain only valid x/y on saved cards."""
+    bundle = prompt_bundle(value)
+    for source, role in zip(value['characters'], bundle['characters']):
+        if all(type(source.get(key)) in (int, float) and 0 <= source[key] <= 1 for key in ('x', 'y')):
+            role.update(x=source['x'], y=source['y'])
+    return bundle
+
+
+def _sync_text(value):
+    if not isinstance(value, str) or UNSAFE_SYNC.search(value):
+        raise ValueError('只可同步纯文本，请移除图片、路径或敏感信息')
+    return value
+
+
+def encode_style(item):
+    """Select user text, never thumbnails, site supplements, settings or source metadata."""
+    row = dict(i=item['sync_id'], n=_sync_text(item['name']), t=_sync_text(item['text']))
+    bundle = item.get('prompt_data')
+    if bundle:
+        if bundle['positive'] != row['t']:
+            row['p'] = _sync_text(bundle['positive'])
+        if bundle['negative']:
+            row['u'] = _sync_text(bundle['negative'])
+        if len(bundle['characters']) > 22:
+            raise ValueError('每条画师串最多同步 22 个角色')
+        if bundle['characters']:
+            row['r'] = []
+            for role in bundle['characters']:
+                entry = {k: _sync_text(role[field]) for k, field in
+                         (('n', 'name'), ('p', 'positive'), ('u', 'negative')) if role[field]}
+                entry.update({k: role[k] for k in ('x', 'y') if k in role})
+                row['r'].append(entry)
+    if item.get('category') in SYNC_SECTIONS:
+        row['c'] = SYNC_SECTIONS[item['category']]
+    if item.get('favorite'):
+        row['f'] = True
+    return row
+
+
+def decode_style(row):
+    if (not isinstance(row, dict) or row.keys() - set('intpurcf')
+            or not isinstance(row.get('i'), str) or not re.fullmatch(r'[\w-]{8,32}', row['i'], re.ASCII)
+            or not isinstance(row.get('c', 'artist'), str) or row.get('c', 'artist') not in DESK_SECTIONS
+            or type(row.get('f', False)) is not bool
+            or not isinstance(row.get('r', []), list) or len(row.get('r', [])) > 22):
+        raise ValueError('云端画师串格式无效')
+    text = _sync_text(row.get('t'))
+    if not text.strip():
+        raise ValueError('云端画师串不能为空')
+    roles = []
+    for entry in row.get('r', []):
+        if not isinstance(entry, dict) or entry.keys() - set('npuxy') or ('x' in entry) != ('y' in entry):
+            raise ValueError('云端角色格式无效')
+        role = dict(name=_sync_text(entry.get('n', '')), positive=_sync_text(entry.get('p', '')),
+                    negative=_sync_text(entry.get('u', '')))
+        for k in ('x', 'y'):
+            if k in entry:
+                if type(entry[k]) not in (float, int) or not 0 <= entry[k] <= 1:
+                    raise ValueError('云端角色坐标无效')
+                role[k] = entry[k]
+        roles.append(role)
+    bundle = None
+    if 'p' in row or 'u' in row or roles:
+        bundle = dict(positive=_sync_text(row.get('p', text)), negative=_sync_text(row.get('u', '')),
+                      characters=roles)
+    return dict(sync_id=row['i'], name=_sync_text(row.get('n', '')), text=text, prompt_data=bundle,
+                category=DESK_SECTIONS[row.get('c', 'artist')], favorite=row.get('f', False))
+
+
+def merge_styles(base, local, remote, tombstones):
+    """Deletion requires an explicit local tombstone. Keep both divergent edits."""
+    before, here, there = ({row['i']: row for row in rows} for rows in (base, local, remote))
+    deleted = set(tombstones)
+    result = []
+    for key in here.keys() | there.keys():
+        original = before.get(key)
+        left = None if key in deleted else here.get(key, original)
+        right = there.get(key)
+        if left == original:
+            chosen = right
+        elif right == original or left == right:
+            chosen = left
+        elif left is None or right is None:
+            chosen = left or right  # An edit wins over a concurrent deletion.
+        else:
+            chosen = left
+            result.append(dict(right, i=secrets.token_hex(12)))
+        if chosen is not None:
+            result.append(chosen)
+    return sorted(result, key=lambda row: row['i'])
 
 
 def resize_example(data):
@@ -84,12 +186,102 @@ class ArtistStyles:
         self.store = store
         self.root = store.root / 'artist-examples'
         self.lock = threading.RLock()
+        self.sync_owner = None
 
     def _items(self):
-        items = self.store.get(KEY, [])
-        if not isinstance(items, list):
-            raise ValueError('画师串数据格式不正确')
-        return items
+        with self.store.lock:
+            items = self.store.get(KEY, [])
+            if not isinstance(items, list):
+                raise ValueError('画师串数据格式不正确')
+            missing = [item for item in items if 'sync_id' not in item]
+            if missing:
+                for item in missing:
+                    item['sync_id'] = secrets.token_hex(12)
+                self.store.put(KEY, items)
+            return items
+
+    def sync_state(self, owner):
+        return self.store.get(SYNC_KEY + owner, dict(sync_base_rev=None, sync_etag='',
+                                                    sync_base_snapshot=[], sync_tombstones=[]))
+
+    def needs_merge(self, owner):
+        with self.lock, self.store.lock:
+            items = self._items()
+            return bool(items) and (self.sync_state(owner)['sync_base_rev'] is None
+                                    or any('sync_owner' not in card for card in items))
+
+    def _sync_rows(self, owner, items, bundles, sections):
+        return [encode_style(dict(item, prompt_data=bundles.get(item['id']),
+                                  category=sections.get(item['id'], {}).get('category')))
+                for item in items if item.get('sync_owner', owner) == owner]
+
+    def sync_snapshot(self, owner, confirmed):
+        with self.lock, self.store.lock:
+            if not confirmed and self.needs_merge(owner):
+                raise ValueError('请确认合并本地与云端画师串')
+            return self.sync_state(owner), self._sync_rows(owner, self._items(),
+                                                            self.store.get(BUNDLES_KEY, {}),
+                                                            self.store.get(SECTIONS_KEY, {}))
+
+    def apply_sync(self, owner, submitted, remote):
+        # Never hold the library lock during network I/O. Rebase edits made in
+        # flight, but advance the baseline only to the acknowledged snapshot.
+        with self.lock, self.store.lock:
+            items = self._items()
+            bundles = self.store.get(BUNDLES_KEY, {})
+            sections = self.store.get(SECTIONS_KEY, {})
+            records = self.store.get(SITE_KEY, {})
+            current = self._sync_rows(owner, items, bundles, sections)
+            here = {row['i']: row for row in current}
+            acknowledged = remote['items']
+            removed = {row['i'] for row in submitted} - here.keys()
+            merged = merge_styles(submitted, current, acknowledged, removed)
+            rows = {row['i']: row for row in merged}
+            pending = sorted({row['i'] for row in acknowledged} - rows.keys())
+            now = time.time()
+            kept, discarded = [], []
+            for item in items:
+                if item.get('sync_owner', owner) != owner:
+                    kept.append(item)
+                    continue
+                sid, key = item['id'], item['sync_id']
+                if key not in rows:
+                    for table in (sections, bundles, records):
+                        table.pop(sid, None)
+                    discarded.extend(self._paths(sid))
+                    continue
+                item['sync_owner'] = owner
+                kept.append(item)
+                if rows[key] == here[key]:
+                    del rows[key]
+            existing = {item['sync_id']: item for item in kept if item.get('sync_owner') == owner}
+            for key, row in rows.items():
+                data = decode_style(row)
+                item = existing.get(key)
+                if item is None:
+                    item = dict(id=secrets.token_hex(12), sync_owner=owner, created=now, reference_detached=True)
+                    kept.append(item)
+                sid = item['id']
+                bundle, category = data.pop('prompt_data'), data.pop('category')
+                if bundle is not None:
+                    bundles[sid] = bundle
+                elif sid in bundles:
+                    # A full prompt identical to its tags has no extra wire fields.
+                    bundles[sid] = dict(positive=data['text'], negative='', characters=[])
+                if key not in here or here[key].get('c') != row.get('c'):
+                    sections[sid] = {**sections.get(sid, {}), 'mode': 'manual', 'category': category}
+                item.update(data, updated=now)
+            with self.store.draft_transaction() as tx:
+                tx.put(KEY, kept)
+                tx.put(SECTIONS_KEY, sections)
+                tx.put(BUNDLES_KEY, bundles)
+                tx.put(SITE_KEY, records)
+                tx.put(SYNC_KEY + owner, dict(sync_base_rev=remote['rev'], sync_etag=remote['etag'],
+                                              sync_base_snapshot=acknowledged, sync_tombstones=pending))
+            self.sync_owner = owner
+            for path in discarded:
+                path.unlink(missing_ok=True)
+            return merged != acknowledged
 
     def _paths(self, sid):
         if not isinstance(sid, str) or len(sid) != 24 or any(c not in '0123456789abcdef' for c in sid):
@@ -155,7 +347,8 @@ class ArtistStyles:
         if records is None:
             records = self.store.get(SITE_KEY, {})
         site = _site_record(item, bundle, records)
-        return {**item, **section, 'favorite': item.get('favorite', False), 'site_match': site.get('match'),
+        return {**{k: v for k, v in item.items() if k != 'sync_owner'}, **section,
+                'favorite': item.get('favorite', False), 'site_match': site.get('match'),
                 'site_prompt': site.get('prompt') if site.get('valid') else None,
                 'source_key': item.get('source_key') or (site.get('source_key') if site.get('valid') else None),
                 'source_restricted': _restricted(item, section, site),
@@ -455,6 +648,7 @@ class ArtistStyles:
                     'name': str(ch.get('name') or f'角色 {idx + 1}'),
                     'positive': str(ch.get('positive') or ''),
                     'negative': str(ch.get('negative') or ''),
+                    **{key: ch[key] for key in ('x', 'y') if key in ch},
                 })
         normalized = {
             'positive': str(snap.get('positive') or ''),
@@ -472,7 +666,7 @@ class ArtistStyles:
     def save(self, value, image_bytes=None):
         if not isinstance(value, dict):
             raise ValueError('画师串设置不完整')
-        bundle = prompt_bundle(value['prompt_data']) if 'prompt_data' in value else None
+        bundle = _saved_bundle(value['prompt_data']) if 'prompt_data' in value else None
         reference = prompt_bundle(value['ai_reference']) if 'ai_reference' in value else None
         text = value.get('text')
         name = value.get('name', '')
@@ -563,7 +757,9 @@ class ArtistStyles:
                             item['source_restricted'] = True
             else:
                 sid = secrets.token_hex(12)
-                item = {'id': sid, 'created': now}
+                item = {'id': sid, 'created': now, 'sync_id': secrets.token_hex(12)}
+                if self.sync_owner:
+                    item['sync_owner'] = self.sync_owner
                 items.insert(0, item)
             if image_action == 'replace':
                 self._write_images(sid, image_bytes)
@@ -675,7 +871,16 @@ class ArtistStyles:
             remaining = [item for item in items if item['id'] != sid]
             if len(remaining) == len(items):
                 raise ValueError('这个画师串已删除')
-            self.store.put(KEY, remaining)
+            deleted = next(item for item in items if item['id'] == sid)
+            owner = deleted.get('sync_owner')
+            if owner:
+                state = self.sync_state(owner)
+                state['sync_tombstones'].append(deleted['sync_id'])
+                with self.store.draft_transaction() as tx:
+                    tx.put(KEY, remaining)
+                    tx.put(SYNC_KEY + owner, state)
+            else:
+                self.store.put(KEY, remaining)
             records = self.store.get(SITE_KEY, {})
             if sid in records:
                 del records[sid]

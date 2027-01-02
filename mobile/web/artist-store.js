@@ -1,11 +1,27 @@
 import { $, icon, syncCards } from './icons.js'
 import { haptic, paintRange } from './gestures.js'
 import { t as ui } from './i18n.js'
-import { asDataUrl } from './http.js'
+import { asDataUrl, request, DEFAULT_RELAY as syncOrigin } from './http.js'
 import { getImageBlob, listImages, registerVaultLibrary, libraryWriteBarrier, libraryChanged } from './gallery-store.js'
 import { ARTIST_SITES, SITE_URL, parseArtistText, resolveQuicktag, quicktagThumbnail, sourceKey, webSourceKey } from './quicktag-client.js'
 
 const words = {
+  syncTitle:['画师串云同步','Style sync','画風のクラウド同期'],
+  syncEntry:['画师串云同步 · 登录/注册','Style sync · Sign in / Register','画風の同期 · ログイン / 登録'],
+  syncInfo:['只同步画师串文字、分类与收藏。封面和来源留在本机。','Sync text, categories and favorites. Covers and sources stay here.','テキスト・分類・お気に入りのみ同期します。表紙や出典は端末に残ります。'],
+  syncUser:['用户名或已注册邮箱','Username or registered email','ユーザー名または登録メール'],
+  syncPass:['密码','Password','パスワード'],
+  syncHint:['注册请使用用户名，密码至少 12 位。','Register with a username and a password of at least 12 characters.','登録時はユーザー名と12文字以上のパスワードが必要です。'],
+  syncLogin:['登录','Sign in','ログイン'], syncRegister:['注册','Register','登録'],
+  syncNow:['立即同步','Sync now','今すぐ同期'], syncOut:['退出','Sign out','ログアウト'],
+  syncCount:['云端 {n} 条','{n} in cloud','クラウド {n} 件'],
+  syncMerge:['合并本地与云端画师串','Merge local and cloud styles','端末とクラウドの画風を統合'],
+  syncAsk:['将本机未绑定的画师串与此账号合并。双方修改时保留副本，其他账号的画师串不会上传。','Merge unlinked styles with this account. Conflicting edits are kept as copies. Other accounts’ styles stay separate.','未同期の画風をこのアカウントと統合します。競合時は両方残し、他のアカウントの画風は除外します。'],
+  syncInvalid:['请检查画师串内容，不可包含图片、路径或私密凭据。','Check your styles for images, paths or private credentials.','画像・パス・認証情報は含められません。'],
+  syncAuth:['请检查用户名和密码。','Check your username and password.','ユーザー名とパスワードを確認してください。'],
+  syncFailed:['同步未完成，本地内容保留，请稍后重试。','Sync incomplete. Local styles retained. Try again later.','同期未完了。端末の画風は保持されました。後で再試行してください。'],
+  syncLimit:['超出同步容量，请减少条目或缩短内容。','Sync limit exceeded. Remove or shorten some styles.','容量超過です。件数や文字数を減らしてください。'],
+  syncDone:['同步完成','Sync complete','同期しました'], syncBusy:['正在连接…','Connecting…','接続中…'],
   all:['全部','All','全て'], favorites:['⭐ 收藏','⭐ Saved','⭐ お気に入り'], artist:['画师','Artist','作家'],
   style:['风格','Style','画風'], scene:['场景','Scene','背景'], outfit:['服饰','Outfit','衣装'],
   search:['搜索画师、画风或词条','Search names or tags','作家・画風・タグを検索'],
@@ -77,6 +93,146 @@ function artistTags(prompt) {
 const imageKey = key => typeof key === 'string' && /^(?:codex|community|external):[\w-]+\/[\w.-]+$/.test(key)
 const sourceKeys = row => row.sourceKey ? [row.sourceKey,...(row.sourceAliases || [])] : []
 const signature = ({name,prompt,negative,characters}) => JSON.stringify([name,prompt,negative,characters])
+
+// The vault retries interrupted installs by comparing the exact v2 IDB rows.
+// Bind a persistent sidecar ID without changing those rows or local JSON exports.
+const newSyncId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)),
+  byte => byte.toString(16).padStart(2,'0')).join('')
+const bindSyncId = (item,syncId,syncOwner) => Object.defineProperties(item,{
+  syncId:{value:syncId},syncOwner:{value:syncOwner,writable:true}
+})
+function assignSyncIds(items,owner,restore = false) {
+  const ids = !restore && JSON.parse(localStorage.getItem('artistSync.ids'))
+  for (const item of items) {
+    const saved = ids?.[item.id]
+    if (!item.syncId) bindSyncId(item,saved?.syncId || newSyncId(),saved ? saved.syncOwner : owner)
+  }
+  localStorage.setItem('artistSync.ids',JSON.stringify(Object.fromEntries(
+    items.map(({id,syncId,syncOwner}) => [id,{syncId,syncOwner}]))))
+}
+
+const stateKey = uid => 'artistSync.base.' + uid
+const readBase = uid => JSON.parse(localStorage.getItem(stateKey(uid)))
+function tombstone({syncId,syncOwner}) {
+  const base = syncOwner && readBase(syncOwner)
+  if (base && base.sync_base_snapshot.some(row => row.i === syncId)) {
+    base.sync_tombstones.push(syncId)
+    localStorage.setItem(stateKey(syncOwner),JSON.stringify(base))
+  }
+}
+
+// Whitelist at both boundaries. Never upload a source, gallery ID, image or settings.
+const unsafeText = /data\s*:|file\s*:|content:\/\/|(?:sk|pst)-|bearer\s|[a-z]:[\\/]|\\\\|(?:^|[\s,;:({\["'])(?:\/(?!\s)|(?:~|\.\.?)[\\/])|\.(?:png|jpe?g|webp|gif|bmp|avif|heic|tiff?|svg|ico)\b|<(?:img|svg)\b|iVBORw0KGgo|\/9j\/|R0lGOD|UklGR[A-Za-z0-9+/]{5,8}XRUJQ|[\x00-\x08\x0b\x0c\x0e-\x1f]/i
+function checkStyle(condition) {
+  if (!condition) throw new Error('syncInvalid')
+}
+function safeText(text) {
+  checkStyle(typeof text === 'string' && !unsafeText.test(text))
+  return text
+}
+export function encodeArtistStyle(item) {
+  const {syncId:i,name,text,prompt,negative,characters,favorite} = item
+  const c = desktopCategories.get(item.category) || item.category
+  checkStyle(typeof i === 'string' && /^[\w-]{8,32}$/.test(i) && categories.includes(c) && characters.length <= 22)
+  const out = {i,n:safeText(name),t:safeText(text)}
+  checkStyle(text.trim())
+  if (prompt !== text) out.p = safeText(prompt)
+  if (negative) out.u = safeText(negative)
+  if (characters.length) out.r = characters.map(({name,prompt,negative,x,y}) => {
+    const role = {}
+    if (name) role.n = safeText(name)
+    if (prompt) role.p = safeText(prompt)
+    if (negative) role.u = safeText(negative)
+    if (x !== undefined || y !== undefined) {
+      checkStyle([x,y].every(v => Number.isFinite(v) && v >= 0 && v <= 1))
+      Object.assign(role,{x,y})
+    }
+    return role
+  })
+  if (c !== 'artist') out.c = c
+  if (favorite) out.f = true
+  return out
+}
+
+export function decodeArtistStyle(row) {
+  const {i,n,t,p = t,u = '',r = [],c = 'artist',f = false} = row
+  checkStyle(Object.keys(row).every(key => /^[intpurcf]$/.test(key)) && typeof f === 'boolean' &&
+    Array.isArray(r) && r.length <= 22 && categories.includes(c))
+  const characters = r.map(entry => {
+    checkStyle(Object.keys(entry).every(key => /^[npuxy]$/.test(key)))
+    const {n,p = '',u = '',x,y} = entry
+    const role = {prompt:p,negative:u}
+    if (n) role.name = n
+    if (x !== undefined || y !== undefined) Object.assign(role,{x,y})
+    return role
+  })
+  return bindSyncId({name:n,text:t,prompt:p,negative:u,characters,category:c,favorite:f},i)
+}
+
+const byId = rows => new Map(rows.map(row => [row.i,row]))
+const same = (a,b) => JSON.stringify(a) === JSON.stringify(b)
+const sorted = rows => rows.sort((a,b) => a.i < b.i ? -1 : a.i > b.i ? 1 : 0)
+export function mergeArtistStyles(base,local,remote,tombstones) {
+  const before = byId(base), here = byId(local), there = byId(remote)
+  const removed = new Set(tombstones), result = []
+  for (const id of new Set([...here.keys(),...there.keys()])) {
+    const old = before.get(id), left = here.get(id), right = there.get(id)
+    if (!left) {
+      // A missing row is not a deletion unless this account recorded one.
+      if (!removed.has(id) || !same(old,right)) result.push(right)
+    } else if (!right) {
+      if (!same(old,left)) result.push(left)
+    } else if (same(left,old)) result.push(right)
+    else {
+      result.push(left)
+      if (!same(right,old) && !same(left,right)) result.push({...right,i:newSyncId()})
+    }
+  }
+  return sorted(result)
+}
+
+async function syncRequest(method,path,token,body,condition) {
+  const headers = {...condition}
+  if (token) headers.Authorization = 'Bearer ' + token
+  if (body) headers['Content-Type'] = 'application/json'
+  const reply = await request({method,url:syncOrigin + '/v1/sync/' + path,
+    headers,body:body ? JSON.stringify(body) : undefined,signal:AbortSignal.timeout(20000)})
+  return JSON.parse(reply)
+}
+
+function snapshot(data) {
+  checkStyle(Number.isSafeInteger(data.rev) && data.rev >= 0 && typeof data.etag === 'string' &&
+    Array.isArray(data.items) && data.items.length <= 500 && data.item_count === data.items.length)
+  const items = data.items.map(row => encodeArtistStyle(decodeArtistStyle(row)))
+  checkStyle(byId(items).size === items.length)
+  return {items:sorted(items),rev:data.rev,etag:data.etag}
+}
+
+async function syncStyles({uid,token},local) {
+  const base = readBase(uid)
+  const prior = base?.sync_base_snapshot ?? []
+  if (local.length > 500) throw new Error('syncLimit')
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let cloud
+    try {
+      const condition = !attempt && base ? {'If-None-Match':base.sync_etag} : {}
+      cloud = snapshot(await syncRequest('GET','styles',token,null,condition))
+    } catch (error) {
+      if (error.status !== 304 || !base || attempt) throw error
+      if (!base.sync_tombstones.length && same(prior,local)) return null
+      cloud = {items:prior,etag:base.sync_etag,rev:base.sync_base_rev}
+    }
+    const items = mergeArtistStyles(prior,local,cloud.items,base?.sync_tombstones)
+    if (same(items,cloud.items)) return cloud
+    if (items.length > 500) throw new Error('syncLimit')
+    try {
+      return snapshot(await syncRequest('PUT','styles',token,{base_rev:cloud.rev,items},{'If-Match':cloud.etag}))
+    } catch (error) {
+      // Native error bodies are truncated at 16 KiB. Fetch a complete fresh snapshot.
+      if (error.status !== 412 || attempt === 2) throw error
+    }
+  }
+}
 
 function importRecords(data) {
   const rows = Array.isArray(data) ? data : data.artist_styles_v1 ?? data.items ?? data.artists ?? [data]
@@ -372,8 +528,10 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     db = database
     items = await transact(db,'readonly',store => store.getAll())
     items.reverse()
+    assignSyncIds(items)
     registerVaultLibrary('artists',db,restored => {
       items = restored
+      assignSyncIds(items,undefined,true)
       $('artistSearch').value = ''
       selectFilter('all')
     })
@@ -389,6 +547,129 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     selectFilter(cloud.length ? 'cloud' : 'all')
     if (count && (items.length || cloud.length)) resize(count)
   }
+
+  const dialog = $('artistSync'), auth = $('artistSyncAuth'), account = $('artistSyncAccount')
+  const syncButton = $('artistSyncOpen'), syncStatus = $('artistSyncStatus')
+  let session = JSON.parse(sessionStorage.getItem('artistSync.session'))
+  function showSync() {
+    const count = session ? t('syncCount').replace('{n}',session.item_count) : ''
+    syncButton.querySelector('span').textContent = t(session ? 'syncTitle' : 'syncEntry')
+    syncButton.querySelector('small').textContent = session ? session.username + ' · ' + count : ''
+    auth.hidden = !!session
+    account.hidden = !session
+    account.querySelector('strong').textContent = session?.username ?? ''
+    account.querySelector('small').textContent = count
+    const merge = session && items.some(item => !item.syncOwner)
+    $('artistSyncAsk').hidden = !merge
+    $('artistSyncNow').textContent = t(merge ? 'syncMerge' : 'syncNow')
+  }
+
+  function signOut() {
+    session = null
+    sessionStorage.removeItem('artistSync.session')
+    auth.reset()
+    syncStatus.textContent = ''
+    showSync()
+  }
+
+  async function syncAction(action) {
+    if (account.inert) return
+    account.inert = auth.inert = true
+    syncStatus.textContent = t('syncBusy')
+    try {
+      await action()
+      syncStatus.textContent = action === applySync ? t('syncDone') : ''
+      sessionStorage.setItem('artistSync.session',JSON.stringify(session))
+      showSync()
+    } catch (error) {
+      let key = 'syncFailed'
+      if ([401,403].includes(error.status) && session) signOut()
+      if (error.status === 413 || error.message === 'syncLimit') key = 'syncLimit'
+      else if (error.status === 422) key = session ? 'syncInvalid' : 'syncAuth'
+      else if (['syncInvalid','syncAuth','syncHint'].includes(error.message)) key = error.message
+      syncStatus.textContent = error.syncHint ? error.message : t(key)
+    } finally {
+      account.inert = auth.inert = false
+    }
+  }
+
+  async function applySync() {
+    const {uid} = session
+    const eligible = () => items.filter(item => !item.syncOwner || item.syncOwner === uid)
+    const local = eligible()
+    const sent = sorted(local.map(encodeArtistStyle))
+    const synced = await syncStyles(session,sent)
+    if (!synced) return
+    const {rev,etag,items:accepted} = synced
+    // Never overwrite a local edit, deletion or vault restore made during HTTP.
+    if (!same(sent,sorted(eligible().map(encodeArtistStyle)))) throw new Error('syncFailed')
+    if (!same(sent,accepted)) {
+      const saved = new Map(local.map(item => [item.syncId,item]))
+      const current = byId(sent), next = byId(accepted)
+      const drop = local.filter(item => !next.has(item.syncId)).map(item => item.id)
+      const added = []
+      let stale = false
+      await transact(db,'readwrite',store => {
+        const read = store.getAll()
+        read.onsuccess = () => {
+          if (!same(read.result.reverse(),items) || !same(sent,sorted(eligible().map(encodeArtistStyle)))) {
+            stale = true
+            return
+          }
+          for (const id of drop) store.delete(id)
+          for (const row of accepted) {
+            if (same(row,current.get(row.i))) continue
+            const value = {...saved.get(row.i),...decodeArtistStyle(row)}
+            const write = store.put(value)
+            write.onsuccess = () => {
+              value.id = write.result
+              added.push(bindSyncId(value,row.i,uid))
+            }
+          }
+        }
+        return read
+      })
+      if (stale) throw new Error('syncFailed')
+      const changed = new Set([...drop,...added.map(item => item.id)])
+      items = items.filter(item => !changed.has(item.id))
+      items.push(...added)
+      items.sort((a,b) => b.id-a.id)
+      const count = slots.length
+      slots = slots.filter(slot => mixItem(slot.id))
+      if (count && (items.length || cloud.length)) resize(count)
+      $('artistSearch').value = ''
+      selectFilter('all')
+    }
+    for (const item of eligible()) item.syncOwner = uid
+    assignSyncIds(items)
+    localStorage.setItem(stateKey(uid),JSON.stringify({sync_base_rev:rev,sync_etag:etag,
+      sync_base_snapshot:accepted,sync_tombstones:[]}))
+    session.item_count = accepted.length
+  }
+
+  syncButton.onclick = async () => {
+    await ready
+    showSync()
+    if (!account.inert) syncStatus.textContent = ''
+    dialog.showModal()
+  }
+  dialog.onclose = () => auth.reset()
+  auth.onsubmit = event => {
+    event.preventDefault()
+    const action = event.submitter.value
+    const username = $('artistSyncUser').value.trim(), password = $('artistSyncPass').value
+    return syncAction(async () => {
+      if (!username) throw new Error('syncAuth')
+      if (action === 'register' && (username.includes('@') || username.length > 80 || password.length < 12))
+        throw new Error('syncHint')
+      const user = await syncRequest('POST',action,null,{username,password})
+      checkStyle(Number.isSafeInteger(user.uid) && user.uid > 0 && user.token && typeof user.username === 'string')
+      session = {uid:user.uid,username:user.username,token:user.token,item_count:user.item_count}
+      auth.reset()
+    })
+  }
+  $('artistSyncNow').onclick = () => syncAction(applySync)
+  $('artistSyncOut').onclick = signOut
 
   async function coverImage(item) {
     // Gallery styles retain a portable thumbnail even after the art is deleted.
@@ -518,6 +799,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
 
   function translate() {
     grid.replaceChildren()
+    showSync()
     for (const el of document.querySelectorAll('[data-at]')) el.textContent = t(el.dataset.at)
     for (const el of document.querySelectorAll('[data-at-tip]')) {
       el.title = t(el.dataset.atTip)
@@ -555,10 +837,13 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
     const id = await transact(db,'readwrite',store => store.put(item))
     if (item.favorite) haptic('success')
     if (item.id) {
-      items[items.findIndex(row => row.id === id)] = item
+      const position = items.findIndex(row => row.id === id)
+      const {syncId,syncOwner} = items[position]
+      items[position] = bindSyncId(item,syncId,syncOwner)
       render()
     } else {
       items.unshift({...item,id})
+      assignSyncIds(items,session?.uid)
       $('artistSearch').value = ''
       selectFilter('all')
     }
@@ -599,7 +884,9 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
         return
       }
       await transact(db,'readwrite',store => store.delete(item.id))
+      tombstone(item)
       items = items.filter(row => row.id !== item.id)
+      assignSyncIds(items)
       const count = slots.length
       slots = slots.filter(slot => slot.id !== item.id)
       if (items.length || cloud.length) resize(count)
@@ -667,6 +954,7 @@ export function initArtists({apply,notify,exportJSON,openImages}) {
         return requests.at(-1)
       })
       items.unshift(...added.map((row,i) => ({...row,id:requests[i].result})).reverse())
+      assignSyncIds(items,session?.uid)
       $('artistSearch').value = ''
       selectFilter('all')
       if (slots.length) drawSlots()

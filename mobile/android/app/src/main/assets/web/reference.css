@@ -1,0 +1,82 @@
+#refDeck {padding:6px 12px 12px}
+#refDeck strong {font-size:17px; font-weight:600}
+#refDeck .icon {
+  color:var(--ink-2); background:none; border:none; box-shadow:none;
+}
+#refDeck .icon svg {width:18px}
+#refDeck #reference {
+  display:flex; align-items:center; gap:5px; margin:0 0 0 auto; padding:5px 9px;
+  font-size:12px; font-weight:650; color:var(--selected-ink); border-radius:var(--capsule);
+  background:var(--selected); border-color:var(--rim); box-shadow:var(--glow);
+}
+#reference svg {width:15px; height:15px}
+#refClear {margin-right:-8px}
+#reference[hidden] + #refClear {margin-left:auto}
+#refModel {margin-bottom:10px; color:var(--accent)}
+#addRef {width:100%; border:1px dashed var(--line)}
+#refDeck .ref-actions .icon {background:var(--soft); border:1px solid var(--line)}
+#refOptions {margin:0 0 10px}
+.reference-card {contain:layout style paint}
+.reference-card img.loaded {animation:thumbnail-in 240ms var(--spring)}
+#refOptions .reference-card {border-top:1px solid var(--line); padding-top:8px}
+#refOptions .reference-card + .reference-card {margin-top:10px}
+.ref-menu {gap:1px; margin-right:-8px; justify-content:end}
+.ref-type {grid-template-columns:1.5fr 1fr 1fr}
+.ref-panel {
+  display:grid; grid-template-columns:28% 1fr; align-items:center; column-gap:12px; margin-top:8px;
+}
+[data-ref-action=preview] {
+  display:block; width:100%; padding:0; border:0; overflow:hidden; cursor:zoom-in;
+  background:var(--surface-2); border-radius:var(--panel)
+}
+[data-ref-action=preview] img {display:block; width:100%; height:100%; object-fit:cover}
+.ref-panel [data-ref-action=preview] {height:110px; grid-row:1/3}
+.ref-control {
+  display:grid; align-items:center; gap:6px; grid-template-columns:auto 1fr auto; font-size:12px;
+}
+.ref-control output {text-align:right; color:var(--accent); font-weight:600}
+.ref-control:has(.ref-strength) {grid-template-columns:44px 1fr 44px; gap:0}
+.ref-control:has(.ref-strength) span {grid-column:1/3}
+.ref-strength {grid-area:2/2}
+.ref-control [data-ref-action=minus] {grid-area:2/1}
+#refDeck .ref-control .icon {color:var(--accent); background:none}
+#refDeck .paused [data-ref-action=pause] {color:var(--accent)}
+#refDeck .paused .ref-panel {opacity:.53}
+#refSources {margin-block:14px 10px}
+#refSources button {font-size:12px; gap:3px}
+#refSources svg {width:15px}
+#refGrid {display:grid; gap:12px; grid-template-columns:repeat(2,minmax(0,1fr))}
+#refGrid .reference-card {
+  position:relative; border-radius:var(--card); box-shadow:var(--shade); overflow:hidden;
+  background:var(--surface); border:1px solid var(--line)
+}
+#refGrid .reference-card:has([data-ref-action=toggle][aria-pressed=true]) {border-color:var(--rim)}
+#refGrid [data-ref-action=preview] {aspect-ratio:1.27; border-radius:0}
+#refGrid [data-ref-action=toggle] {
+  width:100%; display:grid; position:relative; padding:0 0 9px; border:0; border-radius:0;
+  background:var(--surface); grid-template-columns:1fr; text-align:left;
+}
+#refGrid [data-ref-action=toggle][aria-pressed=true] {
+  border-color:var(--rim); background:var(--selected); color:var(--selected-ink); box-shadow:var(--glow);
+}
+#refGrid b,#refGrid small {padding-inline:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#refGrid b {margin-top:5px; font-size:14px; font-weight:600}
+#refGrid small {font-size:11px}
+#refGrid [data-ref-action=toggle] span {
+  position:absolute; bottom:calc(100% + 8px); left:8px; padding:5px 9px; border-radius:var(--capsule);
+  display:flex; gap:3px; align-items:center; font-size:11px; color:white; background:#231D18AB;
+}
+#refGrid [data-ref-action=toggle] span svg {width:14px; height:14px}
+#refGrid [data-ref-action=toggle][aria-pressed=true] span {background:var(--selected); color:var(--selected-ink)}
+#refGrid .icon {
+  position:absolute; top:0; right:0; border:none; color:var(--ink); box-shadow:none;
+  background:radial-gradient(circle,var(--surface) 49%,transparent 50%);
+}
+#refGrid .icon svg {width:17px}
+#refGrid [data-ref-action=forget] {left:0}
+#references [data-ref-action=star][aria-pressed=true] svg {color:var(--accent); fill:currentColor}
+#refEmpty {padding:22px; text-align:center}
+#refMore {width:100%; margin-top:12px}
+@media (min-width:520px) {
+  #refGrid {grid-template-columns:repeat(3,minmax(0,1fr))}
+}

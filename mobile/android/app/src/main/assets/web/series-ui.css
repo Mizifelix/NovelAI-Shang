@@ -1,0 +1,140 @@
+/* Both workspaces keep a one-tap entry even with a two-digit queue. */
+#canvasTools,#draftTools {
+  display:grid; container-type:inline-size; gap:4px;
+  grid-template-columns:1.34fr 1.1fr .93fr 1.15fr;
+}
+#draftTools {grid-template-columns:1.34fr .71fr 1.18fr 1.07fr}
+#canvasTools button,#draftTools button,#draftTools #savePrompt,
+#canvasTools .alert-toggle,#draftTools .alert-toggle {padding-inline:4px; line-height:1.4; text-wrap:balance}
+#canvasTools #openSeriesCanvas,#draftTools #openSeries {
+  color:#fff; border-radius:var(--capsule); background:linear-gradient(115deg,#AD7535,#865122);
+  box-shadow:var(--glow); font-weight:650;
+}
+#lastSeed {grid-column:1/-1}
+#lastSeed:empty {display:none}
+@container (max-width:420px) {
+  :is(#canvasTools,#draftTools) button:not([aria-controls=seriesDialog]) i {display:none}
+}
+@container (max-width:344px) {
+  #canvasTools button,#draftTools button,#canvasTools .alert-toggle,#draftTools .alert-toggle {font-size:11px}
+}
+
+#seriesDialog {
+  --gutter:clamp(10px,3vw,18px);
+  --left:max(var(--gutter),env(safe-area-inset-left)); --right:max(var(--gutter),env(safe-area-inset-right));
+  width:min(100%,1040px); height:100dvh; padding:0; background:var(--bg);
+  scroll-padding-block:68px calc(86px + var(--safe)); overflow-y:auto;
+}
+#seriesDialog::before {display:none}
+#seriesDialog .series-head {
+  position:sticky; top:0; z-index:3; gap:8px; padding:12px var(--right) 4px var(--left); margin:0;
+  border-bottom:1px solid var(--line); background:var(--overlay);
+}
+.series-head::before {
+  content:""; position:absolute; top:7px; left:50%; translate:-50% 0;
+  width:36px; height:4px; border-radius:4px; background:var(--ink-3); opacity:.5;
+}
+.series-head .icon {margin-left:auto; border:0; background:none; color:var(--ink-2)}
+.series-head>i,.series-results-head i,.series-style i,.series-ref i {color:var(--accent)}
+.series-head small {padding-left:9px; border-left:1px solid var(--rim)}
+.series-work {
+  display:grid; align-items:start; padding:var(--gutter) var(--right) var(--gutter) var(--left); gap:16px;
+  width:min(100%,600px); margin:auto;
+}
+#seriesDialog article {margin:0; padding:10px 12px; border-radius:18px}
+.series-controls {display:grid; gap:10px}
+#seriesDialog textarea {padding:9px 11px; line-height:1.55; caret-color:var(--accent)}
+#seriesDialog textarea:focus {outline:1px solid var(--gold-line); box-shadow:var(--glow)}
+#seriesMode button,#seriesCountPresets button {font-size:14px}
+#seriesStory,#seriesNovel,#seriesGuide {margin-top:10px}
+label[for=seriesCount] {display:flex; align-items:center; gap:6px; font-weight:600}
+#seriesCountPresets {flex:1}
+#seriesCount {text-align:center; width:64px; height:48px; font-weight:600}
+#seriesPlan {
+  margin-top:12px; width:100%; min-height:46px; gap:7px;
+  color:#fff; font-weight:650; background:linear-gradient(115deg,#AD7535,#865122);
+  border:0; box-shadow:var(--glow);
+}
+.series-manual {display:grid; grid-template-columns:1fr 1.18fr; gap:8px; margin-top:8px}
+.series-manual button,.series-queue-actions button,.series-card-actions button {
+  padding:6px 4px; font-weight:600; font-size:13px;
+}
+.series-manual button,#seriesAppend,.series-card [data-action=rerun] {color:var(--selected-ink); background:var(--tint)}
+#seriesDialog :is(.series-style,.series-ref) {padding-top:4px}
+#seriesDialog :is(.series-style,.series-ref):has(>label:first-child input:checked) {
+  border-color:var(--rim); background:linear-gradient(165deg,var(--tint),transparent 46%),var(--surface);
+}
+.series-style input,.series-ref [type=checkbox] {margin-left:auto}
+.series-style label small {display:block; margin-top:2px}
+.series-style .row button {padding:4px 6px; font-size:13px; color:var(--accent); background:none; border:0}
+.series-style label + label,.series-style div + label {border-top:1px solid var(--line)}
+.series-style label:last-child {padding-top:8px}
+.series-ref label strong {font-size:14px}
+.series-ref label small,#seriesQueueCount,.series-state {
+  flex:none; color:var(--selected-ink); background:var(--selected); white-space:nowrap;
+  border-radius:var(--capsule); padding:3px 9px; font-weight:600;
+}
+.series-ref>p {margin:-3px 0 2px}
+#seriesRefOptions .seg {margin-block:9px 6px}
+#seriesRefOptions .range-label span {width:44px}
+#seriesRefOptions:has([data-source=canvas].active) .series-first-tip,
+#seriesRefOptions:not(:has([data-source=canvas].active)) .series-canvas-tip {display:none}
+
+.series-results-head {padding:2px}
+#seriesQueueCount {margin-left:auto; border:1px solid var(--rim)}
+#seriesReason {padding:8px 4px 0; color:var(--accent)}
+#seriesQueue {display:grid; gap:10px; margin-block:10px}
+#seriesQueue:not(:empty) + .series-empty,.series-card p:empty {display:none}
+.series-empty {padding:18px; border:1px dashed var(--rim); border-radius:var(--panel); line-height:1.7}
+.series-queue-actions {margin-block:10px; gap:6px}
+.series-queue-actions button {flex:1}
+.series-card .row:first-child {margin-bottom:6px}
+.series-card label {margin:10px 0; font-size:12px; color:var(--ink-2)}
+.series-card textarea {font-size:14px; color:var(--ink)}
+.series-number {color:var(--accent); font:600 14px var(--mono)}
+.series-title,.series-scene,#seriesReason,#seriesStatus {overflow-wrap:anywhere}
+.series-state {margin-left:auto; color:var(--ink-2); background:var(--soft)}
+.series-card[data-state=running] .series-state {background:var(--selected); color:var(--selected-ink)}
+.series-card[data-state=done] .series-state {color:var(--surface); background:var(--accent)}
+.series-card[data-state=failed] .series-state {color:var(--danger); background:color-mix(in srgb,currentColor 8%,var(--surface))}
+.series-card [data-action=preview] {padding:0; border:none; overflow:hidden; flex:none}
+.series-card img {width:76px; height:76px; object-fit:cover}
+.series-card-actions {gap:6px}
+.series-card-actions button {flex:1}
+.series-card-actions [data-action=rerun] {flex:1.7}
+#seriesDialog .series-cost {background:var(--selected); border-color:var(--rim)}
+#seriesQuote {color:var(--selected-ink); font-size:14px; overflow-wrap:anywhere}
+#seriesBalance {margin-top:5px; white-space:pre-line}
+
+.series-checkout {
+  position:sticky; bottom:0; z-index:2; padding:8px var(--right) calc(8px + var(--safe)) var(--left);
+  background:var(--overlay); border-top:1px solid var(--line); box-shadow:0 -5px 20px #492b130a;
+}
+.series-checkout>* {max-width:600px; margin-inline:auto}
+#seriesStart {display:flex; padding:9px; font-size:14px; text-wrap:balance; line-height:1.45; white-space:pre-line}
+#seriesStatus {color:var(--selected-ink); padding:6px 0; font-size:13px; font-weight:600; max-height:16dvh; overflow:auto}
+#seriesStop,#seriesDialog #taskAlertStop {color:white; background:#ac3434; flex:none; font-size:13px; font-weight:600}
+#seriesStop {margin-bottom:7px; margin-left:auto}
+#seriesDialog #taskAlert {top:calc(12px + var(--safe-top))}
+#seriesDialog #taskAlertTitle {overflow-wrap:anywhere}
+#seriesDialog #aiLiveStatus.series-live {
+  position:absolute; left:0; top:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); padding:0;
+}
+@media (min-width:700px) {
+  .series-work {width:100%}
+  .series-controls,#seriesQueue {grid-template-columns:1fr 1fr}
+  .series-card:last-child:nth-child(odd) {grid-column:1/-1}
+  .series-planner {grid-row:span 2; display:flex; flex-direction:column}
+  #seriesStory,#seriesNovelFields,#seriesNovel {flex-grow:1}
+  #seriesNovelFields {display:flex; flex-direction:column}
+}
+@media (max-height:540px) {
+  #seriesDialog {--gutter:10px}
+  #seriesDialog .series-head {padding-block:7px 0}
+  .series-head::before {top:4px}
+  .series-checkout {padding-block:5px calc(5px + var(--safe))}
+  .series-checkout:has(#seriesStatus:not([hidden])) {display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .series-checkout .row {width:100%}
+  #seriesStart {font-size:13px; padding:4px}
+  #seriesStop {margin-bottom:0}
+}

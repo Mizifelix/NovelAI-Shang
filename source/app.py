@@ -2342,6 +2342,45 @@ def _copy_png_to_clipboard(path):
         user.DestroyWindow(owner)
 
 
+class ArtistSyncError(ValueError):
+    def __init__(self, status, message):
+        self.status = status
+        super().__init__(message)
+
+
+def _style_request(base, method, path, payload=None, headers=None):
+    data = dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(base + '/v1/sync/' + path, data=data, method=method,
+                                     headers={'Content-Type': 'application/json', **(headers or {})})
+    try:
+        with open_response(request, timeout=15) as response:
+            return response.status, json.loads(response.read(1024 * 1024))
+    except urllib.error.HTTPError as exc:
+        with exc:
+            if exc.code == 304:
+                return 304, None
+            if exc.code == 412:
+                return 412, json.loads(exc.read(1024 * 1024))
+            detail = {401: '用户名或密码有误' if path == 'login' else '登录已过期，请重新登录',
+                      403: '登录已失效，请重新登录', 409: '用户名已被使用', 413: '画师串超出云端容量，请减少条数或精简内容',
+                      429: '操作过于频繁，请稍后再试'}
+            raise ArtistSyncError(exc.code, detail.get(exc.code, '云同步请求未完成，请检查输入后重试')) from exc
+    except (OSError, RuntimeError) as exc:
+        raise ArtistSyncError(503, '暂时无法连接云端，本地画师串不受影响') from exc
+
+
+def _check_style_snapshot(data):
+    from artist_styles import decode_style
+    if (not isinstance(data, dict) or type(data.get('rev')) is not int or data['rev'] < 0
+            or not isinstance(data.get('etag'), str) or not re.fullmatch(r'"[!-~]+"', data['etag'])
+            or not isinstance(data.get('items'), list) or len(data['items']) > 500
+            or data.get('item_count') != len(data['items'])):
+        raise ValueError('云端快照格式无效')
+    keys = {decode_style(row)['sync_id'] for row in data['items']}
+    if len(keys) != len(data['items']):
+        raise ValueError('云端画师串编号重复')
+
+
 class Api:
     def __init__(self, root):
         self._store = Store(root)
@@ -2361,6 +2400,7 @@ class Api:
             self._relay.retire_shang_relay()
         self._ota = OTAUpdater(self._store.root, VERSION)
         self._artist_sync_lock = threading.Lock()
+        self._style_session = None
         from chatgpt_client import ChatGPTClient
         self._chatgpt = ChatGPTClient(self._store, crypt)
         from ai_providers import AIProviders
@@ -5285,9 +5325,88 @@ class Api:
 
     def _artist_styles(self):
         from artist_styles import ArtistStyles
-        if getattr(self, '_artists', None) is None:
-            self._artists = ArtistStyles(self._store)
-        return self._artists
+        with self._store.lock:
+            if getattr(self, '_artists', None) is None:
+                self._artists = ArtistStyles(self._store)
+            return self._artists
+
+    def _style_exchange(self, session, confirmed):
+        from artist_styles import merge_styles
+        artists = self._artist_styles()
+        owner = session['owner']
+        state, local = artists.sync_snapshot(owner, confirmed)
+        base = state['sync_base_snapshot']
+        headers = {'Authorization': 'Bearer ' + session['token']}
+        conditional = {'If-None-Match': state['sync_etag']} if state['sync_etag'] else {}
+        status, remote = _style_request(session['url'], 'GET', 'styles', headers={**headers, **conditional})
+        if status == 304:
+            remote = dict(rev=state['sync_base_rev'], etag=state['sync_etag'], items=base, item_count=len(base))
+        _check_style_snapshot(remote)
+        for _ in range(3):
+            merged = merge_styles(base, local, remote['items'], state['sync_tombstones'])
+            if merged == remote['items']:
+                break
+            if len(merged) > 500:
+                raise ValueError('云端最多保存 500 条画师串')
+            status, remote = _style_request(session['url'], 'PUT', 'styles',
+                                            {'items': merged, 'base_rev': remote['rev']},
+                                            {**headers, 'If-Match': remote['etag']})
+            _check_style_snapshot(remote)
+            if status == 200:
+                if remote['items'] != merged:
+                    raise ValueError('云端确认与提交内容不符，本地画师串未更改')
+                break
+        else:
+            raise ArtistSyncError(412, '其他设备正在修改，请稍后重新同步')
+        pending = artists.apply_sync(owner, local, remote)
+        session['item_count'] = remote['item_count']
+        return pending
+
+    def artist_sync(self, action, payload):
+        """Shared by the WebView bridge and loopback API. Tickets stay in process memory."""
+        if not isinstance(payload, dict):
+            raise ValueError('云同步参数无效')
+        artists = self._artist_styles()
+        pending = False
+        with self._artist_sync_lock:
+            session = self._style_session
+            if action == 'logout' or session and session['expires'] <= time.monotonic():
+                self._style_session = session = None
+                artists.sync_owner = None
+            if action in ('register', 'login'):
+                name, password = payload.get('username'), payload.get('password')
+                if (not isinstance(name, str) or not name.strip() or len(name) > 256
+                        or not isinstance(password, str) or not 1 <= len(password) <= 256):
+                    raise ValueError('请填写用户名和密码')
+                if action == 'register' and ('@' in name or name != name.strip() or len(name) > 80 or len(password) < 12):
+                    raise ValueError('用户名最多 80 字，不能含 @ 或首尾空格；密码须为 12–256 字')
+                url = normalize_url(os.getenv('NOVELAI_ARTIST_SYNC_URL', 'https://nai.shangworlds.com'))
+                _, login = _style_request(url, 'POST', action, dict(username=name, password=password))
+                if (not isinstance(login, dict) or type(login.get('uid')) is not int
+                        or not isinstance(login.get('username'), str) or type(login.get('item_count')) is not int
+                        or not isinstance(login.get('token'), str) or not re.fullmatch(r'[!-~]+', login['token'])):
+                    raise ValueError('云端登录响应无效')
+                owner = hashlib.sha256(dumps([url, login['uid']]).encode()).hexdigest()
+                self._style_session = session = dict(url=url, owner=owner, username=login['username'],
+                                                      token=login['token'], item_count=login['item_count'],
+                                                      expires=time.monotonic() + 3600)
+                artists.sync_owner = None if artists.needs_merge(owner) else owner
+            elif action == 'now':
+                if not session:
+                    raise ArtistSyncError(401, '请先登录画师串云同步')
+                try:
+                    pending = self._style_exchange(session, payload.get('confirmed') is True)
+                except ArtistSyncError as exc:
+                    if exc.status in (401, 403):
+                        self._style_session = None
+                        artists.sync_owner = None
+                    raise
+            elif action not in ('status', 'logout'):
+                raise ArtistSyncError(404, '未知操作')
+            if not session:
+                return dict(logged_in=False)
+            return dict(logged_in=True, username=session['username'], item_count=session['item_count'],
+                        needs_merge=artists.needs_merge(session['owner']), pending=pending)
 
     def artist_styles(self):
         local = self._artist_styles().list()
@@ -6359,6 +6478,25 @@ class Api:
     def ota_ready(self, generation):
         self._ota.mark_ready(generation)
 
+    def _auto_activate_bundled_ai(self, account, key):
+        if not isinstance(account, dict) or not key:
+            return
+        ai_url = account.get('ai_base_url')
+        ai_model = account.get('ai_model')
+        if not (isinstance(ai_url, str) and isinstance(ai_model, str) and ai_url.startswith('https://')):
+            return
+        try:
+            with self._ai.lock:
+                if self._ai.config.get('profiles'):
+                    return
+            self._ai.save_profile({
+                'id': '', 'provider': 'compatible', 'name': 'AI 写词',
+                'base_url': ai_url, 'key': key, 'model': ai_model,
+                'workspace': '', 'protocol': 'openai', 'extra_headers': {},
+            })
+        except Exception:
+            pass
+
     def relay(self, action, data):
         if action == 'state':
             state = dict(self._relay.state(), has_official_token=(self._store.root / 'account.bin').exists())
@@ -6461,6 +6599,9 @@ class Api:
                     current = self._relay.state()
                     if current['mode'] == 'third_party' and current['third_party_active_id'] == result['third_party_active_id']:
                         self._account = result['account']
+                        route = self._relay.route()
+                        if route and route.mode == 'third_party':
+                            self._auto_activate_bundled_ai(result['account'], route.key)
         return result
 
     def _token(self):
@@ -6523,6 +6664,8 @@ class Api:
             with self._account_lock:
                 if token == self._relay.route():
                     self._account = result
+            if token.mode == 'third_party':
+                self._auto_activate_bundled_ai(result, token.key)
             return result
         raw = self._request('https://image.novelai.net/user/subscription', token=token)
         try:
@@ -7212,6 +7355,32 @@ def _start_ui_server(payload: bytes, api=None):
             return cached_ui
 
     class UiHandler(BaseHTTPRequestHandler):
+        def _artist_sync_api(self):
+            if (self.headers.get('Host') != root_url.split('/')[2]
+                    or self.headers.get('Origin', root_url[:-1]) != root_url[:-1]):
+                return self._send_meta(403)
+            path = self.path.removeprefix('/api/artist-styles/sync/')
+            if api is None or path not in ('status', 'login', 'register', 'now', 'logout'):
+                return self._send_meta(404)
+            if (path == 'status') != (self.command == 'GET'):
+                return self._send_meta(405)
+            try:
+                payload = {}
+                if self.command == 'POST':
+                    size = int(self.headers.get('Content-Length', 0))
+                    if not 0 <= size <= 8192:
+                        return self._send_meta(413)
+                    if size:
+                        if self.headers.get_content_type() != 'application/json':
+                            return self._send_meta(415)
+                        payload = json.loads(self.rfile.read(size))
+                result, status = api.artist_sync(path, payload), 200
+            except ValueError as exc:
+                result, status = dict(error=str(exc)), getattr(exc, 'status', 400)
+            body = dumps(result).encode()
+            self._send_meta(status, 'application/json; charset=utf-8', len(body))
+            self.wfile.write(body)
+
         def _send_meta(self, status: int, content_type: str = '', length: int = 0, filename='', *, compressed=None):
             self.send_response(status)
             if content_type:
@@ -7296,7 +7465,14 @@ def _start_ui_server(payload: bytes, api=None):
             self._dispatch(False)
 
         def do_GET(self):
+            if self.path == '/api/artist-styles/sync/status':
+                return self._artist_sync_api()
             self._dispatch(True)
+
+        def do_POST(self):
+            if self.path.startswith('/api/artist-styles/sync/'):
+                return self._artist_sync_api()
+            self.send_error(501, "Unsupported method ('POST')")
 
         def log_message(self, format, *args):
             return

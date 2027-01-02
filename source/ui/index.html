@@ -244,6 +244,12 @@
         <select id="artistSitePicker" aria-label="打开画师图鉴网站" title="一键切换 5 大画师图鉴" hidden><option value="" disabled selected hidden>5 站</option></select>
       </span>
       <button type="button" id="artistImportNew" class="text-btn">导入例图</button><button type="button" id="artistBack" class="quiet">返回编辑</button><button type="button" id="artistNew" class="text-btn">＋ 新建</button></div></div>
+    <div id="artistCloudBar" hidden>
+      <button id="artistCloudOpen" type="button" class="quiet" aria-haspopup="dialog">画师串云同步 · 登录/注册</button>
+      <span id="artistCloudAccount" translate="no" aria-live="polite"></span>
+      <button id="artistCloudNow" type="button" class="quiet" hidden>立即同步</button>
+      <button id="artistCloudExit" type="button" class="text-btn" hidden>退出</button>
+    </div>
     <nav id="artistSections" class="artist-sections" aria-label="收藏分区">
       <button id="artistFavoriteFilter" type="button" aria-pressed="false" title="只看已标星的本地画师串">⭐ 仅看收藏 <span id="artistFavoriteCount">0</span></button>
     </nav>
@@ -770,6 +776,14 @@
   <div id="aiReferenceError" class="chat-status error" role="alert"></div>
   <div class="modal-actions"><button type="button" class="quiet" data-close="aiReferenceDialog">取消</button><button id="aiReferenceSave" type="button" class="primary">应用到本次引用</button></div>
 </div></dialog>
+<dialog id="artistCloudDialog" aria-labelledby="artistCloudTitle"><form id="artistCloudForm" class="modal-content">
+  <div class="modal-heading"><h2 id="artistCloudTitle">画师串云同步</h2><button type="button" class="close" data-close="artistCloudDialog" aria-label="关闭">×</button></div>
+  <p>只同步画师串文字、分区和收藏。例图与来源留在本机，离线也能编辑。</p>
+  <label>用户名或已注册邮箱<input id="artistCloudName" required maxlength="256" autocomplete="username" autofocus></label>
+  <label>密码<input id="artistCloudPassword" type="password" required maxlength="256" autocomplete="current-password" placeholder="注册时至少 12 字"></label>
+  <span id="artistCloudError" class="chat-status error" role="alert"></span>
+  <div class="modal-actions"><button type="submit" class="primary" value="login">登录</button><button type="submit" class="quiet" value="register">注册</button></div>
+</form></dialog>
 <dialog id="artistDialog" class="artist-dialog"><div class="modal-content">
   <div class="modal-heading"><h2 id="artistDialogTitle">新建画师串</h2><button type="button" class="close" data-close="artistDialog" aria-label="关闭">×</button></div>
   <div class="artist-edit">

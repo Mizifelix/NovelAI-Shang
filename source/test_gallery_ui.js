@@ -8184,6 +8184,7 @@ async function testStudioReferences(ok,settle,thumb){
   const {enabled,...recent}=fixture('recent');
   const photos=Array.from({length:6},(_,i)=>({id:'photo'+i,title:'收藏 '+i,favorite:true}));
   const previews=[],calls=[],uploads=[],artistFiles=[];
+  let favoriteUploaded=Promise.withResolvers();
   const art=[
     {id:'ink',name:'山海:蓝/月',category:'my_favorites',text:'artist:ink',thumb,has_example:true,
       prompt_data:{positive:'gold leaf',negative:'haze',characters:[{name:'风',positive:'scarf',negative:'umbrella'}]}},
@@ -8220,7 +8221,10 @@ async function testStudioReferences(ok,settle,thumb){
         calls.push(id);const reference=fixture(id);return {reference,favorites:save(reference)};
       },
       favorite_precise_reference_from_bytes:async(name,data)=>{
-        uploads.push([name,data]);const reference=fixture(name);return {reference,favorites:save(reference)};
+        uploads.push([name,data]);const reference=fixture(name);
+        const favorites=save(reference);
+        favoriteUploaded.resolve();
+        return {reference,favorites};
       },
       precise_reference_from_image:async id=>fixture(id),
       precise_reference_preview:async()=>thumb,
@@ -8300,7 +8304,9 @@ async function testStudioReferences(ok,settle,thumb){
     transfer.items.add(new File(['data'],'sample.png',{type:'image/png'}));
     const drop=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer});
     ok(!$('preciseReferenceFavoritesView').dispatchEvent(drop),'local drop claimed by favorites');
-    for(let i=0;i<20&&!uploads.length;i++)await settle();
+    // FileReader finishes before the write is queued. Virtual timers can outrun it.
+    await favoriteUploaded.promise;
+    await saveChain;
     ok(uploads[0]?.join()==='sample.png,ZGF0YQ=='&&stored[0].id==='sample.png','local drop goes directly to reference favorites');
     const dt=new DataTransfer(),source=$('mainImage');
     source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:dt}));
@@ -8419,7 +8425,10 @@ async function testStudioReferences(ok,settle,thumb){
     grid.querySelector('[data-reference-zoom]').click();await settle();
     ok($('imagePreviewDialog').open&&$('previewDelete').hidden,'artist preview does not expose gallery deletion');
     $('previewClose').click();await settle();
-    grid.querySelector('[data-reference-artist-save]').click();await settle();await saveChain;
+    favoriteUploaded=Promise.withResolvers();
+    grid.querySelector('[data-reference-artist-save]').click();
+    await favoriteUploaded.promise;
+    await saveChain;
     const file=uploads.at(-1);
     ok(file[0].includes('山海')&&file[0].includes('月')&&!/[:/]/.test(file[0])&&file[0].includes('.')&&file[1]===thumb.split(',')[1]&&
       stored[0].id===file[0]&&preciseReferences().length===2,'save artist example as named reference without mounting');

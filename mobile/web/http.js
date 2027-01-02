@@ -60,9 +60,9 @@ const networkHints = {
   refused:'refused', io:'disconnected'
 }
 // Also recognize older bridge callbacks. Do not display native messages or URLs.
-function networkError(url, kind, diagnostic) {
+function networkError(url, kind, diagnostic, thirdParty = false) {
   const {hostname} = new URL(url)
-  const host = hostname === new URL(DEFAULT_RELAY).hostname ? t('shang_relay') : hostname
+  const host = !thirdParty && hostname === new URL(DEFAULT_RELAY).hostname ? t('shang_relay') : hostname
   if (globalThis.navigator?.onLine === false) kind = 'offline'
   if (!Object.hasOwn(networkHints,kind)) {
     if (/timeout|timed ?out/i.test(diagnostic)) kind = 'timeout'
@@ -72,7 +72,8 @@ function networkError(url, kind, diagnostic) {
     else if (/offline|ENETUNREACH/i.test(diagnostic)) kind = 'offline'
     else kind = 'io'
   }
-  const message = t(networkHints[kind]).replace('{host}',host)
+  let message = t(networkHints[kind]).replace('{host}',host)
+  if (thirdParty && kind === 'dns') message += '（若开启了代理/梯子 Fake-IP，请将该域名设为直连或关闭代理后重试）'
   return Object.assign(new Error(message),{errorKind:kind,host})
 }
 
@@ -111,6 +112,15 @@ function httpError({ status, body }, { url, headers, thirdParty }) {
     const hint = {401:'unauthorized',403:'forbidden',429:'limited'}[status] ||
       (status >= 500 ? 'busyServer' : 'httpFailed')
     return Object.assign(new Error(t(hint) + ' (' + status + ')'), {status})
+  }
+  if (url.startsWith(DEFAULT_RELAY + '/v1/sync/')) {
+    const styles = url.endsWith('/styles')
+    const hint = {
+      400:styles ? 'syncBadStyles' : url.endsWith('/register') ? 'syncBadRegistration' : 'relayLoginFailed',
+      401:styles ? 'syncSession' : 'relayLoginFailed', 403:'syncSession',
+      404:'syncUnavailable', 409:'syncTaken', 412:'syncConflict', 429:'limited'
+    }[status]
+    if (hint) return Object.assign(new Error(t(hint) + ' (' + status + ')'), {status,syncHint:hint})
   }
   const novel = url.startsWith('https://image.novelai.net/')
   let hint = {
@@ -193,7 +203,7 @@ export async function request({ signal, ...payload }) {
   if (globalThis.ShangAndroid) {
     response = await nativeRequest(payload, signal)
     if (probe && response.errorKind === 'tooLarge') throw probeError('thirdTooLarge')
-    if (response.error) throw networkError(payload.url,response.errorKind,response.error)
+    if (response.error) throw networkError(payload.url,response.errorKind,response.error,!!payload.thirdParty)
     if (probe && response.status === 200 && new TextEncoder().encode(response.body).length > PROBE_LIMIT) {
       throw probeError('thirdTooLarge')
     }
@@ -216,7 +226,7 @@ export async function request({ signal, ...payload }) {
     } catch (error) {
       signal?.throwIfAborted()
       if (error.name === 'AbortError' || error.status) throw error
-      throw networkError(url,null,error.cause?.code || error.name)
+      throw networkError(url,null,error.cause?.code || error.name,!!payload.thirdParty)
     }
   }
   signal?.throwIfAborted()

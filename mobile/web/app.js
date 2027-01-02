@@ -724,6 +724,7 @@ async function refreshBalance(signal, probeAI = false) {
   }
   if (request !== balanceRequest) return
   saveBalance(status)
+  if (status.mode === 'third_party') autoActivateBundledAI(status, getRelayConfig().thirdToken)
   if (status.relay) {
     const {ai_hosted_enabled,ai_paid_credits} = status.summary
     if (ai_hosted_enabled === false) clearHostedAI()
@@ -878,11 +879,26 @@ $('thirdPaste').oninput = () => {
 function thirdInput() {
   return {id:editingThird,name:$('thirdName').value,url:thirdBaseURL($('thirdUrl').value),token:thirdKey($('thirdToken').value)}
 }
+function autoActivateBundledAI(status, key) {
+  if (!status?.ai_base_url || !status?.ai_model || !key || models.current()) return
+  try {
+    const host = new URL(status.ai_base_url).hostname
+    models.connect({
+      id: 'auto:' + host,
+      protocol: 'openai',
+      model: status.ai_model,
+      baseUrl: status.ai_base_url,
+      key: String(key).trim(),
+      headers: ''
+    }, true)
+  } catch {}
+}
 function saveTestedThird(input,anyway) {
   const {url,token,status} = testedThird
   if (input.url !== url || input.token !== token || !!status.unavailable !== anyway) return resetThirdTest()
   saveThirdProfile(input,$('thirdRemember').checked)
   useThird(status)
+  autoActivateBundledAI(status, token)
   notify(t('thirdSaved'))
 }
 function testThird(save) {
@@ -962,6 +978,10 @@ function relayHost(url) {
   return url === DEFAULT_RELAY ? t('relayDefaultHost') : new URL(url).host
 }
 function showRelayAccount() {
+  if (PURE_LOCAL_MOBILE) {
+    $('relayPanel').hidden = $('relayKeys').hidden = $('relayPricingShortcut').hidden = true
+    return
+  }
   const loggedIn = hasRelaySession()
   const {relayUrl} = getRelayConfig()
   const official = relayUrl === DEFAULT_RELAY
@@ -1021,7 +1041,7 @@ $('relayUrl').oninput = () => {
   const changed = ($('relayUrl').value.trim() || DEFAULT_RELAY) !== getRelayConfig().relayUrl
   if (changed === $('relaySite').hidden) return
   $('relaySite').hidden = changed
-  $('relayKeys').hidden = changed || !hasRelaySession()
+  $('relayKeys').hidden = PURE_LOCAL_MOBILE || changed || !hasRelaySession()
   if (changed) clearRelayPanel()
 }
 $('relayApply').onclick = () => useRelaySite($('relayUrl').value.trim() || DEFAULT_RELAY)
@@ -1066,6 +1086,7 @@ $('relayAuth').addEventListener('invalid',() => {
   authFeedback(t($('relayTabs').value === 'register' ? 'authMissing' : 'authLoginFields'),true)
 },true)
 function authWork(button,action) {
+  if (PURE_LOCAL_MOBILE) return
   if (task) return notify(t('working'))
   relayWork(async signal => {
     const limit = setTimeout(() => panelTask?.abort(new Error(t('authWait'))),25000)
@@ -1184,7 +1205,7 @@ function paymentLink(url,key) {
 // Open a fresh browser login. Never transfer credentials or payment state.
 let returningFromPortal = false
 $('relayPricingShortcut').onclick = async () => {
-  if (getRelayConfig().relayUrl !== DEFAULT_RELAY) return
+  if (PURE_LOCAL_MOBILE || getRelayConfig().relayUrl !== DEFAULT_RELAY) return
   const manual = () => {
     returningFromPortal = hasRelaySession()
     openPaymentUrl(DEFAULT_RELAY + '/pricing#quota-center')
@@ -1351,6 +1372,8 @@ function readOtaStatus() {
     return
   }
   const {bundleVersion,sequence,pendingVersion,pendingSequence} = state
+  brand.dataset.bundleVersion = bundleVersion
+  brand.title = t('brand') + ' · ' + bundleVersion
   $('mobileOtaVersion').replaceChildren(localLabel('span','otaRunning',bundleVersion + (sequence ? ' · #' + sequence : '')))
   // The native status reader revalidates a pending slot. A timeout alone is never success.
   if (pendingVersion && pendingSequence !== sequence) {
