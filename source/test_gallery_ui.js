@@ -5749,6 +5749,7 @@ if(typeof window==='undefined'&&process.argv[2]==='--mobile-dom'){
         await locateAt(imageButton('unfiled'),'unfiled');
         allImages.push(...Array.from({length:150},(_,i)=>({...allImages[0],id:'tail-'+i})));
         selected={...allImages.at(-1),image:thumb};syncGalleryActiveSelection();badge.click();await settle();
+        for(let i=0;i<30&&!gallery.querySelector('[data-preview-image="tail-149"]');i++)await settle();
         ok(galleryFolder==='甲'&&images.length===150&&!images.some(row=>row.id===selected.id)&&
           gallery.querySelectorAll('[data-image]').length===150&&shown(gallery.querySelector('[data-preview-image="tail-149"]')),
           'preview beyond first page has a visible locator outside the 150 sortable cards');
